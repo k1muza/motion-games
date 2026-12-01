@@ -3,49 +3,49 @@
     "path": "assets/display/games/fight/assets/arenas/medieval-village.glb",
     "legacy_path": "assets/display/fight/assets/arenas/medieval-village.glb",
     "sha256": "cf5aae0395e0ffc7a48aec552277e1c88678cf2df61096d5efddeedd4400d0bc",
-    "distribution": "pending license verification",
+    "distribution": "included for restricted development; review upstream licence before public redistribution",
     "source_path": "fight/public/assets/arenas/medieval-village.glb"
   },
   {
     "path": "assets/display/games/fight/assets/characters/axe-knight.glb",
     "legacy_path": "assets/display/fight/assets/characters/axe-knight.glb",
     "sha256": "c2e1d066b6e55880eb1b51824c15f0d8c49125dd68a95bd00d47a9c3e732a388",
-    "distribution": "pending license verification",
+    "distribution": "included for restricted development; review upstream licence before public redistribution",
     "source_path": "fight/public/assets/characters/axe-knight.glb"
   },
   {
     "path": "assets/display/games/fight/assets/characters/sword-knight.glb",
     "legacy_path": "assets/display/fight/assets/characters/sword-knight.glb",
     "sha256": "e8b274f094669faf615daa9215bf6ef9b6eec9f08a91bc75b8c9fafdc30316cd",
-    "distribution": "pending license verification",
+    "distribution": "included for restricted development; review upstream licence before public redistribution",
     "source_path": "fight/public/assets/characters/sword-knight.glb"
   },
   {
     "path": "assets/display/games/tennis/assets/ball.glb",
     "legacy_path": "assets/display/assets/ball.glb",
     "sha256": "0c3b88f1e8eabd2aa8179a22997c20c87f0ee98643071e75f950097f6e65ed34",
-    "distribution": "pending license verification",
+    "distribution": "included for restricted development; review upstream licence before public redistribution",
     "source_path": "tennis/assets/ball.glb"
   },
   {
     "path": "assets/display/games/tennis/assets/court.glb",
     "legacy_path": "assets/display/assets/court.glb",
     "sha256": "607776d9931aacef4886d4f1911fc780d233e3e855e6e64c8974128ab73b0b9c",
-    "distribution": "pending license verification",
+    "distribution": "included for restricted development; review upstream licence before public redistribution",
     "source_path": "tennis/assets/court.glb"
   },
   {
     "path": "assets/display/games/tennis/assets/player-1.glb",
     "legacy_path": "assets/display/assets/player-1.glb",
     "sha256": "5946901a85f12ec27797256276f98eaf5008427b8a1a20e46d1456b0f28b4765",
-    "distribution": "pending license verification",
+    "distribution": "included for restricted development; review upstream licence before public redistribution",
     "source_path": "tennis/assets/player-1.glb"
   },
   {
     "path": "assets/display/games/tennis/assets/player-2.glb",
     "legacy_path": "assets/display/assets/player-2.glb",
     "sha256": "95d2febe31e3815ef7b56fa10671a480ff846170d51b3a73de39afa5168d56ef",
-    "distribution": "pending license verification",
+    "distribution": "included for restricted development; review upstream licence before public redistribution",
     "source_path": "tennis/assets/player-2.glb"
   },
   {
@@ -53,7 +53,7 @@
     "legacy_path": "android/app/src/main/assets/pose_landmarker_lite.task",
     "sha256": "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a",
     "source_url": "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
-    "distribution": "download from upstream; not committed",
+    "distribution": "included for restricted development; review upstream licence before public redistribution",
     "source_path": "tennis/prototype/public/vendor/mediapipe/pose_landmarker_lite.task"
   }
 ]

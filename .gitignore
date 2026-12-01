@@ -49,7 +49,4 @@ artifacts/
 *.symbols
 app.*.map.json
 
-# Local third-party assets: redistribution has not been cleared.
-# Do not force-add until the corresponding license has been verified.
-assets/display/games/**/*.glb
-android/app/src/main/assets/pose_landmarker_lite.task
+# Required runtime GLBs and pose model are versioned.

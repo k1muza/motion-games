@@ -4,17 +4,14 @@ An offline Android motion-gaming platform with Smash Tennis and Little Knights. 
 
 ## Setup
 
-Requirements: Flutter SDK (Dart 3.11.3 or compatible), Android SDK, JDK 17+ (JDK 21 used for development), Python 3 for asset setup and optional browser tests.
+Requirements: Flutter SDK (Dart 3.11.3 or compatible), Android SDK, JDK 17+ (JDK 21 used for development), Python 3 for optional asset verification and browser tests.
 
-Restore local runtime assets from the retained tennis and fight projects:
-
-    python tools/restore_assets.py --projects-root ..
-    python tools/restore_assets.py --check
+All runtime assets are included in the repository. From a fresh clone:
     flutter pub get
     flutter test
     flutter build apk --release --target-platform android-arm64
 
-The pose model may also be downloaded with --download-model. The game GLBs must come from a legitimately obtained local copy. See [asset provenance](docs/ASSETS.md). This source repository intentionally does not contain third-party models whose redistribution rights are unverified.
+Optional integrity check: run python tools/restore_assets.py --check. No separate tennis or fight checkout is required. See [asset provenance](docs/ASSETS.md). Keep access restricted pending verification of third-party redistribution rights; private hosting does not itself establish a licence.
 
 ## Play
 
