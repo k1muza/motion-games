@@ -4,9 +4,78 @@ import 'dart:io';
 import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
+import 'display_tls.dart';
 
 class DisplayServer extends ChangeNotifier {
-  HttpServer? _server;
+  DisplayServer({Future<DisplayTlsMaterial> Function(List<String>)? tlsIssuer})
+      : _tlsIssuer = tlsIssuer ?? DisplayTlsMaterial.issue,
+        _enableTls = tlsIssuer != null || Platform.isAndroid;
+  final Future<DisplayTlsMaterial> Function(List<String>) _tlsIssuer;
+  final bool _enableTls;
+  HttpServer? _server, _secureServer;
+  DisplayTlsMaterial? _tls;
+  List<String> _secureAddresses = [];
+  int _tlsGeneration = 0, _securePort = 8788;
+  bool tlsStarting = false;
+  String? tlsError;
+  bool? displaySecure;
+  String wakeLockStatus = 'inactive';
+  String? get secureUrl => _secureServer == null || _secureAddresses.isEmpty ? null :
+      'https://${_secureAddresses.first}:${_secureServer!.port}/';
+  String? get setupUrl => url == null || _tls == null ? null : '${url}setup';
+  String? get caFingerprint => _tls?.fingerprint;
+
+  void _resetDisplayStatus() {
+    displaySecure = null;
+    wakeLockStatus = 'inactive';
+  }
+
+  Future<List<String>> _lanAddresses() async {
+    final interfaces = await NetworkInterface.list(type:InternetAddressType.IPv4,includeLoopback:false);
+    return interfaces.expand((i)=>i.addresses).map((i)=>i.address)
+        .where((a)=>a.startsWith('192.168.')||a.startsWith('10.')||RegExp(r'^172\.(1[6-9]|2\d|3[01])\.').hasMatch(a))
+        .toSet().toList();
+  }
+
+  // Renew the short-lived leaf when the IP changes or expiry approaches.
+  Future<void> refreshSecure({bool force = false}) async {
+    if (!_enableTls || _server == null || tlsStarting) return;
+    final generation = ++_tlsGeneration;
+    tlsStarting = true;
+    tlsError = null;
+    notifyListeners();
+    try {
+      final current = await _lanAddresses();
+      if (generation != _tlsGeneration || _server == null) return;
+      addresses = current;
+      if (current.isEmpty) throw StateError('Connect to private Wi-Fi.');
+      if (!force && _secureServer != null &&
+          setEquals(current.toSet(), _secureAddresses.toSet()) &&
+          (_tls?.expiresAt ?? 0) > DateTime.now().add(const Duration(days: 1)).millisecondsSinceEpoch) return;
+      final material = await _tlsIssuer(current);
+      if (generation != _tlsGeneration || _server == null) return;
+      final previous = _secureServer;
+      _secureServer = null; _tls = null; _secureAddresses = [];
+      if (displaySecure == true) {
+        final display = _display;
+        _display = null;
+        _resetDisplayStatus();
+        unawaited(display?.close());
+      }
+      await previous?.close(force:true);
+      if (generation != _tlsGeneration || _server == null) return;
+      final secure = await HttpServer.bindSecure(InternetAddress.anyIPv4, _securePort, material.context);
+      if (generation != _tlsGeneration || _server == null) { await secure.close(force:true); return; }
+      _secureServer = secure;
+      _tls = material;
+      _secureAddresses = List.of(current);
+      secure.listen((r) => _handle(r, secure: true));
+    } catch (e) {
+      if (generation == _tlsGeneration) tlsError = 'Secure TV unavailable: $e';
+    } finally {
+      if (generation == _tlsGeneration) { tlsStarting = false; notifyListeners(); }
+    }
+  }
   WebSocket? _display;
   final Map<String, ByteData> _assets = {};
   List<String> addresses = [];
@@ -26,23 +95,28 @@ class DisplayServer extends ChangeNotifier {
     unawaited(previous?.close());
     displayRtt = null;
     telemetry = null;
+    _resetDisplayStatus();
     notifyListeners();
   }
   void attachCast(void Function(Map<String, dynamic>) send) {
     _castSend = send;
     displayRtt = null;
+    _resetDisplayStatus();
+    wakeLockStatus = 'cast';
     notifyListeners();
     syncCast();
   }
   void detachCast() {
     _castSend = null;
     displayRtt = null;
+    _resetDisplayStatus();
     if (_castReserved) notifyListeners();
   }
   void releaseCast() {
     _castSend = null;
     _castReserved = false;
     displayRtt = null;
+    _resetDisplayStatus();
     notifyListeners();
   }
   void syncCast() {
@@ -74,6 +148,11 @@ class DisplayServer extends ChangeNotifier {
       final ms = (b['ms'] as num).round();
       if(ms >= 0 && ms <= 10000) {displayRtt=ms;notifyListeners();}
     }
+    if(b['type']=='wakeLock' && browserConnected &&
+        ['active','inactive','pending','insecure','unsupported','denied','released'].contains(b['status'])) {
+      final status = b['status'] as String;
+      if (wakeLockStatus != status) { wakeLockStatus = status; notifyListeners(); }
+    }
     if(b['type']=='telemetry' && b['data'] is Map) {telemetry=Map<String,dynamic>.from(b['data'] as Map);notifyListeners();}
   }
   int? displayRtt;
@@ -100,7 +179,7 @@ class DisplayServer extends ChangeNotifier {
     _send({'type':'options','game':gameId,'options':o});
   }
   String? get url => addresses.isEmpty || _server==null ? null : 'http://'+addresses.first+':'+_server!.port.toString()+'/';
-  Future<void> start({int port=8787}) async {
+  Future<void> start({int port=8787, int? securePort}) async {
     if (_server != null) return;
     final manifest=await AssetManifest.loadFromAssetBundle(rootBundle);
     for (final path in manifest.listAssets().where((v)=>v.startsWith('assets/display/'))) {
@@ -110,25 +189,26 @@ class DisplayServer extends ChangeNotifier {
     for (final path in manifest.listAssets().where((v)=>v.startsWith('assets/images/'))) {
       _assets['/images/${path.substring('assets/images/'.length)}'] = await rootBundle.load(path);
     }
-    final interfaces=await NetworkInterface.list(type:InternetAddressType.IPv4, includeLoopback:false);
-    addresses=interfaces.expand((i)=>i.addresses).map((i)=>i.address).where((a)=>a.startsWith('192.168.')||a.startsWith('10.')||RegExp(r'^172\.(1[6-9]|2\d|3[01])\.').hasMatch(a)).toList();
+    addresses=await _lanAddresses();
+    _securePort = securePort ?? (port == 0 ? 0 : 8788);
     _server=await HttpServer.bind(InternetAddress.anyIPv4,port);
-    _server!.listen(_handle);
+    _server!.listen((r) => _handle(r, secure:false));
     notifyListeners();
+    await refreshSecure();
   }
-  Future<void> _handle(HttpRequest r) async {
+  Future<void> _handle(HttpRequest r, {required bool secure}) async {
     try {
       if (r.uri.path=='/stream') {
         final origin=r.headers.value('origin'), host=r.headers.value('host');
         // No pairing code: intended for a private, trusted Wi-Fi network. The same-origin check still
         // stops other web pages open in the TV's browser from opening the control socket.
-        if (origin!='http://$host' || !WebSocketTransformer.isUpgradeRequest(r)) {
+        if (origin!='${secure ? 'https' : 'http'}://$host' || !WebSocketTransformer.isUpgradeRequest(r)) {
           r.response.statusCode=403; await r.response.close(); return;
         }
         if (_display != null || _castReserved) { r.response.statusCode=409; await r.response.close(); return; }
         final ws=await WebSocketTransformer.upgrade(r);
         if (_castReserved || _display != null) { await ws.close(); return; }
-        _display=ws; ws.pingInterval=const Duration(seconds:5);
+        _display=ws; displaySecure=secure; wakeLockStatus=secure?'pending':'insecure'; ws.pingInterval=const Duration(seconds:5);
         ws.add(jsonEncode(selection));
         for (final id in _options.keys) { _sendOptions(id); }
         if (gameSelected) ws.add(jsonEncode({..._latest,'game':game,'revision':revision}));
@@ -137,10 +217,28 @@ class DisplayServer extends ChangeNotifier {
             final b=jsonDecode(data as String);
             if (_display == ws && b is Map<String,dynamic>) _receive(b, (p) => ws.add(jsonEncode(p)));
           } catch (_) {}
-        },onDone:(){if(_display==ws){_display=null;notifyListeners();}},onError:(Object e){if(_display==ws){_display=null;notifyListeners();}});
+        },onDone:(){if(_display==ws){_display=null;_resetDisplayStatus();notifyListeners();}},onError:(Object e){if(_display==ws){_display=null;_resetDisplayStatus();notifyListeners();}});
         notifyListeners();return;
       }
       if(r.method!='GET'&&r.method!='HEAD'){r.response.statusCode=405;await r.response.close();return;}
+      if (r.uri.path == '/setup' || r.uri.path == '/motion-games-ca.crt') {
+        final material = _tls;
+        final target = secureUrl;
+        if (material == null || target == null) { r.response.statusCode=503; await r.response.close(); return; }
+        r.response.headers.set('Cache-Control','no-store');
+        r.response.headers.set('X-Content-Type-Options','nosniff');
+        if (r.uri.path.endsWith('.crt')) {
+          // Public DER certificate only. No private key is served.
+          r.response.headers.set('Content-Type','application/x-x509-ca-cert');
+          r.response.headers.set('Content-Disposition','attachment; filename="motion-games-ca.crt"');
+          r.response.contentLength=material.ca.length;
+          if (r.method=='GET') r.response.add(material.ca);
+        } else {
+          r.response.headers.contentType=ContentType.html;
+          if (r.method=='GET') r.response.write(_setupPage(target, material.fingerprint));
+        }
+        await r.response.close(); return;
+      }
       final path=r.uri.path=='/'?'/index.html':r.uri.path;
       final bytes=_assets[path];
       if(bytes==null){r.response.statusCode=404;await r.response.close();return;}
@@ -172,7 +270,34 @@ class DisplayServer extends ChangeNotifier {
     notifyListeners();
   }
   Future<void> stop() async {
-    await _display?.close();_display=null;
-    await _server?.close(force:true);_server=null;addresses=[];notifyListeners();
+    ++_tlsGeneration;
+    tlsStarting = false;
+    final http = _server, https = _secureServer, display = _display;
+    _server = null; _secureServer = null; _display = null;
+    _tls = null; _secureAddresses = []; addresses = []; tlsError = null;
+    _resetDisplayStatus();
+    await display?.close();
+    await https?.close(force:true);
+    await http?.close(force:true);
+    notifyListeners();
+  }
+
+  String _setupPage(String target, String fingerprint) {
+    final url = const HtmlEscape().convert(target), fp = const HtmlEscape().convert(fingerprint);
+    return '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1"><title>Motion Games secure TV</title>'
+        '<style>body{font:20px system-ui,sans-serif;background:#0a1f3d;color:white;margin:5vw;line-height:1.5}'
+        'a{color:#8be6ff}code{overflow-wrap:anywhere}li{margin:1em 0}</style></head><body>'
+        '<h1>Keep your TV awake</h1><p>Install this phone’s public CA certificate once on your TV.</p>'
+        '<ol><li>Compare the SHA-256 fingerprint with the fingerprint in Motion Games on your phone: '
+        '<p><code>$fp</code></p></li><li><a href="/motion-games-ca.crt">Get the CA certificate (.crt)</a>. '
+        'If your TV cannot save the file, use a USB drive to transfer the certificate.</li>'
+        '<li>In Android TV settings, find Security / Credentials / Install CA certificate (names vary). '
+        'Verify the certificate fingerprint in the installer or on a trusted computer before trusting it. '
+        'A trusted CA can validate more than this app; install only on your own devices.</li>'
+        '<li>Close any old HTTP gameplay tab, then <a href="$url">open the secure TV display</a>. '
+        'Do not bypass certificate warnings.</li></ol>'
+        '<p>Wake lock requires browser support and cannot override the TV firmware sleep timer. '
+        'Remove the CA from TV settings if you stop using this phone.</p></body></html>';
   }
 }

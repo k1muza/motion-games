@@ -454,6 +454,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       server.motion(tracked: false, calibrated: false, x: 0);
       notifyListeners();
     } else if (state == AppLifecycleState.resumed) {
+      unawaited(server.refreshSecure());
       if (castAppId.isNotEmpty) unawaited(cast.resumeFromBackground());
       if (mode == ControlMode.touch && _touchTimer == null) _startTouchStream();
       if (mode == ControlMode.motion && previewReady && !running) startCamera();

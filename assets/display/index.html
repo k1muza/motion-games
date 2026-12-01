@@ -49,6 +49,7 @@
 @keyframes drift{from{transform:scale(1.02)}to{transform:scale(1.1) translateX(-1.5%)}}
 @media (prefers-reduced-motion:reduce){.dots i,.cards img,#wait .bg{animation:none}.dots i{opacity:.6}.mg-btn{transition:none}}
 @media (max-aspect-ratio:1/1){.cards{flex-direction:column}.cards img{width:min(70vw,30vh)}#howto .games{grid-template-columns:1fr}}
+#wakeStatus{margin:0;color:#bfe3f7;font-size:max(12px,1.5vh);font-weight:600;text-align:center}#wakeStatus[data-status="active"]{color:#86efac}#wakeStatus[data-status="denied"],#wakeStatus[data-status="insecure"]{color:#ffd487}
 #gameName{position:fixed;left:50%;bottom:38px;transform:translateX(-50%);z-index:5;background:#0a1f3dda;border:1px solid #38bdf888;padding:8px 18px;border-radius:999px;pointer-events:none;transition:opacity .2s}#gameName[hidden]{display:none}
 </style></head><body><iframe id="game" title="Selected motion game" allow="autoplay; fullscreen"></iframe><div id="gameName" hidden></div>
 <section id="wait"><div class="bg" aria-hidden="true"></div><div class="shade" aria-hidden="true"></div>
@@ -58,7 +59,7 @@
  <button class="mg-btn" id="howtoBtn" type="button"><span class="q" aria-hidden="true">?</span>How to Play</button>
  <button class="mg-btn" id="fullscreenBtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a1.5 1.5 0 0 1-1.5-1.5V4A1.5 1.5 0 0 1 4 2.5h3.5a1.5 1.5 0 0 1 0 3h-2v2A1.5 1.5 0 0 1 4 9Zm16 0a1.5 1.5 0 0 1-1.5-1.5v-2h-2a1.5 1.5 0 0 1 0-3H20A1.5 1.5 0 0 1 21.5 4v3.5A1.5 1.5 0 0 1 20 9ZM7.5 21.5H4A1.5 1.5 0 0 1 2.5 20v-3.5a1.5 1.5 0 0 1 3 0v2h2a1.5 1.5 0 0 1 0 3Zm12.5 0h-3.5a1.5 1.5 0 0 1 0-3h2v-2a1.5 1.5 0 0 1 3 0V20a1.5 1.5 0 0 1-1.5 1.5Z"/></svg><span id="fullscreenLabel">Full Screen</span></button>
 </nav>
-<div class="panel"><p id="status" role="status">Connecting to your phone…</p><p id="hint">Open Motion Games on your phone, on the same Wi-Fi.</p><div class="dots" aria-hidden="true"><i></i><i></i><i></i></div></div></section>
+<div class="panel"><p id="status" role="status">Connecting to your phone…</p><p id="hint">Open Motion Games on your phone, on the same Wi-Fi.</p><p id="wakeStatus" role="status">Screen wake lock inactive</p><div class="dots" aria-hidden="true"><i></i><i></i><i></i></div></div></section>
 <section id="howto" hidden role="dialog" aria-modal="true" aria-labelledby="howtoTitle"><div class="sheet">
  <h2 id="howtoTitle">How to Play</h2>
  <div class="games">
