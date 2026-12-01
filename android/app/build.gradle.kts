@@ -46,6 +46,7 @@ flutter {
 }
 
 dependencies {
+    implementation("org.bouncycastle:bcpkix-jdk18on:1.83")
     implementation("androidx.camera:camera-core:1.4.2")
     implementation("androidx.camera:camera-camera2:1.4.2")
     implementation("androidx.camera:camera-lifecycle:1.4.2")

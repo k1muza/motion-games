@@ -44,6 +44,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class MainActivity : FlutterFragmentActivity() {
     private var castDiscovery: CastDiscovery? = null
     private val executor = Executors.newSingleThreadExecutor()
+    private val tlsExecutor = Executors.newSingleThreadExecutor()
     private var sink: EventChannel.EventSink? = null
     private var previewView: PreviewView? = null
     private var provider: ProcessCameraProvider? = null
@@ -102,6 +103,19 @@ class MainActivity : FlutterFragmentActivity() {
                 call.method == "getString" -> result.success(prefs.getString(key, null))
                 call.method == "setString" -> { prefs.edit().putString(key, call.argument<String>("value")).apply(); result.success(null) }
                 else -> result.notImplemented()
+            }
+        }
+        val tls = DisplayTls(applicationContext)
+        MethodChannel(engine.dartExecutor.binaryMessenger, "motion/display_tls").setMethodCallHandler { call, result ->
+            if (call.method != "issue") { result.notImplemented(); return@setMethodCallHandler }
+            val ips = call.argument<List<String>>("addresses") ?: emptyList()
+            tlsExecutor.execute {
+                try {
+                    val issued = tls.issue(ips)
+                    runOnUiThread { result.success(issued) }
+                } catch (e: Exception) {
+                    runOnUiThread { result.error("display_tls", e.message ?: "Certificate generation failed", null) }
+                }
             }
         }
         MethodChannel(engine.dartExecutor.binaryMessenger, "smash/camera").setMethodCallHandler { call, result ->
@@ -353,5 +367,5 @@ class MainActivity : FlutterFragmentActivity() {
         castDiscovery?.dispose(); castDiscovery = null
         super.cleanUpFlutterEngine(engine)
     }
-    override fun onDestroy() { stopCamera(); executor.shutdown(); super.onDestroy() }
+    override fun onDestroy() { stopCamera(); executor.shutdown(); tlsExecutor.shutdown(); super.onDestroy() }
 }
