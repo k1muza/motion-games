@@ -1,3 +1,4 @@
+import {gameAudio} from '../../audio.js';
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
@@ -11,9 +12,10 @@ const fill=new THREE.DirectionalLight(0xd9eaff,.8);fill.position.set(5,4,-4);sce
 const loader=new GLTFLoader(), players=[], keys=new Set(), ext=[{},{}], effects=[];
 const config=[{name:'Axe knight',url:'axe-knight',color:0x60baff,keys:{left:'KeyA',right:'KeyD',attack:'KeyW',guard:'KeyS',dodge:'KeyQ'}},{name:'Sword knight',url:'sword-knight',color:0xffbd54,keys:{left:'ArrowLeft',right:'ArrowRight',attack:'ArrowUp',guard:'ArrowDown',dodge:'Slash'}}];
 const manualTest=new URLSearchParams(location.search).has('test');
-let cameraLive=false,cameraX=0,cameraGuard=false,attackPending=null,lastShot=0,cpu=true,aiClock=0,aiAction={},aiAttack=false;let phase='loading',phaseTime=0,remaining=60,round=1,wins=[0,0],last=performance.now(),audio,ready=false;
-function tone(freq=330,dur=.09){try{audio??=new (window.AudioContext||window.webkitAudioContext)();if(audio.state!=='running')return;const o=audio.createOscillator(),g=audio.createGain();o.frequency.setValueAtTime(freq,audio.currentTime);o.frequency.exponentialRampToValueAtTime(freq*.65,audio.currentTime+dur);g.gain.setValueAtTime(.065,audio.currentTime);g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+dur);o.connect(g).connect(audio.destination);o.start();o.stop(audio.currentTime+dur)}catch{}}
-function unlock(){try{audio??=new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch{}}
+let cameraLive=false,cameraX=0,cameraGuard=false,attackPending=null,lastShot=0,cpu=true,aiClock=0,aiAction={},aiAttack=false;let phase='loading',phaseTime=0,remaining=60,round=1,wins=[0,0],last=performance.now(),ready=false,lastCount=0;
+const gameSound=gameAudio('fight',{test:manualTest});
+const sound=(kind,power=.65)=>gameSound.effect(kind,power);
+const unlock=()=>gameSound.unlock();
 window.addEventListener('keydown',e=>{if(Object.values(config[0].keys).includes(e.code)||Object.values(config[1].keys).includes(e.code)){e.preventDefault();unlock();keys.add(e.code)}if(e.code==='KeyR'&&ready)resetMatch()});window.addEventListener('keyup',e=>keys.delete(e.code));window.addEventListener('blur',()=>{keys.clear();ext[0]={};ext[1]={}});
 function resize(){const w=canvas.clientWidth,h=canvas.clientHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}window.addEventListener('resize',resize);resize();
 function blob(color){const cvs=document.createElement('canvas');cvs.width=cvs.height=128;const c=cvs.getContext('2d'),g=c.createRadialGradient(64,64,5,64,64,60);g.addColorStop(0,'rgba(20,24,28,.45)');g.addColorStop(1,'rgba(20,24,28,0)');c.fillStyle=g;c.fillRect(0,0,128,128);const m=new THREE.Mesh(new THREE.PlaneGeometry(2,1.3),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(cvs),transparent:true,depthWrite:false}));m.rotation.x=-Math.PI/2;m.position.y=.025;return m}
@@ -76,11 +78,11 @@ addEventListener('message',e=>{
  $('motionStatus').textContent=cameraLive?'LIVE · '+(cameraGuard?'Shield raised':'Camera controls'):'Tracking paused · return to frame';
 });
 
-function resetRound(){remaining=60;players.forEach((p,i)=>{p.hp=100;p.x=i===0?-1.8:1.8;p.face=i===0?1:-1;p.guard=false;p.held={};p.shake=0;p.blockRecoil=0;setState(p,'idle');p.root.position.set(p.x,0,0);p.model.rotation.y=p.face*Math.PI/2});phase='countdown';phaseTime=3;attackPending=null;$('notice').textContent='3';$('round').textContent='ROUND '+round;updateHUD()}
+function resetRound(){remaining=60;players.forEach((p,i)=>{p.hp=100;p.x=i===0?-1.8:1.8;p.face=i===0?1:-1;p.guard=false;p.held={};p.shake=0;p.blockRecoil=0;setState(p,'idle');p.root.position.set(p.x,0,0);p.model.rotation.y=p.face*Math.PI/2});phase='countdown';phaseTime=3;lastCount=0;attackPending=null;$('notice').textContent='3';$('round').textContent='ROUND '+round;updateHUD()}
 function resetMatch(){wins=[0,0];round=1;resetRound()}
 function updateHUD(){players.forEach((p,i)=>{$('hp'+i).style.width=p.hp+'%';$('wins'+i).textContent=wins[i];$('state'+i).textContent=p.state==='guard'?'SHIELD READY':p.state.replace('_',' ').toUpperCase()});$('clock').textContent=Math.ceil(remaining)}
 function spark(x,blocked){const group=new THREE.Group();group.position.set(x,1.05,.25);for(let i=0;i<9;i++){const m=new THREE.Mesh(new THREE.SphereGeometry(.055,6,5),new THREE.MeshBasicMaterial({color:blocked?0x81d7ff:0xffe295}));m.userData.v=new THREE.Vector3(Math.cos(i*2.4)*2,Math.sin(i*2.4)*2,.3);group.add(m)}scene.add(group);effects.push({group,t:.28})}
-function endRound(winner){phase='end';phaseTime=3; if(winner!==null){wins[winner]++;if(players[1-winner].hp<=0)setState(players[1-winner],'defeat',3);setState(players[winner],'idle');tone(650,.24)}$('notice').textContent=winner===null?'DRAW':config[winner].name.toUpperCase()+' WINS!';updateHUD()}
+function endRound(winner){phase='end';phaseTime=3; if(winner!==null){wins[winner]++;if(players[1-winner].hp<=0)setState(players[1-winner],'defeat',3);setState(players[winner],'idle');sound(wins[winner]>=2?'win':'round')}if(winner===null)sound('draw');$('notice').textContent=winner===null?'DRAW':config[winner].name.toUpperCase()+' WINS!';updateHUD()}
 // Weapon reach measured from evaluated Blender mesh during the strike, in arena units.
 // A 2.5D body envelope accounts for the opponent's torso and armour.
 const attackReachProfiles=[[[0.333333, 0.3821], [0.366667, 0.7538], [0.4, 1.9984], [0.433333, 1.9252], [0.466667, 1.372], [0.5, 0.8322]], [[0.333333, 0.2913], [0.366667, 0.7037], [0.4, 2.0984], [0.433333, 2.1152], [0.466667, 0.97], [0.5, 0.8638]]];
@@ -96,18 +98,18 @@ function strikeReach(p,t){
 function update(dt){if(!ready)return;
  // Without live tracking the match waits, but the scene keeps animating so a restart shows at once.
  if(!cameraLive){}
- else if(phase==='countdown'){phaseTime-=dt;$('notice').textContent=phaseTime>0?Math.ceil(phaseTime):'GO!';if(phaseTime<=0){phase='fight';phaseTime=.65}}
+ else if(phase==='countdown'){phaseTime-=dt;const count=Math.ceil(phaseTime);$('notice').textContent=phaseTime>0?count:'GO!';if(phaseTime<=0){sound('go');phase='fight';phaseTime=.65}else if(count!==lastCount){lastCount=count;sound('count')}}
  else if(phase==='fight'){phaseTime-=dt;if(phaseTime<=0)$('notice').textContent='';remaining=Math.max(0,remaining-dt);
  aiClock-=dt;if(cpu&&aiClock<=0){const p=players[1],o=players[0],gap=Math.abs(p.x-o.x);aiClock=.25+Math.random()*.3;aiAction={guard:o.state==='attack'&&gap<2.2&&Math.random()<.65,attack:gap<1.9&&p.state!=='attack'&&Math.random()<.65}}const commands=players.map(p=>inputs(p.i));const hits=[];
  players.forEach((p,i)=>{const a=commands[i],other=players[1-i];p.face=other.x>=p.x?1:-1;const locked=['attack','dodge','hit_reaction','defeat'].includes(p.state);p.guard=false;
  if(locked){p.time-=dt;if(p.state==='attack'&&!p.hit){const reach=strikeReach(p,1-p.time);if(reach>0&&Math.abs(p.x-other.x)<=reach&&other.state!=='dodge'){p.hit=true;hits.push([p,other])}}
  if(p.state==='dodge'&&p.time>.9)p.x-=p.face*dt*1.45;if(p.time<=0&&p.state!=='defeat')setState(p,'idle')}
- else if(a.attack&&!p.held.attack){p.attackPower=a.power??.65;setState(p,'attack',1)}
- else if(a.dodge&&!p.held.dodge)setState(p,'dodge',1.45);
+ else if(a.attack&&!p.held.attack){p.attackPower=a.power??.65;setState(p,'attack',1);sound('swing',p.attackPower)}
+ else if(a.dodge&&!p.held.dodge){setState(p,'dodge',1.45);sound('dodge')}
  else if(a.guard){p.guard=true;if(p.state!=='guard')setState(p,'guard')}
  else {const v=(a.right?1:0)-(a.left?1:0);const backwards=v*p.face<0;const target=backwards?'retreat':'run';const speed=backwards?.90:1.65;const travel=a.target===undefined?speed*dt:Math.min(speed*dt,Math.abs(a.target-p.x));const nextX=THREE.MathUtils.clamp(p.x+v*travel,-2.75,2.75);if(v&&Math.abs(nextX-p.x)>1e-6&&(!(!backwards&&Math.abs(other.x-p.x)<=.801))){p.x=nextX;if(p.state!==target)setState(p,target)}else if(p.state!=='idle')setState(p,'idle')}
  p.held=a;p.x=THREE.MathUtils.clamp(p.x,-2.75,2.75)});
- for(const [p,o] of hits){const blocked=o.guard;const damage=Math.round(6+14*(p.attackPower??.43));o.hp=Math.max(0,o.hp-(blocked?Math.max(1,Math.round(damage*.25)):damage));o.x=THREE.MathUtils.clamp(o.x+p.face*(blocked?.08:.28),-2.75,2.75);if(blocked){play(o,'block_impact');o.blockRecoil=.33}else{setState(o,'hit_reaction',.7);o.shake=.18}spark(o.x-p.face*.24,blocked);tone(blocked?520:230)}
+ for(const [p,o] of hits){const blocked=o.guard;const damage=Math.round(6+14*(p.attackPower??.43));o.hp=Math.max(0,o.hp-(blocked?Math.max(1,Math.round(damage*.25)):damage));o.x=THREE.MathUtils.clamp(o.x+p.face*(blocked?.08:.28),-2.75,2.75);if(blocked){play(o,'block_impact');o.blockRecoil=.33}else{setState(o,'hit_reaction',.7);o.shake=.18}spark(o.x-p.face*.24,blocked);sound(blocked?'block':'hit',p.attackPower??.43)}
  const l=players[0],r=players[1];if(r.x-l.x<.8){let m=(l.x+r.x)/2;l.x=Math.max(-2.75,m-.4);r.x=Math.min(2.75,m+.4);if(r.x-l.x<.8){if(l.x===-2.75)r.x=l.x+.8;else l.x=r.x-.8}}
  if(l.hp<=0||r.hp<=0||remaining<=0)endRound(l.hp===r.hp?null:l.hp>r.hp?0:1);
  }else if(phase==='end'){phaseTime-=dt;if(phaseTime<=0){if(Math.max(...wins)>=2){phase='match';$('notice').textContent=config[wins[0]>wins[1]?0:1].name.toUpperCase()+'\nCHAMPION!'}else{round++;resetRound()}}}

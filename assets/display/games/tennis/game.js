@@ -1,3 +1,4 @@
+import {gameAudio} from '../../audio.js';
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {G,STEP,clamp,launchVelocity,predict,sweptString} from './physics.js';
@@ -19,7 +20,7 @@ const params=new URLSearchParams(location.search),testMode=params.has('test');
 let defaultStyle=params.get('style')==='advanced'?'advanced':'family';
 const state={random:rng(Number(params.get('seed'))||7),pressure:false,latency:[],mode:new URLSearchParams(location.search).get('mode')==='local'?'local':'solo',scores:[0,0],server:0,phase:'ready',rally:0,hits:0,misses:0,bounces:0,owner:0,clock:0,pointDelay:0,shotId:0,winner:null,lastPoint:null,events:[]};
 const keys=new Set(),remote=[{x:0,z:0,connected:false,lastId:0},{x:0,z:0,connected:false,lastId:0}];
-let nativeLive=false,nativeSocket=null,nativeLast=0,nativeSession='',nativeRetry=0;let testRenderClock=-1;let lobbyState={mode:'solo',phase:'inactive',sources:['phone','phone'],revision:-1},lobbyBusy=false,lobbyError='',lobbyPlayers=[],phonePollAt=0,localStarted=false;let waterMat;let flight=null,cues=[],hostKey='',meta,players=[],ball,shadow,marker,contactRings=[],trail=[],trailNodes=[],sparks=[],cueClock=0,cue=null,lastCueShot=-1,winClock=0,audio=null,soundOn=true,vel=V(),prevBall=V(),radius=.216,shotServe=false,serving=false,accumulator=0,prevTime=0;
+let nativeLive=false,nativeSocket=null,nativeLast=0,nativeSession='',nativeRetry=0;let testRenderClock=-1;let lobbyState={mode:'solo',phase:'inactive',sources:['phone','phone'],revision:-1},lobbyBusy=false,lobbyError='',lobbyPlayers=[],phonePollAt=0,localStarted=false;let waterMat;let flight=null,cues=[],hostKey='',meta,players=[],ball,shadow,marker,contactRings=[],trail=[],trailNodes=[],sparks=[],cueClock=0,cue=null,lastCueShot=-1,winClock=0,soundOn=true,vel=V(),prevBall=V(),radius=.216,shotServe=false,serving=false,accumulator=0,prevTime=0;
 
 const difficulty={easy:{speed:4.3,delay:.20,error:.24},normal:{speed:5.8,delay:.095,error:.10},hard:{speed:7.3,delay:.035,error:.025}};
 function level(){return CPU[$('difficulty').value]?$('difficulty').value:'normal'}
@@ -27,21 +28,9 @@ function level(){return CPU[$('difficulty').value]?$('difficulty').value:'normal
 // shot model (reachable returns, deliberate mistakes) instead of relying on positional error.
 function familyMatch(){return state.mode==='solo'&&players[0]?.style==='family'}
 function settings(){if(state.mode==='demo')return {speed:7.3,delay:0,error:0};const d=difficulty[level()]||difficulty.normal;return familyMatch()?{...d,error:0}:d}
-function unlockAudio(){if(!soundOn)return;try{audio??=new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume().catch(()=>{})}catch{}}
-addEventListener('pointerdown',unlockAudio);addEventListener('keydown',unlockAudio);
-function tone(freq,time=.12,volume=.075,type='sine',end=freq*.55,delay=0){
- if(!soundOn||!audio||audio.state!=='running')return;
- const t=audio.currentTime+delay,osc=audio.createOscillator(),gain=audio.createGain();osc.type=type;osc.frequency.setValueAtTime(freq,t);osc.frequency.exponentialRampToValueAtTime(Math.max(40,end),t+time);gain.gain.setValueAtTime(.0001,t);gain.gain.exponentialRampToValueAtTime(volume,t+.007);gain.gain.exponentialRampToValueAtTime(.0001,t+time);osc.connect(gain);gain.connect(audio.destination);osc.start(t);osc.stop(t+time+.01);
-}
-function sound(kind,power=.6){
- if(kind==='hit'){tone(390+power*220,.095,.055+power*.035,'triangle',150);tone(110,.055,.03,'sine',65)}
- if(kind==='bounce')tone(150,.09,.045,'sine',65);
- if(kind==='point'){tone(520,.14,.045,'triangle',690);tone(710,.16,.045,'triangle',840,.11)}
- if(kind==='win')for(const [i,f] of [523,659,784,1047].entries())tone(f,.24,.045,'triangle',f*.98,i*.13);
- if(kind==='miss')tone(170,.15,.025,'triangle',100);
- if(kind==='whoosh'){tone(980,.09,.03,'sawtooth',260);tone(620,.07,.02,'triangle',240,.02)}
- if(kind==='great'){tone(660,.09,.04,'triangle',880);tone(990,.12,.04,'triangle',1320,.07)}
-}
+const gameSound=gameAudio('tennis',{test:testMode});
+function unlockAudio(){gameSound.unlock()}
+function sound(kind,power=.6){gameSound.effect(kind,power)}
 function impact(pos,power){
  for(let i=0;i<9;i++){
   const a=i*Math.PI*2/9,p=pos.clone(),v=V(Math.cos(a),.2+(i%3)*.3,Math.sin(a)).multiplyScalar(1.6+power*2.3);
@@ -496,7 +485,7 @@ function step(dt){
    if(t!==null){ball.position.copy(prevBall).lerp(ball.position,t);doHit(p);break}
   }
   if(state.phase==='live'&&!serving){
-   if(prevBall.z*ball.position.z<0){const t=-prevBall.z/(ball.position.z-prevBall.z),y=THREE.MathUtils.lerp(prevBall.y,ball.position.y,t);if(y<1.27+radius)award(1-state.owner,'Net')}
+   if(prevBall.z*ball.position.z<0){const t=-prevBall.z/(ball.position.z-prevBall.z),y=THREE.MathUtils.lerp(prevBall.y,ball.position.y,t);if(y<1.27+radius){sound('net');award(1-state.owner,'Net')}}
    if(ball.position.y<=radius&&vel.y<0&&state.phase==='live'){
     ball.position.y=radius;const opponentSide=ball.position.z*(state.owner===0?1:-1)>0;
     const valid=opponentSide&&Math.abs(ball.position.x)<=4.365&&Math.abs(ball.position.z)<=7.8&&(!shotServe||state.bounces>0||Math.abs(ball.position.z)<=4.5);
@@ -514,7 +503,7 @@ function step(dt){
 function tick(ms){requestAnimationFrame(tick);if(!players.length||players.length!==2)return;if(remote[0].connected&&!remote[0].tracked&&nativeLive)updateLive();if(new URLSearchParams(location.search).has('test')){if(state.clock!==testRenderClock){renderer.render(scene,camera);testRenderClock=state.clock}return}const delta=prevTime?Math.min((ms-prevTime)/1000,.075):0;prevTime=ms;accumulator+=delta;while(accumulator>=STEP){step(STEP);accumulator-=STEP}renderer.render(scene,camera)}
 function key(e,down){if(down&&['SELECT','INPUT','BUTTON'].includes(e.target?.tagName)&&e.key!=='Escape')return;const k=e.key.toLowerCase();if([' ','arrowleft','arrowright','arrowup','arrowdown'].includes(k))e.preventDefault();if(down){keys.add(k);if(e.repeat||!players.length||localBlocked())return;const map={j:'forehand',k:'backhand',l:'serve',' ':'auto'};if(map[k]&&state.mode!=='demo'&&state.mode!=='local')playerSwing(players[0],map[k],.65,0,0,false);if(state.mode==='local'){const a={f:'forehand',g:'backhand',h:'serve',' ':'auto',u:'forehand',o:'backhand',p:'serve'};if(lobbyState.sources[0]==='keyboard'&&['f','g','h'].includes(k))stroke(players[0],a[k],.65);if(lobbyState.sources[1]==='keyboard'&&['u','o','p'].includes(k))stroke(players[1],a[k],.65)}}else keys.delete(k)}
 addEventListener('keydown',e=>key(e,true));addEventListener('keyup',e=>key(e,false));addEventListener('blur',()=>keys.clear());
-$('sound').onclick=()=>{soundOn=!soundOn;$('sound').textContent=soundOn?'Sound on':'Sound off';if(soundOn)unlockAudio()};$('again').onclick=()=>state.mode==='local'?openLobby():resetMatch();$('difficulty').onchange=()=>{if(players.length===2&&state.mode==='solo')resetMatch()};$('mode').onchange=()=>chooseMode($('mode').value);$('reset').onclick=()=>players.length===2&&(state.mode==='local'?openLobby():resetMatch());
+$('sound').onclick=()=>{soundOn=!soundOn;$('sound').textContent=soundOn?'Effects on':'Effects off';gameSound.setEffects(soundOn);if(soundOn)unlockAudio()};$('again').onclick=()=>state.mode==='local'?openLobby():resetMatch();$('difficulty').onchange=()=>{if(players.length===2&&state.mode==='solo')resetMatch()};$('mode').onchange=()=>chooseMode($('mode').value);$('reset').onclick=()=>players.length===2&&(state.mode==='local'?openLobby():resetMatch());
 // Brief tracking dropouts (an arm across the body, a child stepping half out of frame) should not
 // freeze the rally: play continues for TRACK_GRACE before pausing.
 const TRACK_GRACE=900;let lastTracked=0,pausedMsg=false;
@@ -539,6 +528,7 @@ function connectNativeDisplay(){
   if(e.source!==parent||e.origin!==location.origin||e.data?.channel!=='motion-games')return;
   const d=e.data.packet;
   if(d?.type==='restart'){if(players.length===2)state.mode==='local'?openLobby():resetMatch();return}
+  if(d?.type==='audio-state'){soundOn=d.effects===true;$('sound').textContent=soundOn?'Effects on':'Effects off';return}
   if(d?.type==='options'){applyOptions(d.options);return}
   if(d?.type!=='motion')return;
   const r=remote[0];r.connected=true;r.control='camera';r.positionMode=true;r.calibrated=d.calibrated===true;r.tracked=d.tracked===true;r.depthEnabled=typeof d.z==='number';r.x=Number(d.x)||0;r.z=r.depthEnabled?d.z:0;
