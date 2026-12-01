@@ -16,4 +16,4 @@ The local source paths in the manifest point to the retained tennis/assets, figh
 - **Game sounds and music:** assets/display/sounds/ holds CC0 recordings from Kenney (kenney.nl) and OpenGameArt, plus a trimmed tennis hit under the Pixabay Content License (allowed inside an app, not as a standalone file). Sources are listed in assets/display/sounds/CREDITS.md.
 
 ## KayKit Brawl
-Five unarmed KayKit Adventurers fighters (CC0), custom Sunstone Arena, local rendered character portraits and card art. See assets/display/games/brawl/KAYKIT-LICENSE.txt and assets/audio/CREDITS.md within the game directory for sampled audio and soundtrack attribution.
+Five unarmed KayKit Adventurers fighters (CC0), custom Sunstone Arena and local rendered character portraits. The home-screen card and banner are resized from the project artwork design/Kaykit Brawl_ Arena Showdown.png. See assets/display/games/brawl/KAYKIT-LICENSE.txt and assets/audio/CREDITS.md within the game directory for sampled audio and soundtrack attribution.
