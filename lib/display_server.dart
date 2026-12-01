@@ -63,9 +63,10 @@ class DisplayServer extends ChangeNotifier {
       await r.response.close();
     } catch (_) {try{await r.response.close();}catch(_){}}
   }
-  void motion({required bool tracked,required bool calibrated,required double x,double? swing,bool guard=false}) {
-    _latest={'type':'motion','tracked':tracked,'calibrated':calibrated,'x':x,'guard':tracked&&calibrated&&guard,'game':game,'revision':revision};
-    final packet={..._latest,if(swing!=null && tracked && calibrated) 'shot':{'id':++_id,'power':swing,'stroke':'auto'}};
+  /// [z] is optional court depth (0 = baseline, positive = toward the net); omit it to leave depth to the game.
+  void motion({required bool tracked,required bool calibrated,required double x,double? z,double? swing,String stroke='auto',bool guard=false}) {
+    _latest={'type':'motion','tracked':tracked,'calibrated':calibrated,'x':x,'z':?z,'guard':tracked&&calibrated&&guard,'game':game,'revision':revision};
+    final packet={..._latest,if(swing!=null && tracked && calibrated) 'shot':{'id':++_id,'power':swing,'stroke':stroke}};
     try{_display?.add(jsonEncode(packet));}catch(_){}
   }
   void selectGame(String id) {

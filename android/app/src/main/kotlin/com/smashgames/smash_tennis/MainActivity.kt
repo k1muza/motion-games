@@ -3,9 +3,16 @@ package com.smashgames.smash_tennis
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Matrix
+import android.hardware.camera2.CaptureRequest
+import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.SystemClock
+import android.util.Range
 import android.util.Size
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import android.view.View
 import android.view.WindowManager
 import androidx.camera.core.CameraSelector
@@ -40,6 +47,21 @@ class MainActivity : FlutterFragmentActivity() {
     private var pendingPermission: MethodChannel.Result? = null
     private var pendingFront = true
     private var pendingGpu = true
+    private var wifiLock: WifiManager.WifiLock? = null
+
+    // Wi-Fi power saving batches packets and causes latency spikes on the display link.
+    private fun holdWifi(on: Boolean) {
+        if (on) {
+            if (wifiLock?.isHeld == true) return
+            val wifi = applicationContext.getSystemService(WIFI_SERVICE) as? WifiManager ?: return
+            @Suppress("DEPRECATION")
+            val mode = if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            wifiLock = try { wifi.createWifiLock(mode, "motion-games:display").apply { setReferenceCounted(false); acquire() } } catch (_: Exception) { null }
+        } else {
+            try { wifiLock?.takeIf { it.isHeld }?.release() } catch (_: Exception) {}
+            wifiLock = null
+        }
+    }
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
@@ -91,6 +113,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     private fun emit(value: Map<String, Any>) { runOnUiThread { sink?.success(value) } }
 
+    @androidx.annotation.OptIn(markerClass = [ExperimentalCamera2Interop::class])
     private fun startCamera(front: Boolean, gpu: Boolean, result: MethodChannel.Result) {
         val view = previewView ?: run { result.error("preview", "Camera preview not ready", null); return }
         stopCamera()
@@ -130,18 +153,43 @@ class MainActivity : FlutterFragmentActivity() {
                     if (id != generation) { result.error("cancelled", "Camera start cancelled", null); return@addListener }
                     try {
                         val cp = future.get(); provider = cp
-                        val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
-                        val analysis = ImageAnalysis.Builder().setTargetResolution(Size(480, 360))
+                        // Pin auto-exposure to 30 fps: in dim rooms cameras otherwise drop to ~15 fps,
+                        // doubling frame interval and adding motion blur to fast swings.
+                        val fps = Range(30, 30)
+                        val previewBuilder = Preview.Builder()
+                        Camera2Interop.Extender(previewBuilder).setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fps)
+                        val preview = previewBuilder.build().also { it.setSurfaceProvider(view.surfaceProvider) }
+                        val analysisBuilder = ImageAnalysis.Builder().setTargetResolution(Size(480, 360))
                             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                            .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888).build()
+                            .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+                        Camera2Interop.Extender(analysisBuilder).setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fps)
+                        val analysis = analysisBuilder.build()
                         var lastTimestamp = 0L
+                        // Reused frame buffers. Safe because inFlight allows only one frame in MediaPipe at a time.
+                        var source: Bitmap? = null
+                        var upright: Bitmap? = null
+                        val rotation = Matrix()
                         analysis.setAnalyzer(executor) { frame ->
                             if (!running || id != generation || !inFlight.compareAndSet(false, true)) { frame.close(); return@setAnalyzer }
                             try {
-                                val bitmap = frame.toBitmap()
-                                val degrees = frame.imageInfo.rotationDegrees.toFloat()
-                                val rotated = if (degrees == 0f) bitmap else Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, Matrix().apply { postRotate(degrees) }, true)
-                                if (rotated !== bitmap) bitmap.recycle()
+                                val plane = frame.planes[0]
+                                val bitmap = if (plane.pixelStride == 4 && plane.rowStride == frame.width * 4) {
+                                    val b = source?.takeIf { it.width == frame.width && it.height == frame.height }
+                                        ?: Bitmap.createBitmap(frame.width, frame.height, Bitmap.Config.ARGB_8888).also { source = it }
+                                    plane.buffer.rewind(); b.copyPixelsFromBuffer(plane.buffer); b
+                                } else frame.toBitmap()
+                                val degrees = frame.imageInfo.rotationDegrees
+                                val rotated = if (degrees == 0) bitmap else {
+                                    val w = if (degrees % 180 == 0) bitmap.width else bitmap.height
+                                    val h = if (degrees % 180 == 0) bitmap.height else bitmap.width
+                                    val out = upright?.takeIf { it.width == w && it.height == h }
+                                        ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { upright = it }
+                                    rotation.reset()
+                                    rotation.postRotate(degrees.toFloat(), bitmap.width / 2f, bitmap.height / 2f)
+                                    rotation.postTranslate((w - bitmap.width) / 2f, (h - bitmap.height) / 2f)
+                                    Canvas(out).drawBitmap(bitmap, rotation, null)
+                                    out
+                                }
                                 val stamp = maxOf(lastTimestamp + 1, SystemClock.uptimeMillis())
                                 lastTimestamp = stamp
                                 task?.detectAsync(BitmapImageBuilder(rotated).build(), stamp) ?: inFlight.set(false)
@@ -152,6 +200,7 @@ class MainActivity : FlutterFragmentActivity() {
                         cp.unbindAll()
                         cp.bindToLifecycle(this, if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
                         running = true
+                        holdWifi(true)
                         emit(mapOf("type" to "status", "delegate" to delegate))
                         result.success(delegate)
                     } catch (e: Exception) { stopCamera(); result.error("camera", e.message, null) }
@@ -162,6 +211,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     private fun stopCamera() {
         generation++; running = false
+        holdWifi(false)
         provider?.unbindAll(); provider = null
         executor.execute { task?.close(); task = null }
     }

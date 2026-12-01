@@ -59,7 +59,7 @@ function updateCamera(dt){
 function updateCue(dt){
  cueClock+=dt;if(cueClock<.055)return;cueClock=0;
  const hide=()=>{$('shotcue').hidden=true;if(contactRing)contactRing.visible=false;cue=null};
- if(state.phase!=='live'||serving||state.mode!=='solo'||state.owner===0||players[0].strike){hide();return}
+ if(state.phase!=='live'||serving||state.mode!=='solo'||state.owner===0||players[0].strike||players[0].pending){hide();return}
  const p=players[0];
  if(lastCueShot!==state.shotId){lastCueShot=state.shotId;cue=null}
  // Find a feasible future contact for the player from the actual ball trajectory.
@@ -77,7 +77,7 @@ function updateCue(dt){
   }
  }
  if(!best){hide();return}
- cue=best;contactRing.visible=true;contactRing.position.copy(best.target).setY(.095);
+ best.at=state.clock;cue=best;contactRing.visible=true;contactRing.position.copy(best.target).setY(.095);
  const go=best.dist<.60&&best.delta<.105;
  contactRing.material.color.set(go?0xc9ff8c:0x70eee3);
  $('shotcue').hidden=false;$('shotcue').classList.toggle('go',go);
@@ -154,23 +154,44 @@ function clip(p,name,fade=.12,one=false){
 }
 function orient(p,local){return local.clone().multiplyScalar(p.scale).applyAxisAngle(V(0,1,0),p.group.rotation.y)}
 function hitOffset(p,kind,center=true){const c=meta[p.label].contacts[kind];return orient(p,V(...(center?c.ball_center_gltf_local:c.sweet_spot_gltf_local)))}
-function resetPlayer(p){p.group.rotation.y=p.i?Math.PI:0;p.group.position.set(p.i? .65:-.65,0,p.i?7.2:-7.2);p.strike=null;p.plan=null;p.planId=-1;p.aim=0;p.readyTime=0;clip(p,'idle',.08)}
+function resetPlayer(p){p.group.rotation.y=p.i?Math.PI:0;p.group.position.set(p.i? .65:-.65,0,p.i?7.2:-7.2);p.strike=null;p.pending=null;p.assist=null;p.plan=null;p.planId=-1;p.aim=0;p.readyTime=0;clip(p,'idle',.08)}
 function resetMatch(){const intro=$('intro');intro.hidden=true;if(!new URLSearchParams(location.search).has('test')){void intro.offsetWidth;intro.hidden=false}state.scores=[0,0];state.server=0;state.winner=null;state.events=[];state.hits=0;state.misses=0;state.shotId=0;state.lastPoint=null;ready()}
 function ready(){ball.visible=true;shadow.visible=true;clearFX();winClock=0;$('winner').hidden=true;players.forEach(resetPlayer);state.phase='ready';state.rally=0;state.bounces=0;state.owner=state.server;serving=false;shotServe=false;state.pointDelay=0;vel.set(0,0,0);const p=players[state.server];ball.position.copy(p.group.position).add(V(0,1.05,p.i?-.65:.65));msg((ai(state.server)?'CPU':('Player '+(state.server+1)))+' to serve · '+(ai(state.server)?'Preparing serve':(state.mode==='local'?(state.server===0?'Press H or tap Serve':'Press P or tap Serve'):'Press L or tap Serve')));scoreUI()}
 function award(i,why){if(state.phase==='point'||state.phase==='over')return;state.scores[i]++;state.lastPoint={winner:i,reason:why};report('point',{winner:i,reason:why,rally:state.rally});state.server=1-state.server;state.pointDelay=1.8;vel.set(0,0,0);if(state.scores[i]>=7){state.phase='over';state.winner=i;if(state.mode==='local'&&localStarted)lobbyCommand('finish');ball.visible=false;shadow.visible=false;msg('Match complete');$('winner').hidden=false;$('winnerText').textContent=(state.mode==='demo'?'CPU '+(i+1):ai(i)?'CPU':('Player '+(i+1)))+' wins!';$('winnerScore').textContent=state.scores.join(' — ');sound('win');clip(players[i],'victory',.12,true);clip(players[1-i],'defeat',.12,true)}else{state.phase='point';sound('point');msg('Point · '+why+' · Player '+(i+1))}scoreUI()}
+// Phone players (camera or touch) cannot position a racket to the centimetre or time a swing to
+// ±85 ms through input latency. When a feasible contact (the cue ring) is within reach, the swing
+// steers the player onto it and is timed so the contact frame meets the ball; early swings are held.
+const ASSIST_REACH=1.9,ASSIST_MAX_WAIT=.9,ASSIST_SPEED=13;
 function stroke(p,kind,power=.65,cameraInput=false){
  if(!nativeLive)return false;
- if(localBlocked()||p.strike||state.phase==='point'||state.phase==='over')return false;
+ if(localBlocked()||p.strike||p.pending||state.phase==='point'||state.phase==='over')return false;
  if(state.phase==='ready'){
   if(p.i!==state.server||!['serve','auto'].includes(kind))return false;kind='serve';
  }else if(kind==='serve'||serving||p.i===state.owner)return false;
- if(kind==='auto'){if(p.i===0&&cue&&state.mode==='solo'&&cue.dist<1.2)kind=cue.kind;else{const q=predict(ball.position,vel,cameraInput?.15:.29,radius);const local=(q.x-p.group.position.x)*(p.i?-1:1);kind=local<0?'forehand':'backhand'}}
+ const assist=cameraInput&&p.i===0&&state.mode==='solo'&&kind!=='serve'&&cue&&cue.dist<ASSIST_REACH?cue:null;
+ if(assist)kind=assist.kind;
+ else if(kind==='auto'){if(p.i===0&&cue&&state.mode==='solo'&&cue.dist<1.2)kind=cue.kind;else{const q=predict(ball.position,vel,cameraInput?.12:.29,radius);const local=(q.x-p.group.position.x)*(p.i?-1:1);kind=local<0?'forehand':'backhand'}}
  if(!['forehand','backhand','serve'].includes(kind))return false;
- p.strike={kind,t:0,power:clamp(power,.15,1),hit:false};p.plan=null;
- clip(p,kind,cameraInput&&kind!=='serve'?.035:.065,true);if(cameraInput&&kind!=='serve'){const contact=meta[p.label].contacts[kind].time_s;const offset=Math.min(.13,contact*.45);p.strike.t=offset;p.actions[kind].time=offset}report('stroke',{player:p.i,kind,power});
+ power=clamp(power,.15,1);
+ if(assist){
+  const contact=meta[p.label].contacts[kind].time_s;
+  const until=assist.delta-(state.clock-assist.at); // seconds until the swing must start for contact to meet the ball
+  p.assist=assist.target.clone();p.plan=null;
+  if(until>.02&&until<=ASSIST_MAX_WAIT){p.pending={kind,power,at:state.clock+until};report('stroke-queued',{player:p.i,kind,wait:Number(until.toFixed(3))});return true}
+  return begin(p,kind,power,clamp(-until,0,contact-.03),true);
+ }
+ // Camera gestures are detected mid-swing, so start the animation partway through the
+ // wind-up. Serves skip less so the toss (timed to the remaining contact time) stays natural.
+ let skip=0;
+ if(cameraInput){const contact=meta[p.label].contacts[kind].time_s;skip=kind==='serve'?Math.min(.24,contact*.35):Math.min(.2,contact*.6)}
+ return begin(p,kind,power,skip,cameraInput);
+}
+function begin(p,kind,power,skip,cameraInput){
+ p.strike={kind,t:0,power,hit:false};p.plan=null;
+ clip(p,kind,cameraInput?.035:.065,true);if(skip>0){p.strike.t=skip;p.actions[kind].time=skip}report('stroke',{player:p.i,kind,power});
  if(kind==='serve'){
   $('intro').hidden=true;state.phase='live';serving=true;shotServe=true;state.owner=p.i;state.bounces=0;
-  const c=meta[p.label].contacts.serve,t=c.time_s;
+  const c=meta[p.label].contacts.serve,t=c.time_s-skip;
   const target=p.group.position.clone().add(hitOffset(p,'serve'));
   ball.position.set(target.x,1.02,target.z);
   const initial=launchVelocity(ball.position,target,t);
@@ -233,10 +254,17 @@ function aiInput(p,dt){
  }
  const target=V(0,0,p.i?6.1:-6.1),d=target.sub(p.group.position);if(d.length()<.18)return{x:0,z:0};d.normalize();return{x:d.x*(p.i?-1:1)*.65,z:d.z*(p.i?-1:1)*.65}
 }
+function steer(p,dt){
+ const d=p.assist.clone().sub(p.group.position);d.y=0;const L=d.length();if(L<.004)return;
+ p.group.position.addScaledVector(d,Math.min(L,ASSIST_SPEED*dt)/L);
+ if(p.pending&&L>.08){const sign=p.i?-1:1;clip(p,Math.abs(d.x)>Math.abs(d.z)?(d.x*sign>0?'run_left':'run_right'):(d.z*sign>0?'run_forward':'run_backward'),.06)}
+}
 function move(p,dt){
  if(state.phase==='point'||state.phase==='over')return;
  const input=ai(p.i)?aiInput(p,dt):keyboard(p);
- if(p.strike){p.strike.t+=dt;const dur=meta[p.label].contacts[p.strike.kind].duration_s;if(p.strike.t>=dur){const old=p.strike;if(!old.hit){state.misses++;sound('miss');report('miss',{player:p.i,kind:old.kind});if(old.kind==='serve'&&serving){serving=false;award(1-p.i,'Missed serve')}}p.strike=null;clip(p,'idle',.12)}return}
+ if(p.assist)steer(p,dt);
+ if(p.pending){if(state.clock>=p.pending.at){const q=p.pending;p.pending=null;begin(p,q.kind,q.power,0,true)}return}
+ if(p.strike){p.strike.t+=dt;const dur=meta[p.label].contacts[p.strike.kind].duration_s;if(p.strike.t>=dur){const old=p.strike;if(!old.hit){state.misses++;sound('miss');report('miss',{player:p.i,kind:old.kind});if(old.kind==='serve'&&serving){serving=false;award(1-p.i,'Missed serve')}}p.strike=null;p.assist=null;clip(p,'idle',.12)}return}
  let x=input.x,z=input.z;
  const remotePlayer=remote[p.i],cameraPosition=!ai(p.i)&&remotePlayer.connected&&remotePlayer.control==='camera'&&remotePlayer.positionMode&&(state.mode!=='local'||lobbyState.sources[p.i]==='phone');
  if(cameraPosition){
@@ -246,7 +274,7 @@ function move(p,dt){
   const targetZ=remotePlayer.depthEnabled?sign*clamp(-7.2+remotePlayer.z*4.8,-8.35,-1.65):p.group.position.z;
   const dx=targetX-p.group.position.x,dz=targetZ-p.group.position.z,dist=Math.hypot(dx,dz);
   if(dist<.075){clip(p,'idle',.06);return}
-  const speed=Math.min(9.5,dist/dt);p.group.position.x+=dx/dist*speed*dt;p.group.position.z+=dz/dist*speed*dt;
+  const speed=Math.min(24,dist/dt);p.group.position.x+=dx/dist*speed*dt;p.group.position.z+=dz/dist*speed*dt;
   if(Math.abs(dx)>.10)p.aim=Math.sign(dx)*sign;
   clip(p,Math.abs(dx)>Math.abs(dz)?(dx*sign>0?'run_left':'run_right'):(dz*sign>0?'run_forward':'run_backward'),.06);return
  }
@@ -301,7 +329,7 @@ function connectNativeDisplay(){
  addEventListener('message',e=>{
   if(e.source!==parent||e.origin!==location.origin||e.data?.channel!=='motion-games')return;
   const d=e.data.packet;if(d?.type!=='motion')return;
-  const r=remote[0];r.connected=true;r.control='camera';r.positionMode=true;r.calibrated=d.calibrated===true;r.tracked=d.tracked===true;r.depthEnabled=false;r.x=Number(d.x)||0;r.z=0;
+  const r=remote[0];r.connected=true;r.control='camera';r.positionMode=true;r.calibrated=d.calibrated===true;r.tracked=d.tracked===true;r.depthEnabled=typeof d.z==='number';r.x=Number(d.x)||0;r.z=r.depthEnabled?d.z:0;
   nativeState(r.tracked&&r.calibrated,r.calibrated?(r.tracked?'LIVE · Camera controls':'Tracking lost · return to frame'):'Calibrate on phone');
   if(nativeLive&&d.shot&&d.shot.id>r.lastId){r.lastId=d.shot.id;stroke(players[0],d.shot.stroke,Number(d.shot.power)||.65,true)}
   $('connections').textContent='P1 · native camera · X '+r.x.toFixed(2);

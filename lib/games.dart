@@ -1,0 +1,67 @@
+import 'package:flutter/material.dart';
+
+/// Static description of each game for the controller UI.
+class GameInfo {
+  final String id, title, tagline, motionHint, touchHint, actionLabel;
+  final IconData icon, actionIcon;
+  final List<Color> colors;
+
+  /// Range of the `x` position target the display expects. Positive moves right on screen.
+  final double minX, maxX;
+
+  /// Court depth range (0 = start line, positive = toward the net). Null when the game has no depth.
+  final double? minZ, maxZ;
+  final bool hasGuard;
+  bool get hasDepth => minZ != null && maxZ != null;
+
+  const GameInfo({
+    required this.id,
+    required this.title,
+    required this.tagline,
+    required this.motionHint,
+    required this.touchHint,
+    required this.actionLabel,
+    required this.icon,
+    required this.actionIcon,
+    required this.colors,
+    required this.minX,
+    required this.maxX,
+    this.minZ,
+    this.maxZ,
+    this.hasGuard = false,
+  });
+}
+
+const games = <GameInfo>[
+  GameInfo(
+    id: 'tennis',
+    title: 'Smash Tennis',
+    tagline: 'Rally on an island court',
+    motionHint: 'Side-step to move. Step toward the camera to approach the net. Swing your arm to hit or serve.',
+    touchHint: 'Drag around the court · tap SWING to hit or serve',
+    actionLabel: 'SWING',
+    icon: Icons.sports_tennis,
+    actionIcon: Icons.sports_tennis,
+    colors: [Color(0xff34d399), Color(0xff0e7490)],
+    minX: -1,
+    maxX: 1,
+    minZ: -.24,
+    maxZ: 1.1,
+  ),
+  GameInfo(
+    id: 'fight',
+    title: 'Little Knights',
+    tagline: 'Sword and shield duels',
+    motionHint: 'Side-step to move. Swing your sword hand to attack. Raise your free hand near your chest to guard.',
+    touchHint: 'Slide to move · ATTACK to strike · hold GUARD to block',
+    actionLabel: 'ATTACK',
+    icon: Icons.shield_outlined,
+    actionIcon: Icons.flash_on,
+    colors: [Color(0xffff8a4c), Color(0xff9333ea)],
+    minX: -.25,
+    maxX: 1.15,
+    hasGuard: true,
+  ),
+];
+
+GameInfo gameById(String id) => games.firstWhere((g) => g.id == id, orElse: () => games.first);

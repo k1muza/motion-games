@@ -1,6 +1,9 @@
 # Architecture
 
-- lib/main.dart: Flutter game selector, calibration and controller UI.
+- lib/main.dart: app entry point.
+- lib/app_controller.dart: shared state; display server, camera/motion input and touch input (only one drives the TV at a time).
+- lib/games.dart: per-game UI metadata and position ranges.
+- lib/ui/: home page (game, TV pairing, play mode), motion page (camera + gesture settings), touch page (landscape on-screen controller).
 - lib/pose_engine.dart and lib/guard_engine.dart: body movement, swing and defensive gesture interpretation.
 - lib/display_server.dart: local HTTP asset host and authenticated single-display WebSocket session.
 - android/app/src/main/kotlin/: native CameraX and asynchronous MediaPipe integration.

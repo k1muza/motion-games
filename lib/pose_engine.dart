@@ -14,15 +14,17 @@ class PoseFrame {
 class Motion {
   final bool tracked, calibrated;
   final double x;
+  /// Depth: 0 at the calibrated spot, up to 1 stepping toward the camera, down to -.24 stepping back.
+  final double z;
   final double? swing;
   final double progress;
-  const Motion({this.tracked = false, this.calibrated = false, this.x = 0, this.swing, this.progress = 0});
+  const Motion({this.tracked = false, this.calibrated = false, this.x = 0, this.z = 0, this.swing, this.progress = 0});
 }
 
 class PoseEngine {
   double? _baseX, _baseScale;
   final _samples = <(double, double, int)>[];
-  double _x = 0;
+  double _x = 0, _z = 0;
   double? _wristX, _wristY;
   int? _last;
   int _lastShot = -10000;
@@ -32,7 +34,7 @@ class PoseEngine {
   bool _armed = true;
   int? _rest;
   double movementSensitivity = 1, swingSensitivity = 1;
-  bool rightHand = true, mirror = true;
+  bool rightHand = true, mirror = true, depth = true;
   bool get calibrated => _baseX != null;
   void reset() {
     _baseX = _baseScale = null;
@@ -41,7 +43,7 @@ class PoseEngine {
     _lastShot = -10000; _armed = true; _rest = null;
   }
   void lost() {
-    _x = 0; _wristX = _wristY = null; _last = null; _count = 0; _travel = 0; _peak = 0;
+    _x = 0; _z = 0; _wristX = _wristY = null; _last = null; _count = 0; _travel = 0; _peak = 0;
   }
   Motion update(PoseFrame f, {bool allowCalibration = true}) {
     final p = f.points;
@@ -72,6 +74,12 @@ class PoseEngine {
     final raw = dx.sign * ((dx.abs()-.10/movementSensitivity)/(.95/movementSensitivity)).clamp(0,1).toDouble();
     _x += (raw-_x)*(1-math.exp(-dt/.055));
     if (raw == 0 && _x.abs() < .045) _x = 0;
+    // Depth from apparent torso size: stepping toward the camera makes the body larger.
+    final grow = scale/_baseScale! - 1;
+    final depth = ((grow.abs()-.07/movementSensitivity)/(.30/movementSensitivity)).clamp(0,1).toDouble();
+    final rawZ = grow > 0 ? depth : -.24*depth;
+    _z += (rawZ-_z)*(1-math.exp(-dt/.08));
+    if (rawZ == 0 && _z.abs() < .03) _z = 0;
     double? shot;
     final w = rightHand?16:15;
     if (visible(w,.45)) {
@@ -81,17 +89,21 @@ class PoseEngine {
         final speed=math.sqrt(vx*vx+vy*vy), threshold=2.4/swingSensitivity;
         if (speed < 1.5) { _rest ??= f.timestamp; if(f.timestamp-_rest!>90 && f.timestamp-_lastShot>380) _armed=true; } else { _rest=null; }
         if (_armed) {
-          if (_count==0 && speed>threshold && (vx.abs()>speed*.55 || (vy>threshold && _wristY!<-.9))) {
-            _overhead=vy>threshold && _wristY!<-.9; _swingStart=f.timestamp; _travel=0; _peak=0;
+          // Begin tracking on the slower wind-up frame (75% of threshold) so confirmation
+          // lands one pose frame earlier; firing still requires a full-threshold peak.
+          final start=threshold*.75;
+          final starting=speed>start && (vx.abs()>speed*.55 || (vy>start && _wristY!<-.9));
+          if (_count==0 && starting) {
+            _overhead=vy>start && _wristY!<-.9; _swingStart=f.timestamp; _travel=0; _peak=0;
           }
-          if (_count>0 || (speed>threshold && (vx.abs()>speed*.55 || (vy>threshold && _wristY!<-.9)))) {
+          if (_count>0 || starting) {
             final axis=_overhead?ddy:ddx;
             if (_count>0 && (f.timestamp-_swingStart>360 || (axis.sign!=_travel.sign && axis.abs()>.10))) {
               _count=0; _travel=0;
             } else {
               _travel+=axis; _peak=math.max(_peak,speed);
-              if (speed>=threshold*.55 && axis.abs()>.035) _count++;
-              if (_count>=2 && f.timestamp-_swingStart>=25 && _travel.abs()>.25/swingSensitivity) {
+              if (speed>=start*.55 && axis.abs()>.035) _count++;
+              if (_count>=2 && _peak>=threshold &&f.timestamp-_swingStart>=25 && _travel.abs()>.25/swingSensitivity) {
                 shot=(.30+(_peak-2.4)*.10).clamp(.30,1).toDouble();
                 _lastShot=f.timestamp; _armed=false; _rest=null; _count=0; _travel=0;
               }
@@ -102,6 +114,6 @@ class PoseEngine {
       _wristX=wx; _wristY=wy;
     } else { _wristX=_wristY=null; _count=0; }
     _last=f.timestamp;
-    return Motion(tracked:true,calibrated:true,x:_x,swing:shot,progress:1);
+    return Motion(tracked:true,calibrated:true,x:_x,z:_z,swing:shot,progress:1);
   }
 }
