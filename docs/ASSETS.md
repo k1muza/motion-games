@@ -8,3 +8,5 @@ The application requires seven game GLBs and the MediaPipe Pose Landmarker Lite 
 - **Three.js:** vendored runtime modules are accompanied by their MIT license in assets/display/vendor/three/LICENSE.
 
 A fresh clone is a source repository, not a complete playable build until the required runtime assets have been restored. Do not force-add excluded assets or publish the APK until redistribution rights are confirmed.
+
+The local source paths in the manifest point to the retained tennis/assets, fight/public/assets and tennis/prototype model directories. Run python tools/restore_assets.py --projects-root .. from Motion Games; the duplicate tennis/native directory is no longer needed.

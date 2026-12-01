@@ -8,6 +8,7 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = json.loads((ROOT / 'tools/local-assets.json').read_text())
 parser = argparse.ArgumentParser(description='Restore or verify local runtime assets.')
+parser.add_argument('--projects-root', type=Path, default=ROOT.parent, help='Folder containing tennis and fight projects')
 parser.add_argument('--legacy-root', type=Path, help='Previous tennis/native directory')
 parser.add_argument('--download-model', action='store_true')
 parser.add_argument('--check', action='store_true')
@@ -27,7 +28,7 @@ for entry in MANIFEST:
         missing.append(entry['path'])
         continue
     if not args.check:
-        source = args.legacy_root / entry['legacy_path'] if args.legacy_root else None
+        source = args.legacy_root / entry['legacy_path'] if args.legacy_root else args.projects_root / entry['source_path']
         if source and source.is_file() and digest(source) == entry['sha256']:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)
