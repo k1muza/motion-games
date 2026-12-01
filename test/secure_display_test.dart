@@ -26,10 +26,17 @@ void main() {
         final r = await Process.run('openssl',args,workingDirectory:temp.path,runInShell:true);
         if(r.exitCode != 0) throw StateError('OpenSSL fixture generation failed: ${r.stderr}');
       }
-      await openssl(['req','-x509','-newkey','rsa:2048','-nodes','-sha256','-days','2',
-        '-subj','/CN=Motion test CA','-addext','basicConstraints=critical,CA:TRUE',
-        '-addext','keyUsage=critical,keyCertSign,cRLSign','-keyout','root.key','-out','root.pem']);
-      await openssl(['req','-new','-newkey','rsa:2048','-nodes','-subj','/CN=Motion test leaf',
+      // A self-contained config: with the system openssl.cnf, OpenSSL 1.1.1
+      // appends -addext extensions to v3_ca's, producing an invalid root with
+      // duplicate Basic Constraints. The name constraints mirror DisplayTls.kt
+      // (adding IP subtrees makes BoringSSL reject the chain outright).
+      await File('${temp.path}/ca.cnf').writeAsString('[req]\ndistinguished_name=dn\nx509_extensions=v3_ca\nprompt=no\n'
+        '[dn]\nCN=Motion test CA\n[v3_ca]\nbasicConstraints=critical,CA:TRUE,pathlen:0\n'
+        'keyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=hash\n'
+        'nameConstraints=critical,permitted;DNS:invalid\n');
+      await openssl(['req','-x509','-config','ca.cnf','-newkey','rsa:2048','-nodes','-sha256','-days','2',
+        '-keyout','root.key','-out','root.pem']);
+      await openssl(['req','-new','-config','ca.cnf','-newkey','rsa:2048','-nodes','-subj','/CN=Motion test leaf',
         '-keyout','leaf.key','-out','leaf.csr']);
       await File('${temp.path}/leaf.ext').writeAsString('basicConstraints=critical,CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=IP:127.0.0.1\n');
       await openssl(['x509','-req','-in','leaf.csr','-CA','root.pem','-CAkey','root.key','-CAcreateserial',

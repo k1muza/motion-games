@@ -214,7 +214,9 @@ class IoCastController extends CastController {
     _wanted = true;
     _error = null;
     _status = CastStatus.connecting;
-    _holdFeed();
+    // Don't reserve the display yet: the TV may be off or showing something
+    // else, and the browser display must keep working meanwhile. _attach
+    // reserves it once the receiver is confirmed.
     notifyListeners();
     final first = await _open(epoch, _Mode.recover, quiet: true);
     if (first != _Opened.unreachable) {
@@ -302,6 +304,11 @@ class IoCastController extends CastController {
         unawaited(ch.close());
         return _Opened.cancelled;
       }
+      // A TV browser connected while recovery was looking: the user has
+      // picked that display, so don't take it over.
+      if (mode == _Mode.recover && feed.browserConnected) {
+        throw const _CastEnded(null);
+      }
       _attach(ch, app);
       return _Opened.connected;
     } on _CastEnded catch (e) {
@@ -364,6 +371,7 @@ class IoCastController extends CastController {
   }
 
   void _attach(CastChannel ch, Map<String, dynamic> app) {
+    _holdFeed();
     _transportId = app['transportId'] as String;
     _session = app['sessionId'] as String?;
     if (_session != null) _owned[_device!.id] = _session!;

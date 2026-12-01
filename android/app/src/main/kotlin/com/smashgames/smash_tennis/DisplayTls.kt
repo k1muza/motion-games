@@ -26,8 +26,12 @@ import java.util.Date
  * public certificate in noBackupFilesDir. Leaf keys are issued in memory.
  * Only the public CA certificate may be served to the TV. */
 internal class DisplayTls(context: Context) {
-    private val rootFile = AtomicFile(File(context.noBackupFilesDir, "motion-display-ca.der"))
-    private val alias = "motion-games-display-ca-v1"
+    // v2: the CA carries Name Constraints. v1 CAs were unconstrained and are
+    // discarded so they can never sign again.
+    private val rootFile = AtomicFile(File(context.noBackupFilesDir, "motion-display-ca-v2.der"))
+    private val alias = "motion-games-display-ca-v2"
+    private val legacyRootFile = File(context.noBackupFilesDir, "motion-display-ca.der")
+    private val legacyAlias = "motion-games-display-ca-v1"
     private val random = SecureRandom()
     private val day = 86_400_000L
 
@@ -56,6 +60,17 @@ internal class DisplayTls(context: Context) {
         }
     }
 
+    /** Limits what the CA can vouch for once the TV trusts it: the only
+     * permitted DNS subtree is the reserved `.invalid` TLD (RFC 6761), so it
+     * can never sign for a real hostname. Leaf certificates name IPs only.
+     *
+     * IP-address subtrees are deliberately omitted: BoringSSL's X509 verifier
+     * rejects any chain whose critical name constraints contain them
+     * ("unsupported name constraint type"), which would break secure TV on
+     * browsers using it. See test/secure_display_test.dart. */
+    private fun localOnlyConstraints(): NameConstraints =
+        NameConstraints(arrayOf(GeneralSubtree(GeneralName(GeneralName.dNSName, "invalid"))), null)
+
     @Synchronized
     fun issue(addresses: List<String>): Map<String, Any> {
         val ips = addresses.distinct().filter { value ->
@@ -69,6 +84,8 @@ internal class DisplayTls(context: Context) {
         val now = System.currentTimeMillis()
         val notBefore = Date(now - day)
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        if (store.containsAlias(legacyAlias)) store.deleteEntry(legacyAlias)
+        legacyRootFile.delete()
         if (!store.containsAlias(alias)) {
             check(!rootFile.baseFile.exists()) { "Local CA key is missing. Remove the old TV CA and reset app data." }
             val generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, "AndroidKeyStore")
@@ -88,7 +105,11 @@ internal class DisplayTls(context: Context) {
         val ext = JcaX509ExtensionUtils()
         val ca = if (rootFile.baseFile.exists()) {
             parse(rootFile.readFully()).also {
-                check(it.publicKey == caPublic && it.basicConstraints >= 0) { "Local CA certificate does not match its key." }
+                // Compare encodings: the parsed key and the Keystore key come from
+                // different providers, so PublicKey.equals is not reliable.
+                check(it.publicKey.encoded.contentEquals(caPublic.encoded) && it.basicConstraints >= 0) {
+                    "Local CA certificate does not match its key."
+                }
                 it.verify(caPublic)
             }
         } else {
@@ -97,6 +118,7 @@ internal class DisplayTls(context: Context) {
             builder.addExtension(Extension.basicConstraints, true, BasicConstraints(0))
             builder.addExtension(Extension.keyUsage, true, KeyUsage(KeyUsage.keyCertSign or KeyUsage.cRLSign))
             builder.addExtension(Extension.subjectKeyIdentifier, false, ext.createSubjectKeyIdentifier(caPublic))
+            builder.addExtension(Extension.nameConstraints, true, localOnlyConstraints())
             val cert = parse(builder.build(signer(caKey)).encoded)
             val stream = rootFile.startWrite()
             try { stream.write(cert.encoded); rootFile.finishWrite(stream) }
