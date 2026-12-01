@@ -2,10 +2,19 @@ import 'dart:math' as math;
 
 class PoseFrame {
   final int timestamp, latency, width, height;
+
+  /// Milliseconds from the camera frame (sensor timestamp, or analyzer entry when the sensor clock is
+  /// unusable) to the pose result. Covers frame preparation and inference. Falls back to [latency].
+  final int age;
+
+  /// Whether [age] starts at the sensor exposure (true) or at the analyzer callback (false).
+  final bool sensorAge;
   final List<List<double>> points;
   PoseFrame.fromMap(Map<dynamic, dynamic> m)
       : timestamp = (m['timestamp'] as num).toInt(),
         latency = (m['latency'] as num).toInt(),
+        age = ((m['age'] ?? m['latency']) as num).toInt(),
+        sensorAge = m['sensorAge'] == true,
         width = (m['width'] as num).toInt(),
         height = (m['height'] as num).toInt(),
         points = (m['points'] as List).map((v) => (v as List).map((x) => (x as num).toDouble()).toList()).toList();
@@ -18,53 +27,115 @@ class Motion {
   final double z;
   final double? swing;
   final double progress;
-  const Motion({this.tracked = false, this.calibrated = false, this.x = 0, this.z = 0, this.swing, this.progress = 0});
+
+  /// For a detected swing: how long ago (ms) the arm was actually swinging, estimated from the
+  /// frame timestamps and the native capture-to-result age. The display uses it to judge the
+  /// player's real timing instead of the moment the message arrived.
+  final int swingLagMs;
+
+  /// For a detected swing: ms from the first frame showing the swing to the confirming frame.
+  final int swingDetectMs;
+  const Motion({this.tracked = false, this.calibrated = false, this.x = 0, this.z = 0, this.swing, this.progress = 0, this.swingLagMs = 0, this.swingDetectMs = 0});
+}
+
+/// Per-arm swing tracking state.
+class _Arm {
+  final int wrist, elbow;
+  _Arm(this.wrist, this.elbow);
+  double? x, y, ex, ey;
+  int? t, rest;
+  int count = 0, start = 0, startPrev = 0;
+  double travel = 0, peak = 0;
+  bool overhead = false;
+  void clear() {
+    x = y = ex = ey = null;
+    t = null;
+    count = 0;
+    travel = 0;
+    peak = 0;
+  }
 }
 
 class PoseEngine {
-  double? _baseX, _baseScale;
+  /// Typical delay between light hitting the sensor and the analyzer receiving the frame. Only used to
+  /// estimate swing age when the native layer could not measure it from the sensor timestamp.
+  static const exposureMs = 15;
+
+  double? _baseX, _baseScale, _torso, _refX, _refY;
   final _samples = <(double, double, int)>[];
   double _x = 0, _z = 0;
-  double? _wristX, _wristY;
   int? _last;
   int _lastShot = -10000;
-  int _count = 0, _swingStart = 0;
-  double _travel = 0, _peak = 0;
-  bool _overhead = false;
   bool _armed = true;
-  int? _rest;
+  _Arm? _fired;
+  final _right = _Arm(16, 14), _left = _Arm(15, 13);
   double movementSensitivity = 1, swingSensitivity = 1;
   bool rightHand = true, mirror = true, depth = true;
+
+  /// Position play (manual movement) needs hips and a still calibration to map the body onto the court.
+  /// Without it (Family tennis) only the upper body is needed and calibration takes a few frames.
+  bool requirePosition = true;
+
+  /// Accept swings from either arm (children do not have to pick a racket hand).
+  bool anyHand = false;
+
+  /// Confirm a swing from a single frame when it is large, fast and the elbow moves with the wrist.
+  /// Saves one pose frame (about 110 ms at 9 FPS) of confirmation delay.
+  bool fastConfirm = false;
+
   bool get calibrated => _baseX != null;
   void reset() {
     _baseX = _baseScale = null;
     _samples.clear();
     lost();
-    _lastShot = -10000; _armed = true; _rest = null;
+    _lastShot = -10000; _armed = true; _fired = null; _torso = null;
+    _right.rest = _left.rest = null;
   }
   void lost() {
-    _x = 0; _z = 0; _wristX = _wristY = null; _last = null; _count = 0; _travel = 0; _peak = 0;
+    _x = 0; _z = 0; _last = null; _refX = _refY = null;
+    _right.clear(); _left.clear();
   }
+
   Motion update(PoseFrame f, {bool allowCalibration = true}) {
     final p = f.points;
     bool visible(int i, [double confidence = .55]) => p.length > i && p[i].length >= 4 && p[i][0].isFinite && p[i][1].isFinite && p[i][3] >= confidence;
-    if (![11,12,23,24].every((i) => visible(i))) {
+    final aspect = f.width / math.max(1, f.height);
+    final shoulders = visible(11) && visible(12), hips = visible(23) && visible(24);
+    if (!shoulders || (requirePosition && !hips)) {
       lost(); _samples.clear(); return Motion(calibrated: calibrated);
     }
-    final aspect = f.width / math.max(1, f.height);
-    final hipX = (p[23][0] + p[24][0]) * aspect / 2;
-    final hipY = (p[23][1] + p[24][1]) / 2;
     final shoulderX = (p[11][0] + p[12][0]) * aspect / 2;
     final shoulderY = (p[11][1] + p[12][1]) / 2;
-    final scale = math.sqrt(math.pow(hipX-shoulderX, 2) + math.pow(hipY-shoulderY, 2));
-    final center = .75 * hipX + .25 * shoulderX;
-    if (scale < .07 || hipY < shoulderY) { lost(); _samples.clear(); return Motion(calibrated: calibrated); }
+    double refX, refY, scale;
+    // Wrist reference: hips for position play (as originally), shoulders for Family play so the
+    // reference never jumps when the hips flicker in and out of frame.
+    double wristX, wristY;
+    final hipX = hips ? (p[23][0] + p[24][0]) * aspect / 2 : 0.0, hipY = hips ? (p[23][1] + p[24][1]) / 2 : 0.0;
+    final torso = hips ? math.sqrt(math.pow(hipX-shoulderX, 2) + math.pow(hipY-shoulderY, 2)) : 0.0;
+    if (hips && torso >= .07 && hipY > shoulderY) {
+      refX = .75 * hipX + .25 * shoulderX; refY = hipY; scale = torso;
+      _torso = _torso == null ? torso : _torso! * .9 + torso * .1;
+      wristX = hipX; wristY = hipY;
+      if (!requirePosition) { scale = _torso!; wristX = shoulderX; wristY = shoulderY + scale; }
+    } else if (requirePosition) {
+      lost(); _samples.clear(); return Motion(calibrated: calibrated);
+    } else {
+      // Upper body only (hips out of frame or unreliable): estimate the torso from the shoulders.
+      final width = (p[11][0] - p[12][0]).abs() * aspect;
+      scale = _torso ?? width * 1.3;
+      if (scale < .07) { lost(); _samples.clear(); return Motion(calibrated: calibrated); }
+      refX = shoulderX; refY = shoulderY + scale;
+      wristX = refX; wristY = refY;
+    }
+    final center = refX;
     if (!calibrated) {
       if (!allowCalibration) return const Motion(tracked: true);
-      if (_samples.isNotEmpty && ((center-_samples.first.$1).abs() > .13*scale || (scale/_samples.first.$2-1).abs() > .14)) _samples.clear();
+      if (requirePosition && _samples.isNotEmpty && ((center-_samples.first.$1).abs() > .13*scale || (scale/_samples.first.$2-1).abs() > .14)) _samples.clear();
       _samples.add((center,scale,f.timestamp));
       final elapsed = f.timestamp - _samples.first.$3;
-      if (elapsed < 900 || _samples.length < 4) return Motion(tracked: true, progress: (elapsed/900).clamp(0,.99).toDouble());
+      // Family play only needs to see the body: a few frames, no holding still.
+      final need = requirePosition ? 900 : 150, frames = requirePosition ? 4 : 2;
+      if (elapsed < need || _samples.length < frames) return Motion(tracked: true, progress: (elapsed/need).clamp(0,.99).toDouble());
       _baseX = _samples.map((s)=>s.$1).reduce((a,b)=>a+b)/_samples.length;
       _baseScale = _samples.map((s)=>s.$2).reduce((a,b)=>a+b)/_samples.length;
       _samples.clear();
@@ -80,40 +151,89 @@ class PoseEngine {
     final rawZ = grow > 0 ? depth : -.24*depth;
     _z += (rawZ-_z)*(1-math.exp(-dt/.08));
     if (rawZ == 0 && _z.abs() < .03) _z = 0;
-    double? shot;
-    final w = rightHand?16:15;
-    if (visible(w,.45)) {
-      final wx = (p[w][0]*aspect-hipX)/scale, wy = (p[w][1]-hipY)/scale;
-      if (_last != null && _wristX != null && f.timestamp-_last! <= 350) {
-        final ddx=wx-_wristX!, ddy=wy-_wristY!, vx=ddx/dt, vy=ddy/dt;
-        final speed=math.sqrt(vx*vx+vy*vy), threshold=2.4/swingSensitivity;
-        if (speed < 1.5) { _rest ??= f.timestamp; if(f.timestamp-_rest!>90 && f.timestamp-_lastShot>380) _armed=true; } else { _rest=null; }
-        if (_armed) {
-          // Begin tracking on the slower wind-up frame (75% of threshold) so confirmation
-          // lands one pose frame earlier; firing still requires a full-threshold peak.
-          final start=threshold*.75;
-          final starting=speed>start && (vx.abs()>speed*.55 || (vy>start && _wristY!<-.9));
-          if (_count==0 && starting) {
-            _overhead=vy>start && _wristY!<-.9; _swingStart=f.timestamp; _travel=0; _peak=0;
+
+    // Family play re-arms after a pause even if the arm never fully rests (children rarely stop still).
+    if (anyHand && !_armed && f.timestamp - _lastShot > 900) { _armed = true; _fired = null; }
+    final arms = anyHand ? [rightHand ? _right : _left, rightHand ? _left : _right] : [rightHand ? _right : _left];
+    if (!anyHand) (rightHand ? _left : _right).clear();
+    if (!requirePosition) {
+      // Smooth the shoulder reference (50 ms): torso motion is slower than landmark jitter, which would
+      // otherwise add to the wrist's own jitter and push slow arm movements over the swing threshold.
+      final k = _refX == null ? 1.0 : 1 - math.exp(-dt / .05);
+      _refX = _refX == null ? wristX : _refX! + (wristX - _refX!) * k;
+      _refY = _refY == null ? wristY : _refY! + (wristY - _refY!) * k;
+      wristX = _refX!; wristY = _refY!;
+    }
+    Motion? fired;
+    for (final arm in arms) {
+      final m = _swing(arm, f, visible, aspect, wristX, wristY, scale);
+      if (m != null && fired == null) fired = m;
+    }
+    _last=f.timestamp;
+    return Motion(tracked:true,calibrated:true,x:_x,z:_z,swing:fired?.swing,progress:1,swingLagMs:fired?.swingLagMs??0,swingDetectMs:fired?.swingDetectMs??0);
+  }
+
+  Motion? _swing(_Arm a, PoseFrame f, bool Function(int, [double]) visible, double aspect, double refX, double refY, double scale) {
+    final p = f.points, w = a.wrist;
+    if (!visible(w,.45)) { a.clear(); return null; }
+    final wx = (p[w][0]*aspect-refX)/scale, wy = (p[w][1]-refY)/scale;
+    final elbow = visible(a.elbow,.45);
+    final ex = elbow ? (p[a.elbow][0]*aspect-refX)/scale : null, ey = elbow ? (p[a.elbow][1]-refY)/scale : null;
+    Motion? shot;
+    if (a.t != null && a.x != null && f.timestamp-a.t! <= 350) {
+      final dt = ((f.timestamp-a.t!)/1000).clamp(.016,.35).toDouble();
+      final ddx=wx-a.x!, ddy=wy-a.y!, vx=ddx/dt, vy=ddy/dt;
+      final speed=math.sqrt(vx*vx+vy*vy), threshold=2.4/swingSensitivity;
+      if (speed < 1.5) {
+        a.rest ??= f.timestamp;
+        if (f.timestamp-a.rest!>90 && f.timestamp-_lastShot>380 && (_fired == null || _fired == a)) _armed=true;
+      } else { a.rest=null; }
+      if (_armed) {
+        // Begin tracking on the slower wind-up frame (75% of threshold) so confirmation
+        // lands one pose frame earlier; firing still requires a full-threshold peak.
+        final start=threshold*.75;
+        final starting=speed>start && (vx.abs()>speed*.55 || (vy>start && a.y!<-.9));
+        if (a.count==0 && starting) {
+          a.overhead=vy>start && a.y!<-.9; a.start=f.timestamp; a.startPrev=a.t!; a.travel=0; a.peak=0;
+          // Fast path: one large, fast, coherent frame. The elbow must move the same way, which
+          // rejects single-landmark glitches where only the wrist jumps.
+          final axis=a.overhead?ddy:ddx, elbowAxis=a.ex==null||ex==null ? null : (a.overhead ? ey!-a.ey! : ex-a.ex!);
+          if (fastConfirm && speed>=threshold*1.5 && axis.abs()>=.30/swingSensitivity && dt<=.2 &&
+              elbowAxis != null && elbowAxis.sign==axis.sign && elbowAxis.abs()>=axis.abs()*.25) {
+            shot = _fire(a, f, speed);
           }
-          if (_count>0 || starting) {
-            final axis=_overhead?ddy:ddx;
-            if (_count>0 && (f.timestamp-_swingStart>360 || (axis.sign!=_travel.sign && axis.abs()>.10))) {
-              _count=0; _travel=0;
-            } else {
-              _travel+=axis; _peak=math.max(_peak,speed);
-              if (speed>=start*.55 && axis.abs()>.035) _count++;
-              if (_count>=2 && _peak>=threshold &&f.timestamp-_swingStart>=25 && _travel.abs()>.25/swingSensitivity) {
-                shot=(.30+(_peak-2.4)*.10).clamp(.30,1).toDouble();
-                _lastShot=f.timestamp; _armed=false; _rest=null; _count=0; _travel=0;
-              }
+        }
+        if (shot == null && (a.count>0 || starting)) {
+          final axis=a.overhead?ddy:ddx;
+          if (a.count>0 && (f.timestamp-a.start>360 || (axis.sign!=a.travel.sign && axis.abs()>.10))) {
+            a.count=0; a.travel=0;
+          } else {
+            a.travel+=axis; a.peak=math.max(a.peak,speed);
+            if (speed>=start*.55 && axis.abs()>.035) a.count++;
+            if (a.count>=2 && a.peak>=threshold &&f.timestamp-a.start>=25 && a.travel.abs()>.25/swingSensitivity) {
+              shot = _fire(a, f, a.peak);
             }
           }
         }
-      } else { _count=0; }
-      _wristX=wx; _wristY=wy;
-    } else { _wristX=_wristY=null; _count=0; }
-    _last=f.timestamp;
-    return Motion(tracked:true,calibrated:true,x:_x,z:_z,swing:shot,progress:1);
+      }
+    } else { a.count=0; }
+    a.x=wx; a.y=wy; a.ex=ex; a.ey=ey; a.t=f.timestamp;
+    return shot;
+  }
+
+  /// Typical time from a swing's onset (wrist first moving at wind-up speed) to its fastest point, which
+  /// is where a real racket would meet the ball. Anchoring on the onset keeps the estimate independent
+  /// of frame rate: at 30 FPS a swing is confirmed before its peak, at 9 FPS after it.
+  static const onsetToPeakMs = 110;
+
+  Motion _fire(_Arm a, PoseFrame f, double peak) {
+    // The onset happened somewhere between the last quiet frame and the first moving frame.
+    final intent = (a.startPrev + a.start) / 2 + onsetToPeakMs;
+    final power=(.30+(peak-2.4)*.10).clamp(.30,1).toDouble();
+    // Negative when the swing peak is still ahead (fast frame rates confirm before the peak).
+    final lag=((f.timestamp-intent)+f.age+(f.sensorAge?0:exposureMs)).round().clamp(-150, 600);
+    final detect=f.timestamp-a.startPrev;
+    _lastShot=f.timestamp; _armed=false; _fired=a; a.rest=null; a.count=0; a.travel=0;
+    return Motion(swing: power, swingLagMs: lag, swingDetectMs: detect);
   }
 }

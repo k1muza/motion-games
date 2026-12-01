@@ -26,6 +26,27 @@ void main() {
     c.dispose();
   });
 
+  test('tennis play style configures the pose engine; Little Knights keeps full-body tracking', () {
+    final c = AppController();
+    expect(c.tennisStyle, 'family');
+    c.selectGame('tennis');
+    expect(c.assisted, true);
+    expect(c.engine.requirePosition, false);
+    expect(c.engine.anyHand, true);
+    expect(c.motionHint, contains('runs to the ball'));
+    c.setTennisStyle('advanced');
+    expect(c.engine.requirePosition, true);
+    expect(c.engine.anyHand, false);
+    expect(c.motionHint, contains('Side-step'));
+    c.setTennisStyle('family');
+    c.selectGame('fight');
+    expect(c.assisted, false);
+    expect(c.engine.requirePosition, true);
+    expect(c.engine.anyHand, false);
+    expect(c.engine.fastConfirm, false);
+    c.dispose();
+  });
+
   for (final game in ['tennis', 'fight']) {
     testWidgets('touch controller lays out in landscape and sends actions ($game)', (tester) async {
       tester.view.physicalSize = const Size(2340, 1080);
@@ -40,6 +61,12 @@ void main() {
       await tester.tap(find.text(label));
       await tester.pump();
       expect(c.swings, 1);
+      if (game == 'tennis') {
+        // Family play (default) moves the player automatically, so there is no movement pad.
+        expect(find.text('NET'), findsNothing);
+        c.setTennisStyle('advanced');
+        await tester.pump();
+      }
       await tester.tap(find.text(game == 'tennis' ? 'NET' : 'SLIDE TO MOVE'));
       await tester.pump();
       if (game == 'tennis') expect(c.touchZ, greaterThan(.8));

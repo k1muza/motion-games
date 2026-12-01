@@ -36,7 +36,8 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     String v(String key) => (perf[key] as num?)?.toStringAsFixed(1) ?? '—';
     return 'Delegate: $delegate | ${front ? 'front' : 'rear'} | requested ${cameraWidth}x${cameraWidth * 3 ~/ 4} | actual ${perf['width'] ?? '—'}x${perf['height'] ?? '—'} | model input ${perf['inputWidth'] ?? '—'}x${perf['inputHeight'] ?? '—'} | preview $cameraPreview | VIDEO $videoMode | fixed 30 FPS $fixedFps\n'
         'Window ${v('windowSeconds')} s | analyzer ${v('cameraFps')} FPS | submitted ${v('submittedFps')} FPS | native ${v('nativePoseFps')} FPS | valid ${v('validPoseFps')} FPS | Dart ${fps.toStringAsFixed(1)} FPS\n'
-        'Prep ${v('prepMs')} ms | inference ${v('inferenceMs')} ms | p95 ${v('p95Ms')} ms | busy drops ${perf['busyDrops'] ?? '—'} | errors ${perf['errors'] ?? '—'} | TV RTT ${server.displayRtt ?? '—'} ms';
+        'Prep ${v('prepMs')} ms | inference ${v('inferenceMs')} ms | p95 ${v('p95Ms')} ms | busy drops ${perf['busyDrops'] ?? '—'} | errors ${perf['errors'] ?? '—'} | TV RTT ${server.displayRtt ?? '—'} ms\n'
+        'Sensor→analyzer ${v('sensorMs')} ms | capture→result ${v('ageMs')} ms | swing confirm avg ${swingDetectAvg.round()} ms | last swing pipeline $lastSwingLag ms';
   }
   Motion motion = const Motion();
   PoseFrame? frame;
@@ -46,6 +47,20 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   bool touchGuard = false;
 
   int swings = 0;
+
+  // Tennis play style: 'family' (automatic positioning, assisted timing, upper-body calibration)
+  // or 'advanced' (manual movement and racket timing). Level is the CPU difficulty: easy/normal/hard.
+  String tennisStyle = 'family', tennisLevel = 'easy';
+  static const tennisLevels = ['easy', 'normal', 'hard'];
+
+  /// True when the current game is played in its assisted Family style.
+  bool get assisted => game.hasPlayStyles && tennisStyle == 'family';
+  String get motionHint => game.hasPlayStyles && !assisted ? game.manualMotionHint! : game.motionHint;
+  String get touchHint => game.hasPlayStyles && !assisted ? game.manualTouchHint! : game.touchHint;
+
+  // Swing diagnostics: phone-side detection delay and pipeline age of the last swing.
+  int lastSwingLag = 0, lastSwingDetect = 0;
+  double swingDetectAvg = 0;
 
   AppController() {
     WidgetsBinding.instance.addObserver(this);
@@ -63,7 +78,34 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
         notifyListeners();
       }
     });
+    _configureEngine();
+    server.setOptions('tennis', _tennisOptions);
     startServer();
+  }
+
+  Map<String, Object> get _tennisOptions => {'style': tennisStyle, 'level': tennisLevel};
+
+  // Family play needs only the upper body and accepts either arm; Advanced keeps full-body position play.
+  void _configureEngine() {
+    engine.requirePosition = !assisted;
+    engine.anyHand = assisted;
+    engine.fastConfirm = assisted;
+  }
+
+  void setTennisStyle(String style) {
+    if (!['family', 'advanced'].contains(style) || style == tennisStyle) return;
+    tennisStyle = style;
+    _configureEngine();
+    server.setOptions('tennis', _tennisOptions);
+    if (running) calibrate();
+    notifyListeners();
+  }
+
+  void setTennisLevel(String level) {
+    if (!tennisLevels.contains(level) || level == tennisLevel) return;
+    tennisLevel = level;
+    server.setOptions('tennis', _tennisOptions);
+    notifyListeners();
   }
 
   GameInfo get game => gameById(server.game);
@@ -95,6 +137,9 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     touchZ = 0;
     touchGuard = false;
     server.selectGame(id);
+    final before = engine.requirePosition;
+    _configureEngine();
+    if (running && engine.requirePosition != before) calibrate();
     notifyListeners();
   }
 
@@ -142,8 +187,8 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     if (!running) return error.isNotEmpty ? 'Camera stopped' : 'Camera off';
     final left = calibrationSecondsLeft;
     if (left > 0) return 'Get into position · ${left}s';
-    if (!motion.tracked) return 'Show both shoulders and hips';
-    if (!motion.calibrated) return 'Hold still · ${(motion.progress * 100).round()}%';
+    if (!motion.tracked) return engine.requirePosition ? 'Show both shoulders and hips' : 'Face the camera · show your shoulders';
+    if (!motion.calibrated) return engine.requirePosition ? 'Hold still · ${(motion.progress * 100).round()}%' : 'Found you…';
     return server.connected ? 'Live · playing on TV' : 'Calibrated · connect your TV';
   }
 
@@ -163,7 +208,12 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
         latency = latency == 0 ? f.latency.toDouble() : latency * .85 + f.latency * .15;
         motion = engine.update(f, allowCalibration: now >= calibrationAt);
         frame = f;
-        if (motion.swing != null) swings++;
+        if (motion.swing != null) {
+          swings++;
+          lastSwingLag = motion.swingLagMs;
+          lastSwingDetect = motion.swingDetectMs;
+          swingDetectAvg = swingDetectAvg == 0 ? lastSwingDetect.toDouble() : swingDetectAvg * .8 + lastSwingDetect * .2;
+        }
         final guard = server.game == 'fight' &&
             guardEngine.update(f, rightHand: engine.rightHand, tracked: motion.tracked && motion.calibrated);
         server.motion(
@@ -172,6 +222,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
             x: motion.x,
             z: game.hasDepth && engine.depth ? motion.z : null,
             swing: motion.swing,
+            swingAge: motion.swingLagMs + (_clock.elapsedMilliseconds - now),
             guard: guard);
         if (now - _lastUi >= 80 || motion.swing != null) {
           _lastUi = now;
@@ -252,7 +303,8 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     engine.reset();
     guardEngine.reset();
     motion = const Motion();
-    calibrationAt = _clock.elapsedMilliseconds + 5000;
+    // Family play has no position baseline to capture, only a moment to step back from the phone.
+    calibrationAt = _clock.elapsedMilliseconds + (assisted ? 1500 : 5000);
     _lastFrame = _clock.elapsedMilliseconds;
     server.motion(tracked: false, calibrated: false, x: 0);
     notifyListeners();
@@ -391,8 +443,16 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  // Async work (e.g. the display server starting) may finish after dispose; ignore its notifications.
+  bool _disposed = false;
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
   @override
   void dispose() {
+    _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
     _watchdog?.cancel();
     _touchTimer?.cancel();

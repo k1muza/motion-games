@@ -39,12 +39,20 @@ void main() {
       expect(jsonDecode(reader.current)['game'],'tennis');
       expect(await reader.moveNext(),true);
       expect(jsonDecode(reader.current)['tracked'],false);
-      server.motion(tracked:true,calibrated:true,x:.65,swing:.7);
+      server.motion(tracked:true,calibrated:true,x:.65,swing:.7,swingAge:140);
       expect(await reader.moveNext(),true);
       final message=jsonDecode(reader.current);
       expect(message['x'],.65);
       expect(message['shot']['stroke'],'auto');
       expect(message['shot']['power'],.7);
+      expect(message['shot']['age'],140);
+      // Game options reach the TV, and swing telemetry comes back.
+      server.setOptions('tennis',{'style':'family','level':'easy'});
+      expect(await reader.moveNext(),true);
+      expect(jsonDecode(reader.current),{'type':'options','game':'tennis','options':{'style':'family','level':'easy'}});
+      display.add(jsonEncode({'type':'telemetry','data':{'verdict':'great','offset':-20}}));
+      await Future.doWhile(() async { await Future<void>.delayed(const Duration(milliseconds: 10)); return server.telemetry == null; }).timeout(const Duration(seconds: 2));
+      expect(server.telemetry!['verdict'],'great');
       server.motion(tracked:false,calibrated:true,x:0);
       expect(await reader.moveNext(),true);
       expect(jsonDecode(reader.current)['tracked'],false);
@@ -75,6 +83,7 @@ void main() {
       await server.start(port: 0);
       final port = Uri.parse(server.url!).port;
       server.selectGame('tennis');
+      server.setOptions('tennis',{'style':'advanced','level':'hard'});
       expect(server.gameSelected,true);
       final revision = server.revision;
       server.selectGame('tennis');
@@ -83,6 +92,9 @@ void main() {
       reader = StreamIterator(display);
       expect(await reader.moveNext(),true);
       expect(jsonDecode(reader.current),{'type':'game','game':'tennis','revision':revision});
+      // Options chosen before the TV connected are delivered on connection.
+      expect(await reader.moveNext(),true);
+      expect(jsonDecode(reader.current)['options'],{'style':'advanced','level':'hard'});
       expect(await reader.moveNext(),true);
       expect(jsonDecode(reader.current)['type'],'motion');
       expect(server.restart(),true);

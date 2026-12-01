@@ -1,10 +1,13 @@
 const $=id=>document.getElementById(id),frame=$('game');
 const routes={tennis:'/games/tennis/index.html',fight:'/games/fight/index.html'},names={tennis:'Smash Tennis',fight:'Little Knights'};
 const idle=()=>({type:'motion',tracked:false,calibrated:false,x:0,guard:false});
-let socket=null,selected=null,ready=false,revision=-1,latest=idle(),last=0,retry=0,toast=0;
+let socket=null,selected=null,ready=false,revision=-1,latest=idle(),last=0,retry=0,toast=0,rtt=null;
+// Per-game options chosen on the phone (e.g. tennis play style). Re-sent to the game whenever it (re)loads.
+const options={};
 // No pairing code: the TV connects to the phone that served this page and waits until a game is chosen there.
 function wait(status,hint){$('status').textContent=status;$('hint').textContent=hint;$('wait').hidden=false}
 function deliver(p=latest){if(ready)frame.contentWindow?.postMessage({channel:'motion-games',packet:p},location.origin)}
+function deliverOptions(){if(ready&&options[selected])deliver({type:'options',options:options[selected]})}
 function unload(){selected=null;ready=false;latest=idle();frame.src='about:blank'}
 // Same game on a new connection (e.g. the phone app restarted and its revision counter reset): adopt the
 // phone's revision without reloading, otherwise every later packet would be dropped as stale.
@@ -16,16 +19,20 @@ function select(game,rev){
  $('wait').hidden=true;
  if(game===selected){revision=rev;return}
  selected=game;revision=rev;ready=false;latest=idle();frame.src=routes[game]+(new URLSearchParams(location.search).has('test')?'?test=1':'');$('gameName').textContent=names[game];$('gameName').hidden=false;clearTimeout(toast);toast=setTimeout(()=>$('gameName').hidden=true,2500)}
-addEventListener('message',e=>{if(e.source!==frame.contentWindow||e.origin!==location.origin||e.data?.channel!=='motion-games'||e.data.type!=='ready'||e.data.game!==selected)return;ready=true;deliver()});
+addEventListener('message',e=>{if(e.source!==frame.contentWindow||e.origin!==location.origin||e.data?.channel!=='motion-games'||e.data.game!==selected)return;
+ // Gameplay telemetry (e.g. how a swing was judged) goes back to the phone for on-device diagnostics.
+ if(e.data.type==='telemetry'){if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify({type:'telemetry',game:selected,data:e.data.data}));return}
+ if(e.data.type!=='ready')return;ready=true;deliverOptions();deliver()});
 function connect(){
  clearTimeout(retry);if(socket)socket.close();
  const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/stream');socket=ws;let opened=false;
  ws.onopen=()=>{if(socket!==ws)return;opened=true;revision=-1;ws.send(JSON.stringify({type:'ping',t:performance.now()}))};
  ws.onmessage=e=>{if(socket!==ws)return;let d;try{d=JSON.parse(e.data)}catch{return}
- if(d.type==='pong'){ws.send(JSON.stringify({type:'rtt',ms:Math.round(performance.now()-d.t)}));return}
+ if(d.type==='pong'){rtt=Math.round(performance.now()-d.t);ws.send(JSON.stringify({type:'rtt',ms:rtt}));return}
+ if(d.type==='options'&&d.game&&d.options){options[d.game]=d.options;if(d.game===selected)deliverOptions();return}
  if(d.type==='game'){select(d.game,d.revision);return}
  if(d.type==='restart'){if(ready&&d.game===selected&&d.revision===revision)frame.contentWindow?.postMessage({channel:'motion-games',packet:{type:'restart'}},location.origin);return}
- if(d.type==='motion'&&d.game===selected&&d.revision===revision){last=performance.now();const {shot,...state}=d;latest=state;deliver(d)}
+ if(d.type==='motion'&&d.game===selected&&d.revision===revision){last=performance.now();const {shot,...state}=d;latest=state;deliver(shot?{...d,net:rtt==null?0:rtt/2}:d)}
  };
  // Retry forever: the phone app may be closed, restarting, or briefly off Wi-Fi.
  ws.onclose=()=>{if(socket!==ws)return;latest={...latest,tracked:false};deliver();

@@ -10,3 +10,20 @@
 .setup-link{display:block;margin-top:6px;color:#a9eee0;font-size:12px;text-decoration:underline}.setup-link[hidden]{display:none}
 
 .native-pair{position:fixed;inset:0;z-index:100;background:#071d29e8;display:grid;place-items:center}.native-pair[hidden]{display:none}.native-pair>div{padding:30px;border:1px solid #84c9c080;border-radius:20px;background:#164351;max-width:480px;width:90%;color:white;text-align:center}.native-pair input,.native-pair button{display:block;width:100%;margin:12px 0;padding:12px;border-radius:8px;font:inherit}.native-status{position:absolute;top:88px;right:18px;z-index:6;background:#795e28;color:white;padding:8px 14px;border-radius:10px;font-size:14px}.native-status.native-live{background:#17634e}
+
+/* Family mode cue: one big word or two, readable across a living room. */
+.shotcue.family{bottom:72px;width:min(560px,80vw);padding:14px 22px;border-radius:20px;transition:background .12s,border-color .12s}
+.shotcue.family span{font-size:clamp(26px,4.2vw,48px);font-weight:950;letter-spacing:.06em;line-height:1.1}
+.shotcue.family .cuebar{height:9px;margin:10px 0 2px}
+.shotcue.family small{display:none}
+.shotcue.family.go{background:#1f7a4ff2;border-color:#d9ffc2}
+.shotcue.family[data-kind=great]{background:#1b8a5af2;border-color:#fff3a6}
+.shotcue.family[data-kind=great] span{color:#fff3a6}
+.shotcue.family[data-kind=good]{background:#1b6a7af2}
+.shotcue.family[data-kind=early],.shotcue.family[data-kind=late],.shotcue.family[data-kind=miss]{background:#8a4a1ff2;border-color:#ffd2a6}
+.shotcue.family[data-kind=hint]{background:#123846f2}
+.shotcue.family[data-kind=hint] span{font-size:clamp(18px,2.6vw,30px)}
+.shotcue.ack{animation:ack .22s ease-out}
+.pair.family-hide{display:none}
+@keyframes ack{0%{transform:translateX(-50%) scale(1.12)}100%{transform:translateX(-50%) scale(1)}}
+.shotcue.family:is([data-kind=great],[data-kind=good],[data-kind=early],[data-kind=late],[data-kind=miss],[data-kind=hint]) .cuebar{display:none}

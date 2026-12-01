@@ -24,6 +24,8 @@ with sync_playwright() as p:
  # No pairing code: the shell connects by itself and waits until the phone selects a game.
  page.wait_for_function("!document.getElementById('wait').hidden&&document.getElementById('status').textContent.includes('Choose a game')",timeout=10000)
  waiting=page.evaluate("document.getElementById('game').src")in('','about:blank')
+ # Movement below checks manual (Advanced) play; Family play positions the player automatically.
+ sockets[0].send(json.dumps({'type':'options','game':'tennis','options':{'style':'advanced','level':'normal'}}))
  sockets[0].send(json.dumps({'type':'game','game':'tennis','revision':0}))
  page.wait_for_function("document.querySelector('#game').contentWindow.tennis?.snapshot().players.length===2",timeout=20000)
  def packet(game,rev,**kwargs):

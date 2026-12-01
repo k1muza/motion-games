@@ -50,7 +50,7 @@ class MotionPage extends StatelessWidget {
                     child: Row(children: [
                       Icon(game.icon, color: game.colors.first),
                       const SizedBox(width: 12),
-                      Expanded(child: Text(game.motionHint, style: const TextStyle(fontSize: 13.5))),
+                      Expanded(child: Text(c.motionHint, style: const TextStyle(fontSize: 13.5))),
                     ]),
                   ),
                   const SizedBox(height: 12),
@@ -65,6 +65,10 @@ class MotionPage extends StatelessWidget {
                     ),
                     _Metric(label: game.hasGuard ? 'Attacks' : 'Swings', value: '${c.swings}'),
                   ]),
+                  if (game.hasPlayStyles && c.swings > 0) ...[
+                    const SizedBox(height: 8),
+                    _SwingCheck(c: c),
+                  ],
                   const SizedBox(height: 12),
                   Row(children: [
                     Expanded(
@@ -220,6 +224,7 @@ class _PerformanceLab extends StatelessWidget {
           'Camera frame: ${p['width']} × ${p['height']}\n'
           'MediaPipe input: ${p['inputWidth']} × ${p['inputHeight']}\n'
           'Preparation: ${n('prepMs')} ms · inference mean: ${n('inferenceMs')} ms · p95: ${n('p95Ms')} ms\n'
+          'Sensor → analyzer: ${n('sensorMs')} ms (-1 = clock unusable) · capture → result: ${n('ageMs')} ms\n'
           'Busy drops: ${p['busyDrops']} · errors: ${p['errors']}'),
       const Divider(height: 24),
       _Row(icon: Icons.memory_rounded, title: 'GPU delegate',
@@ -255,8 +260,35 @@ class _Settings extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final e = c.engine;
+    final manual = !c.assisted;
     return GlassCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (c.game.hasPlayStyles) ...[
+          _Row(
+            icon: Icons.family_restroom_rounded,
+            title: 'Play style',
+            subtitle: c.assisted ? 'Player runs to the ball · just swing' : 'Move and time shots yourself',
+            child: SegmentedButton<String>(
+              showSelectedIcon: false,
+              segments: const [ButtonSegment(value: 'family', label: Text('Family')), ButtonSegment(value: 'advanced', label: Text('Advanced'))],
+              selected: {c.tennisStyle},
+              onSelectionChanged: (v) => c.setTennisStyle(v.first),
+            ),
+          ),
+          const Divider(height: 28, color: Palette.cardBorder),
+          _Row(
+            icon: Icons.speed_rounded,
+            title: 'CPU level',
+            child: SegmentedButton<String>(
+              showSelectedIcon: false,
+              segments: const [ButtonSegment(value: 'easy', label: Text('Easy')), ButtonSegment(value: 'normal', label: Text('Normal')), ButtonSegment(value: 'hard', label: Text('Hard'))],
+              selected: {c.tennisLevel},
+              onSelectionChanged: (v) => c.setTennisLevel(v.first),
+            ),
+          ),
+          const Divider(height: 28, color: Palette.cardBorder),
+        ],
+        if (manual) ...[
         _Row(
           icon: Icons.back_hand_rounded,
           title: c.game.hasGuard ? 'Sword hand' : 'Racket hand',
@@ -268,6 +300,7 @@ class _Settings extends StatelessWidget {
           ),
         ),
         const Divider(height: 28, color: Palette.cardBorder),
+        ],
         _Row(
           icon: Icons.cameraswitch_rounded,
           title: 'Camera',
@@ -278,7 +311,7 @@ class _Settings extends StatelessWidget {
             onSelectionChanged: c.starting ? null : (v) => c.setFront(v.first),
           ),
         ),
-        if (c.game.hasDepth) ...[
+        if (c.game.hasDepth && manual) ...[
           const Divider(height: 28, color: Palette.cardBorder),
           _Row(
             icon: Icons.swap_vert_rounded,
@@ -295,15 +328,17 @@ class _Settings extends StatelessWidget {
           child: Switch(value: c.gpu, onChanged: c.starting ? null : c.setGpu),
         ),
         const Divider(height: 28, color: Palette.cardBorder),
-        _SliderRow(
-          icon: Icons.swap_horiz_rounded,
-          title: 'Movement sensitivity',
-          value: e.movementSensitivity,
-          min: .5,
-          max: 1.5,
-          onChanged: c.setMovementSensitivity,
-        ),
-        const SizedBox(height: 8),
+        if (manual) ...[
+          _SliderRow(
+            icon: Icons.swap_horiz_rounded,
+            title: 'Movement sensitivity',
+            value: e.movementSensitivity,
+            min: .5,
+            max: 1.5,
+            onChanged: c.setMovementSensitivity,
+          ),
+          const SizedBox(height: 8),
+        ],
         _SliderRow(
           icon: Icons.bolt_rounded,
           title: 'Swing sensitivity',
@@ -313,6 +348,27 @@ class _Settings extends StatelessWidget {
           onChanged: c.setSwingSensitivity,
         ),
       ]),
+    );
+  }
+}
+
+/// Last swing as seen by the phone and judged by the TV, for physical play-testing.
+class _SwingCheck extends StatelessWidget {
+  final AppController c;
+  const _SwingCheck({required this.c});
+  @override
+  Widget build(BuildContext context) {
+    final t = c.server.telemetry;
+    final verdict = t == null ? null : (t['verdict'] as String?)?.toUpperCase();
+    final offset = (t?['offset'] as num?)?.round();
+    final timing = offset == null ? '' : offset < 0 ? ' · ${-offset} ms early' : ' · $offset ms late';
+    return GlassCard(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Text(
+        'Last swing: detected in ${c.lastSwingDetect} ms (avg ${c.swingDetectAvg.round()}) · pipeline ${c.lastSwingLag} ms'
+        '${verdict == null ? '' : '\nTV: $verdict$timing · network ${t!['net'] ?? '—'} ms'}',
+        style: const TextStyle(fontSize: 12.5, color: Palette.muted),
+      ),
     );
   }
 }

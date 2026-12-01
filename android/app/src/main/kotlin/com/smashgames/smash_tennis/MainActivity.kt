@@ -148,6 +148,9 @@ class MainActivity : FlutterFragmentActivity() {
         private var inputWidth = 0
         private var inputHeight = 0
         private var prepSum = 0.0
+        private var sensorSum = 0.0
+        private var sensorCount = 0
+        private var ageSum = 0.0
         private val inference = mutableListOf<Double>()
         @Synchronized fun frame(w: Int, h: Int) {
             if (start == 0L) start = SystemClock.elapsedRealtime()
@@ -155,9 +158,10 @@ class MainActivity : FlutterFragmentActivity() {
         }
         @Synchronized fun drop() { drops++ }
         @Synchronized fun submit(prepMs: Double, w: Int, h: Int) { submitted++; prepSum += prepMs; inputWidth = w; inputHeight = h }
-        @Synchronized fun result(ms: Double, hasPose: Boolean) {
-            completed++; if (hasPose) valid++; inference.add(ms)
+        @Synchronized fun result(ms: Double, hasPose: Boolean, age: Double) {
+            completed++; if (hasPose) valid++; inference.add(ms); ageSum += age
         }
+        @Synchronized fun sensor(ms: Double) { sensorSum += ms; sensorCount++ }
         @Synchronized fun error() { errors++ }
         @Synchronized fun snapshot(): Map<String, Any>? {
             val now = SystemClock.elapsedRealtime()
@@ -171,9 +175,12 @@ class MainActivity : FlutterFragmentActivity() {
                 "validPoseFps" to valid / elapsed, "busyDrops" to drops, "errors" to errors,
                 "width" to width, "height" to height, "inputWidth" to inputWidth, "inputHeight" to inputHeight,
                 "prepMs" to (if (submitted == 0) 0.0 else prepSum / submitted),
-                "inferenceMs" to (if (ordered.isEmpty()) 0.0 else ordered.average()), "p95Ms" to p95)
+                "inferenceMs" to (if (ordered.isEmpty()) 0.0 else ordered.average()), "p95Ms" to p95,
+                // Sensor exposure to analyzer callback (when the sensor clock is usable), and capture to result.
+                "sensorMs" to (if (sensorCount == 0) -1.0 else sensorSum / sensorCount),
+                "ageMs" to (if (completed == 0) 0.0 else ageSum / completed))
             start = now; frames = 0; drops = 0; submitted = 0; completed = 0; valid = 0; errors = 0
-            prepSum = 0.0; inference.clear()
+            prepSum = 0.0; sensorSum = 0.0; sensorCount = 0; ageSum = 0.0; inference.clear()
             return report
         }
     }
@@ -185,14 +192,19 @@ class MainActivity : FlutterFragmentActivity() {
         val id = ++generation
         val inFlight = AtomicBoolean(false)
         val stats = PoseStats()
+        // Capture time (uptime ms) of the frame currently in MediaPipe; one frame in flight at a time.
+        // From the sensor timestamp when its clock base can be identified, otherwise the analyzer entry.
+        var capturedAt = 0L
+        var sensorClock = false
         fun deliverPose(pose: PoseLandmarkerResult, width: Int, height: Int) {
             val now = SystemClock.uptimeMillis()
             val landmarks = pose.landmarks().firstOrNull()
             val duration = (now - pose.timestampMs()).coerceAtLeast(0L)
-            stats.result(duration.toDouble(), !landmarks.isNullOrEmpty())
+            val age = (now - capturedAt).coerceAtMost(2000L).coerceAtLeast(duration)
+            stats.result(duration.toDouble(), !landmarks.isNullOrEmpty(), age.toDouble())
             if (id != generation || !running) return
             val points = landmarks?.map { listOf(it.x().toDouble(), it.y().toDouble(), it.z().toDouble(), it.visibility().orElse(0f).toDouble()) } ?: emptyList()
-            emit(mapOf("type" to "pose", "timestamp" to pose.timestampMs(), "latency" to duration,
+            emit(mapOf("type" to "pose", "timestamp" to pose.timestampMs(), "latency" to duration, "age" to age, "sensorAge" to sensorClock,
                 "width" to width, "height" to height, "points" to points))
         }
         fun reportStats() {
@@ -262,6 +274,13 @@ class MainActivity : FlutterFragmentActivity() {
                                 stats.drop(); frame.close(); reportStats(); return@setAnalyzer
                             }
                             val prepStart = SystemClock.elapsedRealtimeNanos()
+                            // Sensor timestamps use either the realtime or the monotonic clock depending on the device.
+                            val sensorNs = frame.imageInfo.timestamp
+                            val sensorDelay = listOf(prepStart - sensorNs, System.nanoTime() - sensorNs)
+                                .map { it / 1_000_000.0 }.firstOrNull { it in 0.0..400.0 }
+                            if (sensorDelay != null) stats.sensor(sensorDelay)
+                            sensorClock = sensorDelay != null
+                            capturedAt = SystemClock.uptimeMillis() - (sensorDelay?.toLong() ?: 0L)
                             try {
                                 val plane = frame.planes[0]
                                 val bitmap = if (plane.pixelStride == 4 && plane.rowStride == frame.width * 4) {

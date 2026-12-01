@@ -14,6 +14,11 @@ class GameInfo {
   final bool hasGuard;
   bool get hasDepth => minZ != null && maxZ != null;
 
+  /// Games offering an assisted Family style (automatic positioning) and a manual Advanced style.
+  /// [motionHint]/[touchHint] describe Family play; these describe Advanced play.
+  final String? manualMotionHint, manualTouchHint;
+  bool get hasPlayStyles => manualMotionHint != null;
+
   const GameInfo({
     required this.id,
     required this.title,
@@ -29,6 +34,8 @@ class GameInfo {
     this.minZ,
     this.maxZ,
     this.hasGuard = false,
+    this.manualMotionHint,
+    this.manualTouchHint,
   });
 }
 
@@ -37,8 +44,10 @@ const games = <GameInfo>[
     id: 'tennis',
     title: 'Smash Tennis',
     tagline: 'Rally on an island court',
-    motionHint: 'Side-step to move. Step toward the camera to approach the net. Swing your arm to hit or serve.',
-    touchHint: 'Drag around the court · tap SWING to hit or serve',
+    motionHint: 'Stand facing the TV and swing your arm when the ring closes on the ball. Your player runs to the ball for you.',
+    touchHint: 'Tap SWING when the ring closes on the ball · your player runs for you',
+    manualMotionHint: 'Side-step to move. Step toward the camera to approach the net. Swing your arm to hit or serve.',
+    manualTouchHint: 'Drag around the court · tap SWING to hit or serve',
     actionLabel: 'SWING',
     icon: Icons.sports_tennis,
     actionIcon: Icons.sports_tennis,

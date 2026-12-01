@@ -46,7 +46,7 @@ class _TouchPageState extends State<TouchPage> {
                 child: Column(children: [
                   PageHeader(
                     title: game.title,
-                    subtitle: game.touchHint,
+                    subtitle: c.touchHint,
                     trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                       StatusPill(label: '${c.swings} ${game.hasGuard ? 'attacks' : 'swings'}', color: Palette.muted, icon: game.actionIcon),
                       const SizedBox(width: 8),
@@ -62,8 +62,11 @@ class _TouchPageState extends State<TouchPage> {
                   const SizedBox(height: 14),
                   Expanded(
                     child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      Expanded(flex: 3, child: _MovePad(key: ValueKey(game.id), game: game, onMove: c.setTouchPosition)),
-                      const SizedBox(width: 20),
+                      // Family play moves the player automatically, so the pad would only distract.
+                      if (!c.assisted) ...[
+                        Expanded(flex: 3, child: _MovePad(key: ValueKey(game.id), game: game, onMove: c.setTouchPosition)),
+                        const SizedBox(width: 20),
+                      ],
                       Expanded(flex: 2, child: _Actions(c: c, game: game)),
                     ]),
                   ),

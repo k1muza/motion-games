@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {G,STEP,clamp,launchVelocity,predict,sweptString} from './physics.js';
+import {WINDOWS,DISPLAY_LAG,FAMILY,intentTime,judge,ballAt,planContact,strokeTiming,familyShot,CPU,cpuMistake,cpuShot,rng,approach,updateLag,reachableAfter} from './assist.js';
 const $=id=>document.getElementById(id);
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
 const loader=new GLTFLoader(),scene=new THREE.Scene();
@@ -12,12 +13,20 @@ const camera=new THREE.PerspectiveCamera(40,1,.1,180);const courtCam=V(1.4,14.3,
 scene.add(new THREE.HemisphereLight(0xd9f7ff,0xc8ac86,1.8));
 const sun=new THREE.DirectionalLight(0xffe2ad,2.3);sun.position.set(-8,15,-5);scene.add(sun);
 function resize(){renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.fov=camera.aspect<1.2?57:40;camera.updateProjectionMatrix()}addEventListener('resize',resize);resize();
-const state={mode:new URLSearchParams(location.search).get('mode')==='local'?'local':'solo',scores:[0,0],server:0,phase:'ready',rally:0,hits:0,misses:0,bounces:0,owner:0,clock:0,pointDelay:0,shotId:0,winner:null,lastPoint:null,events:[]};
+const params=new URLSearchParams(location.search),testMode=params.has('test');
+// Play style for phone players: 'family' (default: automatic positioning, assisted timing) or 'advanced'
+// (the original manual movement and racket collision). The phone sends it with the 'options' message.
+let defaultStyle=params.get('style')==='advanced'?'advanced':'family';
+const state={random:rng(Number(params.get('seed'))||7),pressure:false,latency:[],mode:new URLSearchParams(location.search).get('mode')==='local'?'local':'solo',scores:[0,0],server:0,phase:'ready',rally:0,hits:0,misses:0,bounces:0,owner:0,clock:0,pointDelay:0,shotId:0,winner:null,lastPoint:null,events:[]};
 const keys=new Set(),remote=[{x:0,z:0,connected:false,lastId:0},{x:0,z:0,connected:false,lastId:0}];
 let nativeLive=false,nativeSocket=null,nativeLast=0,nativeSession='',nativeRetry=0;let testRenderClock=-1;let lobbyState={mode:'solo',phase:'inactive',sources:['phone','phone'],revision:-1},lobbyBusy=false,lobbyError='',lobbyPlayers=[],phonePollAt=0,localStarted=false;let waterMat;let flight=null,cues=[],hostKey='',meta,players=[],ball,shadow,marker,contactRings=[],trail=[],trailNodes=[],sparks=[],cueClock=0,cue=null,lastCueShot=-1,winClock=0,audio=null,soundOn=true,vel=V(),prevBall=V(),radius=.216,shotServe=false,serving=false,accumulator=0,prevTime=0;
 
 const difficulty={easy:{speed:4.3,delay:.20,error:.24},normal:{speed:5.8,delay:.095,error:.10},hard:{speed:7.3,delay:.035,error:.025}};
-function settings(){return state.mode==='demo'?{speed:7.3,delay:0,error:0}:difficulty[$('difficulty').value]||difficulty.normal}
+function level(){return CPU[$('difficulty').value]?$('difficulty').value:'normal'}
+// A Family match: solo against the CPU with an assisted human player. The CPU then plays the Family
+// shot model (reachable returns, deliberate mistakes) instead of relying on positional error.
+function familyMatch(){return state.mode==='solo'&&players[0]?.style==='family'}
+function settings(){if(state.mode==='demo')return {speed:7.3,delay:0,error:0};const d=difficulty[level()]||difficulty.normal;return familyMatch()?{...d,error:0}:d}
 function unlockAudio(){if(!soundOn)return;try{audio??=new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume().catch(()=>{})}catch{}}
 addEventListener('pointerdown',unlockAudio);addEventListener('keydown',unlockAudio);
 function tone(freq,time=.12,volume=.075,type='sine',end=freq*.55,delay=0){
@@ -30,6 +39,8 @@ function sound(kind,power=.6){
  if(kind==='point'){tone(520,.14,.045,'triangle',690);tone(710,.16,.045,'triangle',840,.11)}
  if(kind==='win')for(const [i,f] of [523,659,784,1047].entries())tone(f,.24,.045,'triangle',f*.98,i*.13);
  if(kind==='miss')tone(170,.15,.025,'triangle',100);
+ if(kind==='whoosh'){tone(980,.09,.03,'sawtooth',260);tone(620,.07,.02,'triangle',240,.02)}
+ if(kind==='great'){tone(660,.09,.04,'triangle',880);tone(990,.12,.04,'triangle',1320,.07)}
 }
 function impact(pos,power){
  for(let i=0;i<9;i++){
@@ -59,15 +70,16 @@ function updateCamera(dt){
 // Between hits the ball's flight is deterministic (gravity + a fixed bounce rule), so it is stepped
 // once per shot with the simulation's own integrator and the contact point is chosen from it once.
 // Only the player's distance and time-to-contact are refreshed afterwards, so the ring stays put.
-function buildFlight(){
+function flightSamples(horizon){
  const samples=[],q=ball.position.clone(),w=vel.clone();let bounces=state.bounces;
- for(let i=1;i*STEP<=1.75;i++){
+ for(let i=1;i*STEP<=horizon;i++){
   q.addScaledVector(w,STEP);q.y-=.5*G*STEP*STEP;w.y-=G*STEP;
   if(q.y<=radius&&w.y<0){if(++bounces>=2)break;q.y=radius;w.y=-w.y*.76;w.x*=.91;w.z*=.91} // second bounce ends the point
   samples.push({at:state.clock+i*STEP,x:q.x,y:q.y,z:q.z,bounces});
  }
- flight={shotId:state.shotId,samples};
+ return samples;
 }
+function buildFlight(){flight={shotId:state.shotId,samples:flightSamples(1.75)}}
 // Up to MAX_CUES contact options are offered per shot: the best spot (closest to stroke height) of each
 // window where the ball passes through hitting height, per stroke, kept at least CUE_SPACING apart.
 // Options are fixed for the flight; only which one is highlighted (the nearest) changes as the player moves.
@@ -94,7 +106,37 @@ function buildCues(p){
  cues=[];
  for(const o of opts){if(cues.length>=MAX_CUES)break;if(cues.every(q=>q.target.distanceTo(o.target)>=CUE_SPACING))cues.push(o)}
 }
+// Family guidance: one ring around the spot where the ball will be struck. It shrinks onto the ball as it
+// arrives and turns green when it is time to swing; the HUD repeats it in one or two words.
+let approachRing=null;
+function familyRing(){
+ const p=players[0],plan=p.auto&&state.phase==='live'&&!serving&&state.owner!==0?p.auto:null;
+ if(!plan){approachRing.visible=false;return}
+ // The ring rides on the ball and closes at the swing moment, which comes a little before the racket
+ // meets the ball: the swing needs that long to travel from the camera to the TV.
+ const left=plan.swingAt-state.clock,win=WINDOWS[level()];
+ approachRing.visible=left<1.1&&left>-win.late-.05&&!p.strike?.hit;if(!approachRing.visible)return;
+ approachRing.position.copy(ball.position);approachRing.quaternion.copy(camera.quaternion);
+ approachRing.scale.setScalar(.36+1.5*clamp(left/1.1,0,1));
+ approachRing.material.color.set(plan.swung?0xffffff:left<=.3?0x9dff6a:left<=.75?0xffe066:0x7ff0e6);
+ approachRing.material.opacity=clamp(.95-Math.max(0,-left)*3,0,.95);
+}
+function familyCue(){
+ const p=players[0],el=$('shotcue');el.classList.add('family');contactRings.forEach(r=>r.visible=false);
+ const fb=p.feedback&&state.clock<p.feedback.until?p.feedback:null;
+ const plan=p.auto&&state.phase==='live'&&!serving&&state.owner!==0?p.auto:null;
+ let label=null,kind='';
+ if(fb){label={great:'GREAT SHOT!',good:'NICE!',early:'TOO EARLY',late:'TOO LATE',miss:'MISSED',hint:'SWING WHEN THE RING CLOSES ON THE BALL'}[fb.kind];kind=fb.kind}
+ else if(state.phase==='ready'&&state.server===0&&!p.strike&&nativeLive){label='SWING TO SERVE';kind='go'}
+ else if(plan&&!plan.swung){const left=plan.swingAt-state.clock;label=left<=.3?'SWING!':'GET READY';kind=left<=.3?'go':''}
+ el.hidden=!label;if(!label)return;
+ el.dataset.kind=kind;el.classList.toggle('go',kind==='go');
+ $('cueLabel').textContent=label;$('cueDetail').textContent='';
+ $('cuefill').style.width=(plan&&!fb?100*clamp(1-(plan.swingAt-state.clock)/1.1,0,1):0)+'%';
+}
 function updateCue(dt){
+ if(isFamily(players[0])&&state.mode==='solo'){familyRing();cueClock+=dt;if(cueClock<.055)return;cueClock=0;familyCue();return}
+ if(approachRing)approachRing.visible=false;$('shotcue').classList.remove('family');
  cueClock+=dt;if(cueClock<.055)return;cueClock=0;
  const hide=()=>{$('shotcue').hidden=true;contactRings.forEach(r=>r.visible=false);cue=null};
  if(state.phase!=='live'||serving||state.mode!=='solo'||state.owner===0||players[0].strike||players[0].pending){hide();return}
@@ -179,7 +221,7 @@ $('lobbyStart').onclick=async()=>{
  const resume=localStarted&&lobbyState.phase==='paused';
  if(await lobbyCommand('start')){localStarted=true;keys.clear();if(!resume)resetMatch();lobbyRender();document.activeElement?.blur()}
 };
-function scoreUI(){$('controls').textContent='Side-step to move · Swing to hit';$('score1').textContent=state.scores[0];$('score2').textContent=state.scores[1];$('p2name').textContent=state.mode==='local'?'PLAYER 2':state.mode==='demo'?'CPU 2':'CPU';$('p1name').textContent=state.mode==='demo'?'CPU 1':'PLAYER 1';$('rally').textContent='Rally '+state.rally}
+function scoreUI(){document.querySelector('.pair').classList.toggle('family-hide',isFamily(players[0])&&state.mode==='solo');$('controls').textContent=isFamily(players[0])?'Swing your arm when the ring closes on the ball · your player runs for you':'Side-step to move · Swing to hit';$('score1').textContent=state.scores[0];$('score2').textContent=state.scores[1];$('p2name').textContent=state.mode==='local'?'PLAYER 2':state.mode==='demo'?'CPU 2':'CPU';$('p1name').textContent=state.mode==='demo'?'CPU 1':'PLAYER 1';$('rally').textContent='Rally '+state.rally}
 function ai(i){return state.mode==='demo'||(i===1&&state.mode==='solo')}
 function clip(p,name,fade=.12,one=false){
  if(p.active===name&&!one)return;
@@ -190,10 +232,10 @@ function clip(p,name,fade=.12,one=false){
 }
 function orient(p,local){return local.clone().multiplyScalar(p.scale).applyAxisAngle(V(0,1,0),p.group.rotation.y)}
 function hitOffset(p,kind,center=true){const c=meta[p.label].contacts[kind];return orient(p,V(...(center?c.ball_center_gltf_local:c.sweet_spot_gltf_local)))}
-function resetPlayer(p){p.group.rotation.y=p.i?Math.PI:0;p.group.position.set(p.i? .65:-.65,0,p.i?7.2:-7.2);p.strike=null;p.pending=null;p.assist=null;p.plan=null;p.planId=-1;p.aim=0;p.readyTime=0;clip(p,'idle',.08)}
+function resetPlayer(p){p.group.rotation.y=p.i?Math.PI:0;p.group.position.set(p.i? .65:-.65,0,p.i?7.2:-7.2);p.strike=null;p.pending=null;p.assist=null;p.plan=null;p.planId=-1;p.aim=0;p.readyTime=0;p.vel={x:0,z:0};p.auto=null;p.autoId=-1;p.swingInfo=null;p.runAxis='x';clip(p,'idle',.08)}
 function resetMatch(){const intro=$('intro');intro.hidden=true;if(!new URLSearchParams(location.search).has('test')){void intro.offsetWidth;intro.hidden=false}state.scores=[0,0];state.server=0;state.winner=null;state.events=[];state.hits=0;state.misses=0;state.shotId=0;state.lastPoint=null;ready()}
-function ready(){ball.visible=true;shadow.visible=true;clearFX();winClock=0;$('winner').hidden=true;players.forEach(resetPlayer);state.phase='ready';state.rally=0;state.bounces=0;state.owner=state.server;serving=false;shotServe=false;state.pointDelay=0;vel.set(0,0,0);const p=players[state.server];ball.position.copy(p.group.position).add(V(0,1.05,p.i?-.65:.65));msg((ai(state.server)?'CPU':('Player '+(state.server+1)))+' to serve · '+(ai(state.server)?'Preparing serve':(state.mode==='local'?(state.server===0?'Press H or tap Serve':'Press P or tap Serve'):'Press L or tap Serve')));scoreUI()}
-function award(i,why){if(state.phase==='point'||state.phase==='over')return;state.scores[i]++;state.lastPoint={winner:i,reason:why};report('point',{winner:i,reason:why,rally:state.rally});state.server=1-state.server;state.pointDelay=1.8;vel.set(0,0,0);if(state.scores[i]>=7){state.phase='over';state.winner=i;if(state.mode==='local'&&localStarted)lobbyCommand('finish');ball.visible=false;shadow.visible=false;msg('Match complete');$('winner').hidden=false;$('winnerText').textContent=(state.mode==='demo'?'CPU '+(i+1):ai(i)?'CPU':('Player '+(i+1)))+' wins!';$('winnerScore').textContent=state.scores.join(' — ');sound('win');clip(players[i],'victory',.12,true);clip(players[1-i],'defeat',.12,true)}else{state.phase='point';sound('point');msg('Point · '+why+' · Player '+(i+1))}scoreUI()}
+function ready(){state.pressure=false;ball.visible=true;shadow.visible=true;clearFX();winClock=0;$('winner').hidden=true;players.forEach(resetPlayer);state.phase='ready';state.rally=0;state.bounces=0;state.owner=state.server;serving=false;shotServe=false;state.pointDelay=0;vel.set(0,0,0);const p=players[state.server];ball.position.copy(p.group.position).add(V(0,1.05,p.i?-.65:.65));msg((ai(state.server)?'CPU':('Player '+(state.server+1)))+' to serve · '+(ai(state.server)?'Preparing serve':isFamily(players[state.server])?'Swing your arm to serve':(state.mode==='local'?(state.server===0?'Press H or tap Serve':'Press P or tap Serve'):'Press L or tap Serve')));scoreUI()}
+function award(i,why){if(state.phase==='point'||state.phase==='over')return;for(const p of players)if(isFamily(p)&&p.auto&&!p.auto.swung&&i!==p.i)feedback(p,'hint');state.scores[i]++;state.lastPoint={winner:i,reason:why};report('point',{winner:i,reason:why,rally:state.rally});state.server=1-state.server;state.pointDelay=1.8;vel.set(0,0,0);if(state.scores[i]>=7){state.phase='over';state.winner=i;if(state.mode==='local'&&localStarted)lobbyCommand('finish');ball.visible=false;shadow.visible=false;msg('Match complete');$('winner').hidden=false;$('winnerText').textContent=(state.mode==='demo'?'CPU '+(i+1):ai(i)?'CPU':('Player '+(i+1)))+' wins!';$('winnerScore').textContent=state.scores.join(' — ');sound('win');clip(players[i],'victory',.12,true);clip(players[1-i],'defeat',.12,true)}else{state.phase='point';sound('point');msg('Point · '+why+' · Player '+(i+1))}scoreUI()}
 // Phone players (camera or touch) cannot position a racket to the centimetre or time a swing to
 // ±85 ms through input latency. When a feasible contact (the cue ring) is within reach, the swing
 // steers the player onto it and is timed so the contact frame meets the ball; early swings are held.
@@ -236,17 +278,128 @@ function begin(p,kind,power,skip,cameraInput){
  }
  return true;
 }
+// ---------------------------------------------------------------- Family mode
+// The player never positions or times the racket by hand: once the opponent hits, one contact is planned
+// for the whole incoming shot, the character runs there smoothly, and the player's swing (timestamped on
+// the phone) is judged against the moment the ball reaches that contact. Accepted swings re-time the
+// stroke animation so the racket meets the ball; timing and swing speed shape the return.
+const isFamily=p=>!!p&&!ai(p.i)&&p.style==='family';
+const contactOf=(p,kind)=>meta[p.label].contacts[kind].time_s;
+function strokesFor(p){const out={};for(const kind of ['forehand','backhand']){const o=hitOffset(p,kind);out[kind]={time:contactOf(p,kind),off:{x:o.x,y:o.y,z:o.z}}}return out}
+// Worth chasing only if it clears the net and its first bounce is in this player's court.
+function returnable(samples,sign){
+ for(let i=1;i<samples.length;i++){const a=samples[i-1],b=samples[i];
+  if(a.z*b.z<0){const y=a.y+(b.y-a.y)*(-a.z/(b.z-a.z));if(y<1.27+radius)return false}
+  if(b.bounces>a.bounces)return b.z*sign<0&&Math.abs(b.x)<=4.365&&Math.abs(b.z)<=7.8&&(!shotServe||state.bounces>0||Math.abs(b.z)<=4.5);
+ }
+ return true;
+}
+function planFamily(p){
+ p.autoId=state.shotId;p.auto=null;
+ const sign=p.i?-1:1,samples=flightSamples(2.8);
+ if(!returnable(samples,sign)){report('family-plan',{player:p.i,plan:null});return}
+ const base={now:state.clock,pos:{x:p.group.position.x,z:p.group.position.z},sign,strokes:strokesFor(p),prefer:p.lastKind||null,lag:p.lag};
+ const plan=planContact(samples,{...base,mustBounce:true})||planContact(samples,{...base,mustBounce:shotServe&&state.bounces===0});
+ if(!plan){report('family-plan',{player:p.i,plan:null});return}
+ p.auto={...plan,samples,shotId:state.shotId,swung:false};
+ report('family-plan',{player:p.i,kind:plan.kind,at:Number(plan.at.toFixed(3)),swingAt:Number(plan.swingAt.toFixed(3)),stretch:plan.stretch});
+}
+function familyTrack(p){
+ if(state.phase!=='live'||serving||state.owner===p.i){p.auto=null;return}
+ if(p.autoId!==state.shotId&&state.clock-(state.lastHitAt||0)>=FAMILY.reaction)planFamily(p);
+}
+function runClip(p,vx,vz){
+ const sign=p.i?-1:1,lx=vx*sign,lz=vz*sign,speed=Math.hypot(vx,vz);
+ if(speed<.45){clip(p,'idle',.16);return}
+ // Hysteresis on the dominant axis so diagonal runs do not flicker between clips.
+ const lateral=Math.abs(lx)>Math.abs(lz)*(p.runAxis==='z'?1.3:.75);p.runAxis=lateral?'x':'z';
+ clip(p,lateral?(lx>0?'run_left':'run_right'):(lz>0?'run_forward':'run_backward'),.14);
+}
+function familyMove(p,dt,target,maxSpeed=FAMILY.moveSpeed,accel=FAMILY.accel){
+ const pos=p.group.position,sign=p.i?-1:1;
+ if(target){const r=approach({x:pos.x,z:pos.z},p.vel,target,dt,maxSpeed,accel);pos.x=r.x;pos.z=r.z;p.vel.x=r.vx;p.vel.z=r.vz}
+ else{const v=Math.hypot(p.vel.x,p.vel.z),k=v>0?Math.max(0,1-accel*dt/v):0;p.vel.x*=k;p.vel.z*=k;pos.x+=p.vel.x*dt;pos.z+=p.vel.z*dt}
+ const cx=clamp(pos.x,-4.65,4.65),cz=sign*clamp(pos.z*sign,-9.0,-1.65);
+ if(cx!==pos.x)p.vel.x=0;if(cz!==pos.z)p.vel.z=0;pos.x=cx;pos.z=cz;
+}
+function familyTarget(p){
+ if(state.phase!=='live')return null;
+ if(p.auto)return p.auto.target;
+ if(state.owner!==p.i&&state.clock-(state.lastHitAt||0)<FAMILY.reaction)return null;
+ const sign=p.i?-1:1;return {x:FAMILY.home.x,z:FAMILY.home.z*sign};
+}
+function feedback(p,kind){p.feedback={kind,until:state.clock+(kind==='hint'?2.4:1.1)};if(kind==='great')sound('great')}
+function telemetry(data){try{parent.postMessage({channel:'motion-games',type:'telemetry',game:'tennis',data},location.origin)}catch{}}
+// A swing that cannot reach the ball still animates at once, so the player sees the gesture was recognised.
+function whiff(p,kind,verdict,power){
+ if(!kind){const q=predict(ball.position,vel,.2,radius);kind=(q.x-p.group.position.x)*(p.i?-1:1)<0?'forehand':'backhand'}
+ begin(p,kind,power,0,true);p.strike.assisted=true;p.strike.whiff=true;p.strike.quiet=!['early','late'].includes(verdict);
+ if(!p.strike.quiet)feedback(p,verdict);
+}
+function familySwing(p,power=.65,age=0,net=0){
+ if(!nativeLive||state.phase==='point'||state.phase==='over'||localBlocked())return false;
+ power=clamp(power,.15,1);
+ if(state.phase==='ready'){
+  if(p.i!==state.server||p.strike)return false;
+  sound('whoosh');const ok=stroke(p,'serve',power,false);if(ok)p.strike.assisted=true;return ok;
+ }
+ if(p.pending||(p.strike&&!(p.strike.whiff&&!p.strike.hit)))return false;
+ sound('whoosh');$('shotcue').classList.remove('ack');void $('shotcue').offsetWidth;$('shotcue').classList.add('ack');
+ const plan=serving||state.owner===p.i?null:p.auto;
+ if(!plan){whiff(p,null,'none',power);return true}
+ // Judge against the swing moment the cue showed, which leads contact by the expected pipeline latency.
+ const intent=intentTime(state.clock,age,net)-DISPLAY_LAG,j=judge(intent-plan.swingAt,WINDOWS[level()]);
+ p.lag=updateLag(p.lag,age,net);
+ const sample={age:Math.round(age),net:Math.round(net),offset:Math.round((intent-plan.swingAt)*1000),verdict:j.verdict};
+ const record=extra=>{const r={...sample,...extra};state.latency.push(r);if(state.latency.length>40)state.latency.shift();report('swing-input',{player:p.i,...r});telemetry(r)};
+ if(!j.ok){whiff(p,plan.kind,j.verdict,power);record({accepted:false});return true}
+ const kind=plan.kind,c=strokesFor(p)[kind];
+ // On time: contact where planned. Late: the ball has moved on, so meet it at the first reachable moment.
+ const at=plan.at>=state.clock+FAMILY.minLead?{...plan.ball,at:plan.at}:reachableAfter(plan.samples,state.clock+FAMILY.minLead,.2,c.off.y,FAMILY.heightTolerance+FAMILY.lateHeight);
+ if(!at){whiff(p,kind,'late',power);record({accepted:false,verdict:'late'});return true}
+ const contactAt=at.at;
+ const timing=strokeTiming(state.clock,contactAt,c.time);
+ p.assist=V(at.x-c.off.x,0,at.z-c.off.z);p.auto.swung=true;p.lastKind=kind;
+ p.swingInfo={judgement:j,power,contactAt,received:state.clock};
+ if(timing.delay>0)p.pending={kind,power,at:state.clock+timing.delay,scale:timing.scale,family:true};
+ else beginFamily(p,kind,power,timing);
+ record({accepted:true,lead:Math.round((contactAt-state.clock)*1000)});
+ return true;
+}
+function beginFamily(p,kind,power,timing){
+ begin(p,kind,power,timing.skip,true);
+ Object.assign(p.strike,{assisted:true,scale:timing.scale,judgement:p.swingInfo?.judgement});
+ p.actions[kind].setEffectiveTimeScale(timing.scale);
+}
+// Contact correction: at the stroke's contact frame the ball is struck if it is within reach of the sweet spot.
+function familyContact(p,s,final){
+ const sweet=p.group.position.clone().add(hitOffset(p,s.kind)),dx=ball.position.x-sweet.x,dz=ball.position.z-sweet.z,dy=ball.position.y-sweet.y;
+ if(Math.hypot(dx,dz)<=FAMILY.reach&&Math.abs(dy)<=.85){doHit(p);return true}
+ if(!final)return false;
+ s.whiff=true;feedback(p,'miss');report('assist-miss',{player:p.i,dist:Number(Math.hypot(dx,dz).toFixed(2)),dy:Number(dy.toFixed(2))});return false;
+}
+function playerSwing(p,kind,power,age,net,camera){return isFamily(p)?familySwing(p,power,age,net):stroke(p,kind,power,camera)}
+
 function doHit(p){
  const k=p.strike.kind;const wasServe=k==='serve';p.strike.hit=true;serving=false;state.owner=p.i;state.bounces=0;state.rally++;state.hits++;state.shotId++;state.lastHitAt=state.clock;shotServe=wasServe;
- const sign=p.i?-1:1;const power=p.strike.power;
- const tx=wasServe?(p.group.position.x<0?1.65:-1.65):clamp(-p.group.position.x*.35+(p.aim||0)*(p.i?-1:1)*2.6,-3.65,3.65);
- const tz=sign*(wasServe?3.5:5.7+power*1.1);
- const t=wasServe?1.05:1.42-.38*power;
+ const sign=p.i?-1:1;const power=p.strike.power,j=p.strike.judgement,fam=familyMatch();
+ let tx=wasServe?(p.group.position.x<0?1.65:-1.65):clamp(-p.group.position.x*.35+(p.aim||0)*(p.i?-1:1)*2.6,-3.65,3.65);
+ let tz=sign*(wasServe?3.5:5.7+power*1.1);
+ let t=wasServe?1.05:1.42-.38*power,clearNet=true,mistake=null;
+ if(fam&&wasServe)t=ai(p.i)?CPU[level()].serve:1.2;
+ else if(fam&&j){const f=familyShot(j,power,k,sign);tx=f.x;tz=f.z;t=f.time;state.pressure=j.verdict==='great';feedback(p,j.verdict)}
+ else if(fam&&ai(p.i)){
+  mistake=cpuMistake(state.random,level(),state.rally,state.pressure);state.pressure=false;
+  const f=cpuShot(state.random,level(),players[1-p.i].group.position.x,power,sign,mistake);tx=f.x;tz=f.z;t=f.time;clearNet=f.clearNet;
+  if(mistake)report('cpu-mistake',{player:p.i,kind:mistake});
+ }
+ p.lastKind=wasServe?p.lastKind:k;p.auto=null;
  const q=launchVelocity(ball.position,V(tx,radius,tz),t);
  vel.set(q.x,q.y,q.z);
  // Raise the arc only when the planned trajectory would otherwise clip the net.
  const nt=-ball.position.z/vel.z;
- if(nt>0&&nt<t){const h=ball.position.y+vel.y*nt-.5*G*nt*nt;if(h<1.27+radius+.1)vel.y+=(1.27+radius+.1-h)/nt}
+ if(clearNet&&nt>0&&nt<t){const h=ball.position.y+vel.y*nt-.5*G*nt*nt;if(h<1.27+radius+.1)vel.y+=(1.27+radius+.1-h)/nt}
+ if(p.strike.scale&&p.strike.scale!==1){p.strike.scale=1;p.actions[k].setEffectiveTimeScale(1)}
  sound('hit',power);impact(ball.position,power);report('hit',{player:p.i,kind:k,timing:p.strike.t,power,position:ball.position.toArray()});
  msg(wasServe?'Serve in play':'Rally · '+state.rally);scoreUI();
 }
@@ -297,10 +450,14 @@ function steer(p,dt){
 }
 function move(p,dt){
  if(state.phase==='point'||state.phase==='over')return;
- const input=ai(p.i)?aiInput(p,dt):keyboard(p);
- if(p.assist)steer(p,dt);
- if(p.pending){if(state.clock>=p.pending.at){const q=p.pending;p.pending=null;begin(p,q.kind,q.power,0,true)}return}
- if(p.strike){p.strike.t+=dt;const dur=meta[p.label].contacts[p.strike.kind].duration_s;if(p.strike.t>=dur){const old=p.strike;if(!old.hit){state.misses++;sound('miss');report('miss',{player:p.i,kind:old.kind});if(old.kind==='serve'&&serving){serving=false;award(1-p.i,'Missed serve')}}p.strike=null;p.assist=null;clip(p,'idle',.12)}return}
+ const fam=isFamily(p);
+ if(fam)familyTrack(p);
+ const input=ai(p.i)?aiInput(p,dt):fam?{x:0,z:0}:keyboard(p);
+ // Family steering during a swing reuses the smooth mover with a faster lunge; manual play keeps the original slide.
+ if(p.assist){if(fam)familyMove(p,dt,{x:p.assist.x,z:p.assist.z},FAMILY.lunge,40);else steer(p,dt)}
+ if(p.pending){if(state.clock>=p.pending.at){const q=p.pending;p.pending=null;if(q.family)beginFamily(p,q.kind,q.power,{skip:0,scale:q.scale});else begin(p,q.kind,q.power,0,true)}else if(fam)runClip(p,p.vel.x,p.vel.z);return}
+ if(p.strike){p.strike.t+=dt*(p.strike.scale||1);if(fam&&!p.assist){if(p.strike.whiff)familyTrack(p);familyMove(p,dt,p.strike.whiff?familyTarget(p):null)}const dur=meta[p.label].contacts[p.strike.kind].duration_s;if(p.strike.t>=dur){const old=p.strike;if(!old.hit&&!old.quiet){state.misses++;sound('miss');report('miss',{player:p.i,kind:old.kind});if(old.kind==='serve'&&serving){serving=false;award(1-p.i,'Missed serve')}}p.strike=null;p.assist=null;clip(p,'idle',.12)}return}
+ if(fam){familyMove(p,dt,familyTarget(p));runClip(p,p.vel.x,p.vel.z);return}
  let x=input.x,z=input.z;
  const remotePlayer=remote[p.i],cameraPosition=!ai(p.i)&&remotePlayer.connected&&remotePlayer.control==='camera'&&remotePlayer.positionMode&&(state.mode!=='local'||lobbyState.sources[p.i]==='phone');
  if(cameraPosition){
@@ -329,6 +486,7 @@ function step(dt){
   for(const p of players){
    const s=p.strike;if(!s||s.hit||(!serving&&p.i===state.owner)||(serving&&s.kind!=='serve'))continue;
    const c=meta[p.label].contacts[s.kind];
+   if(s.assisted){if(s.whiff||s.t<c.time_s||(!serving&&shotServe&&state.bounces===0))continue;if(familyContact(p,s,s.t-c.time_s>=.1))break;continue}
    if(Math.abs(s.t-c.time_s)>.085||(!serving&&shotServe&&state.bounces===0))continue;
    const inv=p.racket.matrixWorld.clone().invert(),a=prevBall.clone().applyMatrix4(p.prevInverse),b=ball.position.clone().applyMatrix4(inv);
    // Racket local glTF axes are X, Z, -Y relative to Blender mesh coordinates.
@@ -350,15 +508,30 @@ function step(dt){
   }
  }
  if(state.phase==='ready'){const p=players[state.server];ball.position.copy(p.group.position).add(V(0,1.05,p.i?-.65:.65))}
- if(marker){marker.visible=state.phase==='live'&&!serving&&state.bounces===0; if(marker.visible){const t=(vel.y+Math.sqrt(Math.max(0,vel.y*vel.y+2*G*(ball.position.y-radius))))/G;marker.position.set(ball.position.x+vel.x*t,.086,ball.position.z+vel.z*t)}}
+ if(marker){marker.visible=state.phase==='live'&&!serving&&state.bounces===0&&!(isFamily(players[0])&&state.mode==='solo'); if(marker.visible){const t=(vel.y+Math.sqrt(Math.max(0,vel.y*vel.y+2*G*(ball.position.y-radius))))/G;marker.position.set(ball.position.x+vel.x*t,.086,ball.position.z+vel.z*t)}}
  shadow.position.set(ball.position.x,.09,ball.position.z);shadow.scale.setScalar(1+ball.position.y*.13);shadow.material.opacity=clamp(.27-ball.position.y*.025,.06,.27);updateFX(dt);updateCue(dt);updateCamera(dt);
 }
-function tick(ms){requestAnimationFrame(tick);if(!players.length||players.length!==2)return;if(new URLSearchParams(location.search).has('test')){if(state.clock!==testRenderClock){renderer.render(scene,camera);testRenderClock=state.clock}return}const delta=prevTime?Math.min((ms-prevTime)/1000,.075):0;prevTime=ms;accumulator+=delta;while(accumulator>=STEP){step(STEP);accumulator-=STEP}renderer.render(scene,camera)}
-function key(e,down){if(down&&['SELECT','INPUT','BUTTON'].includes(e.target?.tagName)&&e.key!=='Escape')return;const k=e.key.toLowerCase();if([' ','arrowleft','arrowright','arrowup','arrowdown'].includes(k))e.preventDefault();if(down){keys.add(k);if(e.repeat||!players.length||localBlocked())return;const map={j:'forehand',k:'backhand',l:'serve',' ':'auto'};if(map[k]&&state.mode!=='demo'&&state.mode!=='local')stroke(players[0],map[k],.65);if(state.mode==='local'){const a={f:'forehand',g:'backhand',h:'serve',' ':'auto',u:'forehand',o:'backhand',p:'serve'};if(lobbyState.sources[0]==='keyboard'&&['f','g','h'].includes(k))stroke(players[0],a[k],.65);if(lobbyState.sources[1]==='keyboard'&&['u','o','p'].includes(k))stroke(players[1],a[k],.65)}}else keys.delete(k)}
+function tick(ms){requestAnimationFrame(tick);if(!players.length||players.length!==2)return;if(remote[0].connected&&!remote[0].tracked&&nativeLive)updateLive();if(new URLSearchParams(location.search).has('test')){if(state.clock!==testRenderClock){renderer.render(scene,camera);testRenderClock=state.clock}return}const delta=prevTime?Math.min((ms-prevTime)/1000,.075):0;prevTime=ms;accumulator+=delta;while(accumulator>=STEP){step(STEP);accumulator-=STEP}renderer.render(scene,camera)}
+function key(e,down){if(down&&['SELECT','INPUT','BUTTON'].includes(e.target?.tagName)&&e.key!=='Escape')return;const k=e.key.toLowerCase();if([' ','arrowleft','arrowright','arrowup','arrowdown'].includes(k))e.preventDefault();if(down){keys.add(k);if(e.repeat||!players.length||localBlocked())return;const map={j:'forehand',k:'backhand',l:'serve',' ':'auto'};if(map[k]&&state.mode!=='demo'&&state.mode!=='local')playerSwing(players[0],map[k],.65,0,0,false);if(state.mode==='local'){const a={f:'forehand',g:'backhand',h:'serve',' ':'auto',u:'forehand',o:'backhand',p:'serve'};if(lobbyState.sources[0]==='keyboard'&&['f','g','h'].includes(k))stroke(players[0],a[k],.65);if(lobbyState.sources[1]==='keyboard'&&['u','o','p'].includes(k))stroke(players[1],a[k],.65)}}else keys.delete(k)}
 addEventListener('keydown',e=>key(e,true));addEventListener('keyup',e=>key(e,false));addEventListener('blur',()=>keys.clear());
 $('sound').onclick=()=>{soundOn=!soundOn;$('sound').textContent=soundOn?'Sound on':'Sound off';if(soundOn)unlockAudio()};$('again').onclick=()=>state.mode==='local'?openLobby():resetMatch();$('difficulty').onchange=()=>{if(players.length===2&&state.mode==='solo')resetMatch()};$('mode').onchange=()=>chooseMode($('mode').value);$('reset').onclick=()=>players.length===2&&(state.mode==='local'?openLobby():resetMatch());
+// Brief tracking dropouts (an arm across the body, a child stepping half out of frame) should not
+// freeze the rally: play continues for TRACK_GRACE before pausing.
+const TRACK_GRACE=900;let lastTracked=0,pausedMsg=false;
 function nativeState(live,message){
  nativeLive=live;const el=$('nativeStatus');el.textContent=message;el.classList.toggle('native-live',live);
+ if(!live&&!pausedMsg&&remote[0].calibrated){pausedMsg=true;msg('Paused · step back into view')}else if(live&&pausedMsg){pausedMsg=false;msg('Play on!')}
+}
+function updateLive(){
+ const r=remote[0];if(!r.connected)return;
+ const live=r.calibrated&&(r.tracked||performance.now()-lastTracked<TRACK_GRACE);
+ nativeState(live,r.calibrated?(r.tracked?'LIVE · Camera controls':live?'Tracking lost · keep playing':'Tracking lost · return to frame'):'Calibrate on phone');
+}
+function applyOptions(o={}){
+ const style=o.style==='advanced'?'advanced':'family',lvl=CPU[o.level]?o.level:null;let changed=false;
+ if(style!==defaultStyle||players.some(p=>p.style!==style)){defaultStyle=style;players.forEach(p=>p.style=style);changed=true}
+ if(lvl&&$('difficulty').value!==lvl){$('difficulty').value=lvl;changed=true}
+ if(changed&&players.length===2&&state.mode==='solo')resetMatch();
 }
 function connectNativeDisplay(){
  $('nativePair').hidden=true;
@@ -366,10 +539,12 @@ function connectNativeDisplay(){
   if(e.source!==parent||e.origin!==location.origin||e.data?.channel!=='motion-games')return;
   const d=e.data.packet;
   if(d?.type==='restart'){if(players.length===2)state.mode==='local'?openLobby():resetMatch();return}
+  if(d?.type==='options'){applyOptions(d.options);return}
   if(d?.type!=='motion')return;
   const r=remote[0];r.connected=true;r.control='camera';r.positionMode=true;r.calibrated=d.calibrated===true;r.tracked=d.tracked===true;r.depthEnabled=typeof d.z==='number';r.x=Number(d.x)||0;r.z=r.depthEnabled?d.z:0;
-  nativeState(r.tracked&&r.calibrated,r.calibrated?(r.tracked?'LIVE · Camera controls':'Tracking lost · return to frame'):'Calibrate on phone');
-  if(nativeLive&&d.shot&&d.shot.id>r.lastId){r.lastId=d.shot.id;stroke(players[0],d.shot.stroke,Number(d.shot.power)||.65,true)}
+  if(r.tracked&&r.calibrated)lastTracked=performance.now();
+  updateLive();
+  if(nativeLive&&d.shot&&d.shot.id>r.lastId){r.lastId=d.shot.id;playerSwing(players[0],d.shot.stroke,Number(d.shot.power)||.65,Number(d.shot.age)||0,Number(d.net)||0,true)}
   $('connections').textContent='P1 · native camera · X '+r.x.toFixed(2);
  });
  parent.postMessage({channel:'motion-games',type:'ready',game:'tennis'},location.origin);
@@ -384,16 +559,17 @@ async function init(){
  
  for(let i=0;i<2;i++){
   const model=loaded[i+1],label='player-'+(i+1),group=new THREE.Group();group.scale.setScalar(.85);group.rotation.y=i?Math.PI:0;group.add(model.scene);scene.add(group);const mixer=new THREE.AnimationMixer(model.scene);const actions=Object.fromEntries(model.animations.map(a=>[a.name,mixer.clipAction(a)]));let racket;model.scene.traverse(o=>{if((o.userData.name||o.name).endsWith('racket'))racket=o});if(!racket)throw Error('Missing racket node');
-  const footShadow=new THREE.Mesh(new THREE.CircleGeometry(.86,32),new THREE.MeshBasicMaterial({color:0x293437,transparent:true,opacity:.23,depthWrite:false}));footShadow.rotation.x=-Math.PI/2;footShadow.scale.set(1,.72,1);scene.add(footShadow);players.push({i,label,group,mixer,actions,racket,shadow:footShadow,scale:.85,active:null,strike:null,prevInverse:new THREE.Matrix4(),planId:-1});clip(players[i],'idle',0);
+  const footShadow=new THREE.Mesh(new THREE.CircleGeometry(.86,32),new THREE.MeshBasicMaterial({color:0x293437,transparent:true,opacity:.23,depthWrite:false}));footShadow.rotation.x=-Math.PI/2;footShadow.scale.set(1,.72,1);scene.add(footShadow);players.push({i,label,group,mixer,actions,racket,shadow:footShadow,scale:.85,active:null,strike:null,prevInverse:new THREE.Matrix4(),planId:-1,style:defaultStyle,vel:{x:0,z:0},lag:FAMILY.lag});clip(players[i],'idle',0);
  }
  ball=loaded[3].scene;ball.scale.setScalar(.85);radius=meta.runtime_contract.ball_radius*.85;scene.add(ball);
  shadow=new THREE.Mesh(new THREE.CircleGeometry(.23,24),new THREE.MeshBasicMaterial({color:0x20323a,transparent:true,opacity:.24,depthWrite:false}));shadow.rotation.x=-Math.PI/2;scene.add(shadow);
  marker=new THREE.Mesh(new THREE.RingGeometry(.32,.42,32),new THREE.MeshBasicMaterial({color:0xfff1a6,transparent:true,opacity:.8,side:THREE.DoubleSide,depthWrite:false}));marker.rotation.x=-Math.PI/2;marker.visible=false;scene.add(marker);
  {const g=new THREE.RingGeometry(.76,.83,48);contactRings=Array.from({length:MAX_CUES},()=>{const r=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:0x70eee3,transparent:true,opacity:.88,side:THREE.DoubleSide,depthWrite:false}));r.rotation.x=-Math.PI/2;r.visible=false;scene.add(r);return r})}
+ approachRing=new THREE.Mesh(new THREE.RingGeometry(.84,1,48),new THREE.MeshBasicMaterial({color:0x7ff0e6,transparent:true,opacity:.9,side:THREE.DoubleSide,depthWrite:false,depthTest:false}));approachRing.renderOrder=10;approachRing.visible=false;scene.add(approachRing);
  for(let i=0;i<9;i++){const dot=new THREE.Mesh(new THREE.SphereGeometry(.10,8,6),new THREE.MeshBasicMaterial({color:0xfff2af,transparent:true,opacity:.18,depthWrite:false}));dot.visible=false;trailNodes.push(dot);scene.add(dot)}
  $('mode').value=state.mode;resetMatch();if(state.mode==='local')openLobby();scene.updateMatrixWorld(true);requestAnimationFrame(tick);
  $('mode').innerHTML='<option value="solo">Solo vs CPU</option>';state.mode='solo';$('mode').value='solo';$('paircode').textContent='Phone-hosted game';$('pairurl').textContent='Native motion controller';$('controls').textContent='Side-step to move · Swing to hit';$('connections').textContent='Pair your phone';connectNativeDisplay();
 
- const snapshot=()=>({mode:state.mode,phase:state.phase,score:[...state.scores],hits:state.hits,misses:state.misses,rally:state.rally,players:players.map(p=>({pos:p.group.position.toArray(),clip:p.active,strike:p.strike?.kind,plan:p.plan?.kind})),ball:ball.position.toArray(),events:state.events.slice(-15),remote:remote.map(r=>({connected:r.connected,control:r.control,calibrated:r.calibrated,tracked:r.tracked,positionMode:r.positionMode,x:r.x,z:r.z})),cue:cue?{kind:cue.kind,target:cue.target.toArray(),delta:cue.delta,dist:cue.dist}:null,lobby:{...lobbyState,localStarted,blocked:localBlocked()}});window.tennis=new URLSearchParams(location.search).has('test')?{state,players,ball,vel,stroke,step,resetMatch,ready,award,meta,renderer,camera,setMode:m=>chooseMode(m),snapshot}:{snapshot};
+ const snapshot=()=>({mode:state.mode,phase:state.phase,score:[...state.scores],hits:state.hits,misses:state.misses,rally:state.rally,players:players.map(p=>({pos:p.group.position.toArray(),clip:p.active,strike:p.strike?.kind,plan:p.plan?.kind})),ball:ball.position.toArray(),events:state.events.slice(-15),remote:remote.map(r=>({connected:r.connected,control:r.control,calibrated:r.calibrated,tracked:r.tracked,positionMode:r.positionMode,x:r.x,z:r.z})),cue:cue?{kind:cue.kind,target:cue.target.toArray(),delta:cue.delta,dist:cue.dist}:null,style:players[0].style,level:level(),clock:state.clock,owner:state.owner,serving,lag:players[0].lag,auto:players[0].auto?{kind:players[0].auto.kind,at:players[0].auto.at,swingAt:players[0].auto.swingAt,target:[players[0].auto.target.x,players[0].auto.target.z],ball:players[0].auto.ball,swung:players[0].auto.swung,stretch:players[0].auto.stretch}:null,feedback:players[0].feedback||null,latency:state.latency.slice(-10),lobby:{...lobbyState,localStarted,blocked:localBlocked()}});window.tennis=testMode?{state,players,ball,vel,stroke,step,resetMatch,ready,award,meta,renderer,camera,setMode:m=>chooseMode(m),snapshot,applyOptions,swing:(power=.65,age=0,net=0)=>playerSwing(players[0],'auto',power,age,net,true)}:{snapshot};
 }
 init().catch(e=>{console.error(e);$('error').style.display='block';$('error').textContent=e.message;msg('Unable to load game')});

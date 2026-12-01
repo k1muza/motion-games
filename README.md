@@ -15,7 +15,7 @@ Optional integrity check: run python tools/restore_assets.py --check. No separat
 
 ## Play
 
-Install the locally signed APK, start the display server, open its local address on the TV/computer on the same private, trusted Wi-Fi network; it connects automatically, with no pairing code, and shows a waiting screen until you pick a game on the phone. Enable the camera, place the phone on a stand and calibrate. Both games support solo against CPU; Little Knights also supports a second keyboard-controlled opponent.
+Install the locally signed APK, start the display server, open its local address on the TV/computer on the same private, trusted Wi-Fi network; it connects automatically, with no pairing code, and shows a waiting screen until you pick a game on the phone. Enable the camera, place the phone on a stand and step back. Smash Tennis defaults to Family play: your player runs to the ball and you swing when the ring closes on it; switch to Advanced on the motion page for manual movement ([details](docs/FAMILY-TENNIS.md)). Both games support solo against CPU; Little Knights also supports a second keyboard-controlled opponent.
 
 ## Development
 
@@ -24,6 +24,8 @@ Install the locally signed APK, start the display server, open its local address
     pip install -r tools/requirements.txt
     python -m playwright install chromium
     python tools/browser_smoke.py
+    node --test tools/tennis_assist.test.mjs
+    node tools/tennis_playtest.mjs     # needs: npm i --no-save playwright-core
 
 Browser tests use simulated pose messages. Actual phone latency and TV compatibility need hardware testing. The current LAN connection uses HTTP, and TV wake lock remains unresolved. Release builds use a development signing key until production signing is configured.
 

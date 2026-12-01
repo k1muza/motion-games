@@ -8,9 +8,11 @@
 - lib/display_server.dart: local HTTP asset host and authenticated single-display WebSocket session.
 - android/app/src/main/kotlin/: native CameraX and asynchronous MediaPipe integration.
 - assets/display/index.html and shell.js: shared TV connection, waiting screen and game switching. There is no pairing code; the socket only checks same-origin, so use a private Wi-Fi network.
-- assets/display/games/tennis/: Smash Tennis display, physics and game assets.
+- assets/display/games/tennis/: Smash Tennis display, physics and game assets. assist.js holds the Family-play planner, swing timing and CPU model (see [Family and Advanced play](FAMILY-TENNIS.md)).
 - assets/display/games/fight/: Little Knights combat and game assets.
 - assets/display/vendor/three/: shared rendering dependency.
+
+Per-game options chosen on the phone (e.g. tennis play style and CPU level) travel as an `options` message that the shell re-delivers whenever the game loads; games can send `telemetry` back to the phone the same way. Swing packets carry their age on the phone and the shell adds half the measured round trip, so games can judge timing independently of latency.
 
 Each game owns its browser simulation and assets. The shared shell loads only one game at a time. Switching games preserves the TV connection and camera calibration but starts a fresh match. The Android application ID com.smashgames.smash_tennis is deliberately retained for compatibility with installed builds; the Dart package is now motion_games.
 
