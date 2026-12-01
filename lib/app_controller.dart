@@ -61,12 +61,42 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
 
   // ---------------------------------------------------------------- Display server
 
+  static const _settings = MethodChannel('motion/settings');
+  static const _codeKey = 'pairingCode';
+  bool _codeLoaded = false;
+
+  /// Reuses the saved pairing code so a TV only pairs once; saves a fresh one on first launch.
+  Future<void> _loadPairingCode() async {
+    if (_codeLoaded) return;
+    _codeLoaded = true;
+    try {
+      final saved = await _settings.invokeMethod<String>('getString', {'key': _codeKey});
+      if (saved != null && DisplayServer.isValidToken(saved)) {
+        server.token = saved;
+      } else {
+        await _settings.invokeMethod<void>('setString', {'key': _codeKey, 'value': server.token});
+      }
+    } catch (_) {
+      // No native storage (e.g. tests): keep the generated code for this session.
+    }
+  }
+
+  /// Issues a new pairing code. Any connected TV is disconnected and must pair again.
+  Future<void> newPairingCode() async {
+    final code = DisplayServer.generateToken();
+    try {
+      await _settings.invokeMethod<void>('setString', {'key': _codeKey, 'value': code});
+    } catch (_) {}
+    await server.changeToken(code);
+  }
+
   Future<void> startServer() async {
     if (serverStarting) return;
     serverStarting = true;
     serverError = '';
     notifyListeners();
     try {
+      await _loadPairingCode();
       await server.start();
     } catch (e) {
       serverError = 'Could not start the TV connection: $e';
@@ -86,6 +116,15 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     touchGuard = false;
     server.selectGame(id);
     notifyListeners();
+  }
+
+  bool restartGame() {
+    final sent = server.restart();
+    if (sent) {
+      swings = 0;
+      notifyListeners();
+    }
+    return sent;
   }
 
   // ---------------------------------------------------------------- Motion control

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../app_controller.dart';
 import '../games.dart';
 import 'motion_page.dart';
+import 'restart_button.dart';
 import 'theme.dart';
 import 'touch_page.dart';
 
@@ -202,6 +203,24 @@ class _TvCard extends StatelessWidget {
   final AppController c;
   const _TvCard({required this.c});
 
+  Future<void> _confirmNewCode(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: const Color(0xff0f2f3b),
+        icon: const Icon(Icons.key_rounded, color: Palette.warm, size: 32),
+        title: const Text('Create a new pairing code?'),
+        content: const Text('Every TV paired with the current code will need the new code to connect again.', textAlign: TextAlign.center),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('New code')),
+        ],
+      ),
+    );
+    if (ok == true) await c.newPairingCode();
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = c.server;
@@ -246,6 +265,7 @@ class _TvCard extends StatelessWidget {
                   style: const TextStyle(color: Palette.muted, fontSize: 13)),
             ]),
           ),
+          RestartButton(c: c, compact: false),
         ]),
       );
     }
@@ -267,7 +287,17 @@ class _TvCard extends StatelessWidget {
           style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: 6, fontFeatures: [FontFeature.tabularFigures()]),
         ),
         const SizedBox(height: 10),
-        const Text('Both devices must be on the same Wi-Fi.', style: TextStyle(color: Palette.muted, fontSize: 12)),
+        Row(children: [
+          const Expanded(
+            child: Text('Same Wi-Fi on both devices. The TV remembers this code, so you only pair once.',
+                style: TextStyle(color: Palette.muted, fontSize: 12)),
+          ),
+          TextButton.icon(
+            onPressed: () => _confirmNewCode(context),
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: const Text('New code'),
+          ),
+        ]),
       ]),
     );
   }

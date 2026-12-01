@@ -59,4 +59,28 @@ void main() {
       await server.stop();
     }
   },timeout:const Timeout(Duration(seconds:20)));
+
+  test('saved pairing code is reused and a new code disconnects the TV', () async {
+    HttpOverrides.global = null;
+    expect(DisplayServer(token:'12345678').token,'12345678');
+    expect(DisplayServer(token:'bad').token,isNot('bad'));
+    final server = DisplayServer(token:'12345678');
+    try {
+      await server.start(port: 0);
+      final port = Uri.parse(server.url!).port;
+      final base = 'http://127.0.0.1:$port';
+      final display = await WebSocket.connect('ws://127.0.0.1:$port/stream?session=12345678',headers:{'Origin':base});
+      final closed = display.drain<void>();
+      await Future<void>.delayed(const Duration(milliseconds:50));
+      expect(server.connected,true);
+      await server.changeToken('87654321');
+      await closed.timeout(const Duration(seconds:5));
+      expect(server.connected,false);
+      await expectLater(WebSocket.connect('ws://127.0.0.1:$port/stream?session=12345678',headers:{'Origin':base}),throwsA(anything));
+      final again = await WebSocket.connect('ws://127.0.0.1:$port/stream?session=87654321',headers:{'Origin':base});
+      await again.close();
+    } finally {
+      await server.stop();
+    }
+  },timeout:const Timeout(Duration(seconds:20)));
 }

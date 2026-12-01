@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_controller.dart';
 import '../games.dart';
+import 'restart_button.dart';
 import 'theme.dart';
 
 /// Landscape on-screen controller: slide pad to move, big buttons for actions.
@@ -54,6 +55,8 @@ class _TouchPageState extends State<TouchPage> {
                         color: c.server.connected ? Palette.accent : Palette.warm,
                         icon: c.server.connected ? Icons.tv_rounded : Icons.tv_off_rounded,
                       ),
+                      const SizedBox(width: 8),
+                      RestartButton(c: c),
                     ]),
                   ),
                   const SizedBox(height: 14),

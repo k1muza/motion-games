@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../app_controller.dart';
 import '../pose_engine.dart';
+import 'restart_button.dart';
 import 'theme.dart';
 
 /// Camera-based play screen with all gesture settings.
@@ -25,11 +26,15 @@ class MotionPage extends StatelessWidget {
                   PageHeader(
                     title: 'Motion control',
                     subtitle: game.title,
-                    trailing: StatusPill(
-                      label: c.server.connected ? 'TV on' : 'No TV',
-                      color: c.server.connected ? Palette.accent : Palette.warm,
-                      icon: c.server.connected ? Icons.tv_rounded : Icons.tv_off_rounded,
-                    ),
+                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                      StatusPill(
+                        label: c.server.connected ? 'TV on' : 'No TV',
+                        color: c.server.connected ? Palette.accent : Palette.warm,
+                        icon: c.server.connected ? Icons.tv_rounded : Icons.tv_off_rounded,
+                      ),
+                      const SizedBox(width: 8),
+                      RestartButton(c: c),
+                    ]),
                   ),
                   const SizedBox(height: 16),
                   _CameraPanel(c: c),

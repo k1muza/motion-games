@@ -8,7 +8,18 @@ import 'package:flutter/foundation.dart';
 class DisplayServer extends ChangeNotifier {
   HttpServer? _server;
   WebSocket? _display;
-  final token = (10000000+Random.secure().nextInt(90000000)).toString();
+  /// 8-digit pairing code the TV must present. Persisted by the app so a TV pairs once.
+  String token;
+  DisplayServer({String? token}) : token = token != null && isValidToken(token) ? token : generateToken();
+  static String generateToken() => (10000000+Random.secure().nextInt(90000000)).toString();
+  static bool isValidToken(String v) => RegExp(r"^[1-9][0-9]{7}$").hasMatch(v);
+  /// Replaces the pairing code and disconnects the current TV, which must pair again.
+  Future<void> changeToken(String value) async {
+    token = value;
+    final display=_display;_display=null;
+    await display?.close();
+    notifyListeners();
+  }
   final Map<String, ByteData> _assets = {};
   List<String> addresses = [];
   bool get connected => _display != null;
@@ -68,6 +79,12 @@ class DisplayServer extends ChangeNotifier {
     _latest={'type':'motion','tracked':tracked,'calibrated':calibrated,'x':x,'z':?z,'guard':tracked&&calibrated&&guard,'game':game,'revision':revision};
     final packet={..._latest,if(swing!=null && tracked && calibrated) 'shot':{'id':++_id,'power':swing,'stroke':stroke}};
     try{_display?.add(jsonEncode(packet));}catch(_){}
+  }
+  /// Asks the TV to start a fresh match of the current game. Returns false when no TV is connected.
+  bool restart() {
+    final display=_display;
+    if(display==null)return false;
+    try{display.add(jsonEncode({'type':'restart','game':game,'revision':revision}));return true;}catch(_){return false;}
   }
   void selectGame(String id) {
     if (!['tennis','fight'].contains(id)||id==game) return;

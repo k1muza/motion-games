@@ -84,6 +84,17 @@ class MainActivity : FlutterFragmentActivity() {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink?) { sink = events }
             override fun onCancel(arguments: Any?) { sink = null; stopCamera() }
         })
+        // Small key-value store for app settings (e.g. the TV pairing code), kept across launches.
+        val prefs = getSharedPreferences("motion_games", MODE_PRIVATE)
+        MethodChannel(engine.dartExecutor.binaryMessenger, "motion/settings").setMethodCallHandler { call, result ->
+            val key = call.argument<String>("key")
+            when {
+                key == null -> result.error("key", "Missing key", null)
+                call.method == "getString" -> result.success(prefs.getString(key, null))
+                call.method == "setString" -> { prefs.edit().putString(key, call.argument<String>("value")).apply(); result.success(null) }
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(engine.dartExecutor.binaryMessenger, "smash/camera").setMethodCallHandler { call, result ->
             when (call.method) {
                 "start" -> {

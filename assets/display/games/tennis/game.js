@@ -14,7 +14,7 @@ const sun=new THREE.DirectionalLight(0xffe2ad,2.3);sun.position.set(-8,15,-5);sc
 function resize(){renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.fov=camera.aspect<1.2?57:40;camera.updateProjectionMatrix()}addEventListener('resize',resize);resize();
 const state={mode:new URLSearchParams(location.search).get('mode')==='local'?'local':'solo',scores:[0,0],server:0,phase:'ready',rally:0,hits:0,misses:0,bounces:0,owner:0,clock:0,pointDelay:0,shotId:0,winner:null,lastPoint:null,events:[]};
 const keys=new Set(),remote=[{x:0,z:0,connected:false,lastId:0},{x:0,z:0,connected:false,lastId:0}];
-let nativeLive=false,nativeSocket=null,nativeLast=0,nativeSession='',nativeRetry=0;let testRenderClock=-1;let lobbyState={mode:'solo',phase:'inactive',sources:['phone','phone'],revision:-1},lobbyBusy=false,lobbyError='',lobbyPlayers=[],phonePollAt=0,localStarted=false;let waterMat;let hostKey='',meta,players=[],ball,shadow,marker,contactRing,trail=[],trailNodes=[],sparks=[],cueClock=0,cue=null,lastCueShot=-1,winClock=0,audio=null,soundOn=true,vel=V(),prevBall=V(),radius=.216,shotServe=false,serving=false,accumulator=0,prevTime=0;
+let nativeLive=false,nativeSocket=null,nativeLast=0,nativeSession='',nativeRetry=0;let testRenderClock=-1;let lobbyState={mode:'solo',phase:'inactive',sources:['phone','phone'],revision:-1},lobbyBusy=false,lobbyError='',lobbyPlayers=[],phonePollAt=0,localStarted=false;let waterMat;let flight=null,cues=[],hostKey='',meta,players=[],ball,shadow,marker,contactRings=[],trail=[],trailNodes=[],sparks=[],cueClock=0,cue=null,lastCueShot=-1,winClock=0,audio=null,soundOn=true,vel=V(),prevBall=V(),radius=.216,shotServe=false,serving=false,accumulator=0,prevTime=0;
 
 const difficulty={easy:{speed:4.3,delay:.20,error:.24},normal:{speed:5.8,delay:.095,error:.10},hard:{speed:7.3,delay:.035,error:.025}};
 function settings(){return state.mode==='demo'?{speed:7.3,delay:0,error:0}:difficulty[$('difficulty').value]||difficulty.normal}
@@ -37,7 +37,7 @@ function impact(pos,power){
   const mesh=new THREE.Mesh(new THREE.SphereGeometry(.045+power*.018,6,5),new THREE.MeshBasicMaterial({color:i%2?0xffe5a4:0xffffff,transparent:true,depthWrite:false}));mesh.position.copy(p);scene.add(mesh);sparks.push({mesh,v,life:.25+.10*power,total:.25+.10*power});
  }
 }
-function clearFX(){for(const s of sparks){scene.remove(s.mesh);s.mesh.geometry.dispose();s.mesh.material.dispose()}sparks=[];trail=[];trailNodes.forEach(n=>n.visible=false);cue=null;lastCueShot=-1;$('shotcue').hidden=true;if(contactRing)contactRing.visible=false}
+function clearFX(){for(const s of sparks){scene.remove(s.mesh);s.mesh.geometry.dispose();s.mesh.material.dispose()}sparks=[];trail=[];trailNodes.forEach(n=>n.visible=false);cue=null;flight=null;cues=[];lastCueShot=-1;$('shotcue').hidden=true;contactRings.forEach(r=>r.visible=false)}
 function updateFX(dt){if(waterMat)waterMat.uniforms.uTime.value=state.clock;
  for(let i=sparks.length-1;i>=0;i--){const s=sparks[i];s.life-=dt;s.mesh.position.addScaledVector(s.v,dt);s.v.y-=5*dt;s.mesh.material.opacity=Math.max(0,s.life/s.total);if(s.life<=0){scene.remove(s.mesh);s.mesh.geometry.dispose();s.mesh.material.dispose();sparks.splice(i,1)}}
  const active=state.phase==='live'&&!serving;
@@ -56,34 +56,70 @@ function updateCamera(dt){
  }
  const w=1-Math.exp(-dt*(state.phase==='over'?3.1:5.5));camera.position.lerp(pos,w);cameraLook.lerp(target,w);camera.lookAt(cameraLook);
 }
+// Between hits the ball's flight is deterministic (gravity + a fixed bounce rule), so it is stepped
+// once per shot with the simulation's own integrator and the contact point is chosen from it once.
+// Only the player's distance and time-to-contact are refreshed afterwards, so the ring stays put.
+function buildFlight(){
+ const samples=[],q=ball.position.clone(),w=vel.clone();let bounces=state.bounces;
+ for(let i=1;i*STEP<=1.75;i++){
+  q.addScaledVector(w,STEP);q.y-=.5*G*STEP*STEP;w.y-=G*STEP;
+  if(q.y<=radius&&w.y<0){if(++bounces>=2)break;q.y=radius;w.y=-w.y*.76;w.x*=.91;w.z*=.91} // second bounce ends the point
+  samples.push({at:state.clock+i*STEP,x:q.x,y:q.y,z:q.z,bounces});
+ }
+ flight={shotId:state.shotId,samples};
+}
+// Up to MAX_CUES contact options are offered per shot: the best spot (closest to stroke height) of each
+// window where the ball passes through hitting height, per stroke, kept at least CUE_SPACING apart.
+// Options are fixed for the flight; only which one is highlighted (the nearest) changes as the player moves.
+const MAX_CUES=3,CUE_SPACING=1,CUE_SWITCH_MARGIN=.3;
+const contactTime=o=>meta[players[0].label].contacts[o.kind].time_s;
+function buildCues(p){
+ const opts=[];
+ for(const kind of ['forehand','backhand']){
+  const c=meta[p.label].contacts[kind],off=hitOffset(p,kind);
+  let run=null;
+  for(const s of flight.samples){
+   const t=s.at-state.clock,target=V(s.x-off.x,0,s.z-off.z),height=Math.abs(s.y-off.y);
+   const ok=t>=.18&&!(shotServe&&s.bounces===0) // a serve must bounce before it can be returned
+    &&s.z<=-1.4&&s.z>=-9.5&&Math.abs(s.x)<=5.1&&t-c.time_s>=-.065&&height<=.34
+    &&Math.abs(target.x)<=4.65&&target.z>=-8.35&&target.z<=-1.65;
+   if(!ok){if(run)opts.push(run);run=null;continue}
+   if(!run||height<run.height)run={kind,target,contactAt:s.at,height};
+  }
+  if(run)opts.push(run);
+ }
+ const pos=p.group.position;
+ for(const o of opts){const dist=o.target.distanceTo(pos),delta=Math.max(o.contactAt-state.clock-contactTime(o),0);o.rank=o.height*5+dist*.19+delta*.13+Math.max(0,dist-6.1*delta)*.7}
+ opts.sort((a,b)=>a.rank-b.rank);
+ cues=[];
+ for(const o of opts){if(cues.length>=MAX_CUES)break;if(cues.every(q=>q.target.distanceTo(o.target)>=CUE_SPACING))cues.push(o)}
+}
 function updateCue(dt){
  cueClock+=dt;if(cueClock<.055)return;cueClock=0;
- const hide=()=>{$('shotcue').hidden=true;if(contactRing)contactRing.visible=false;cue=null};
+ const hide=()=>{$('shotcue').hidden=true;contactRings.forEach(r=>r.visible=false);cue=null};
  if(state.phase!=='live'||serving||state.mode!=='solo'||state.owner===0||players[0].strike||players[0].pending){hide();return}
  const p=players[0];
- if(lastCueShot!==state.shotId){lastCueShot=state.shotId;cue=null}
- // Find a feasible future contact for the player from the actual ball trajectory.
- let best=null;
- for(let t=.18;t<=1.75;t+=.045){
-  const q=predict(ball.position,vel,t,radius);
-  if(shotServe&&state.bounces===0&&q.bounces===0)continue;
-  if(q.z>-1.4||q.z<-9.5||Math.abs(q.x)>5.1)continue;
-  for(const kind of ['forehand','backhand']){
-   const c=meta[p.label].contacts[kind],off=hitOffset(p,kind),target=V(q.x-off.x,0,q.z-off.z);
-   const delta=t-c.time_s,dist=target.distanceTo(p.group.position),height=Math.abs(q.y-off.y);
-   if(delta<-.065||height>.34||Math.abs(target.x)>4.65||target.z<-8.35||target.z>-1.65)continue;
-   const score=height*5+dist*.19+Math.max(delta,0)*.13+Math.max(0,dist-6.1*Math.max(delta,0))*.7;
-   if(!best||score<best.score)best={kind,target,delta,dist,score};
-  }
- }
- if(!best){hide();return}
- best.at=state.clock;cue=best;contactRing.visible=true;contactRing.position.copy(best.target).setY(.095);
- const go=best.dist<.60&&best.delta<.105;
- contactRing.material.color.set(go?0xc9ff8c:0x70eee3);
+ if(!flight||flight.shotId!==state.shotId){buildFlight();buildCues(p);cue=null}
+ // Drop options whose moment has passed; if none are left, offer the later contacts on the same flight.
+ cues=cues.filter(o=>o.contactAt-state.clock-contactTime(o)>=-.065);
+ if(!cues.length)buildCues(p);
+ if(!cues.length){hide();return}
+ for(const o of cues){o.delta=o.contactAt-state.clock-contactTime(o);o.dist=o.target.distanceTo(p.group.position);o.at=state.clock}
+ // Highlight the nearest option; only switch when another is clearly nearer, so it does not flicker.
+ let near=cues.reduce((a,b)=>b.dist<a.dist?b:a);
+ if(cue&&cues.includes(cue)&&near!==cue&&near.dist>cue.dist-CUE_SWITCH_MARGIN)near=cue;
+ cue=near;
+ const go=cue.dist<.60&&cue.delta<.105;
+ contactRings.forEach((r,i)=>{
+  const o=cues[i];r.visible=!!o;if(!o)return;
+  const active=o===cue;
+  r.position.set(o.target.x,.095,o.target.z);r.scale.setScalar(active?1:.78);
+  r.material.color.set(active&&go?0xc9ff8c:0x70eee3);r.material.opacity=active?.9:.28;
+ });
  $('shotcue').hidden=false;$('shotcue').classList.toggle('go',go);
- $('cueLabel').textContent=go?'SWING NOW':best.dist>.60?'MOVE TO RING':'GET READY';
- $('cueDetail').textContent=go?(best.kind==='forehand'?'Forehand · J or swoosh':'Backhand · K or swoosh'):'Follow the cyan contact ring';
- $('cuefill').style.width=(100*clamp(1-best.delta/.75,0,1))+'%';
+ $('cueLabel').textContent=go?'SWING NOW':cue.dist>.60?'MOVE TO RING':'GET READY';
+ $('cueDetail').textContent=go?(cue.kind==='forehand'?'Forehand · J or swoosh':'Backhand · K or swoosh'):'Go to the bright ring · the nearest ring is your shot';
+ $('cuefill').style.width=(100*clamp(1-cue.delta/.75,0,1))+'%';
 }
 
 const report=(type,data={})=>{state.events.push({type,t:Number(state.clock.toFixed(3)),...data});if(state.events.length>100)state.events.shift()};
@@ -175,7 +211,7 @@ function stroke(p,kind,power=.65,cameraInput=false){
  power=clamp(power,.15,1);
  if(assist){
   const contact=meta[p.label].contacts[kind].time_s;
-  const until=assist.delta-(state.clock-assist.at); // seconds until the swing must start for contact to meet the ball
+  const until=assist.contactAt-contact-state.clock; // seconds until the swing must start for contact to meet the ball
   p.assist=assist.target.clone();p.plan=null;
   if(until>.02&&until<=ASSIST_MAX_WAIT){p.pending={kind,power,at:state.clock+until};report('stroke-queued',{player:p.i,kind,wait:Number(until.toFixed(3))});return true}
   return begin(p,kind,power,clamp(-until,0,contact-.03),true);
@@ -328,7 +364,9 @@ function connectNativeDisplay(){
  $('nativePair').hidden=true;
  addEventListener('message',e=>{
   if(e.source!==parent||e.origin!==location.origin||e.data?.channel!=='motion-games')return;
-  const d=e.data.packet;if(d?.type!=='motion')return;
+  const d=e.data.packet;
+  if(d?.type==='restart'){if(players.length===2)state.mode==='local'?openLobby():resetMatch();return}
+  if(d?.type!=='motion')return;
   const r=remote[0];r.connected=true;r.control='camera';r.positionMode=true;r.calibrated=d.calibrated===true;r.tracked=d.tracked===true;r.depthEnabled=typeof d.z==='number';r.x=Number(d.x)||0;r.z=r.depthEnabled?d.z:0;
   nativeState(r.tracked&&r.calibrated,r.calibrated?(r.tracked?'LIVE · Camera controls':'Tracking lost · return to frame'):'Calibrate on phone');
   if(nativeLive&&d.shot&&d.shot.id>r.lastId){r.lastId=d.shot.id;stroke(players[0],d.shot.stroke,Number(d.shot.power)||.65,true)}
@@ -351,7 +389,7 @@ async function init(){
  ball=loaded[3].scene;ball.scale.setScalar(.85);radius=meta.runtime_contract.ball_radius*.85;scene.add(ball);
  shadow=new THREE.Mesh(new THREE.CircleGeometry(.23,24),new THREE.MeshBasicMaterial({color:0x20323a,transparent:true,opacity:.24,depthWrite:false}));shadow.rotation.x=-Math.PI/2;scene.add(shadow);
  marker=new THREE.Mesh(new THREE.RingGeometry(.32,.42,32),new THREE.MeshBasicMaterial({color:0xfff1a6,transparent:true,opacity:.8,side:THREE.DoubleSide,depthWrite:false}));marker.rotation.x=-Math.PI/2;marker.visible=false;scene.add(marker);
- contactRing=new THREE.Mesh(new THREE.RingGeometry(.76,.83,48),new THREE.MeshBasicMaterial({color:0x70eee3,transparent:true,opacity:.88,side:THREE.DoubleSide,depthWrite:false}));contactRing.rotation.x=-Math.PI/2;contactRing.visible=false;scene.add(contactRing);
+ {const g=new THREE.RingGeometry(.76,.83,48);contactRings=Array.from({length:MAX_CUES},()=>{const r=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:0x70eee3,transparent:true,opacity:.88,side:THREE.DoubleSide,depthWrite:false}));r.rotation.x=-Math.PI/2;r.visible=false;scene.add(r);return r})}
  for(let i=0;i<9;i++){const dot=new THREE.Mesh(new THREE.SphereGeometry(.10,8,6),new THREE.MeshBasicMaterial({color:0xfff2af,transparent:true,opacity:.18,depthWrite:false}));dot.visible=false;trailNodes.push(dot);scene.add(dot)}
  $('mode').value=state.mode;resetMatch();if(state.mode==='local')openLobby();scene.updateMatrixWorld(true);requestAnimationFrame(tick);
  $('mode').innerHTML='<option value="solo">Solo vs CPU</option>';state.mode='solo';$('mode').value='solo';$('paircode').textContent='Phone-hosted game';$('pairurl').textContent='Native motion controller';$('controls').textContent='Side-step to move · Swing to hit';$('connections').textContent='Pair your phone';connectNativeDisplay();

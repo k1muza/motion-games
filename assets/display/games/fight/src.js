@@ -64,7 +64,9 @@ function inputs(i){
 $('opponent').onclick=()=>{cpu=!cpu;aiAction={};$('opponent').textContent=cpu?'Use keyboard P2':'Use CPU P2'};
 addEventListener('message',e=>{
  if(e.source!==parent||e.origin!==location.origin||e.data?.channel!=='motion-games')return;
- const d=e.data.packet;if(d?.type!=='motion')return;
+ const d=e.data.packet;
+ if(d?.type==='restart'){if(ready)resetMatch();return}
+ if(d?.type!=='motion')return;
  cameraLive=d.tracked===true&&d.calibrated===true;cameraX=Number(d.x)||0;cameraGuard=cameraLive&&d.guard===true;
  if(!cameraLive){attackPending=null;ext[0]={}}
  else if(d.shot&&d.shot.id>lastShot){lastShot=d.shot.id;attackPending={power:THREE.MathUtils.clamp(Number(d.shot.power)||.65,.15,1)}}
