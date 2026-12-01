@@ -12,7 +12,11 @@ const fill=new THREE.DirectionalLight(0xd9eaff,.8);fill.position.set(5,4,-4);sce
 const loader=new GLTFLoader(), players=[], keys=new Set(), ext=[{},{}], effects=[];
 const config=[{name:'Axe knight',url:'axe-knight',color:0x60baff,keys:{left:'KeyA',right:'KeyD',attack:'KeyW',guard:'KeyS',dodge:'KeyQ'}},{name:'Sword knight',url:'sword-knight',color:0xffbd54,keys:{left:'ArrowLeft',right:'ArrowRight',attack:'ArrowUp',guard:'ArrowDown',dodge:'Slash'}}];
 const manualTest=new URLSearchParams(location.search).has('test');
-let cameraLive=false,cameraX=0,cameraGuard=false,attackPending=null,lastShot=0,cpu=true,aiClock=0,aiAction={},aiAttack=false;let phase='loading',phaseTime=0,remaining=60,round=1,wins=[0,0],last=performance.now(),ready=false,lastCount=0;
+// Camera state per knight. Player 2 is camera-controlled only in a same-camera duel (packets carry `p2`).
+const idleCam=()=>({live:false,x:0,guard:false,pending:null,lastShot:0});
+const cam=[idleCam(),idleCam()];let duel=false;
+const inputLive=()=>cam[0].live&&(!duel||cam[1].live);
+let cpu=true,aiClock=0,aiAction={},aiAttack=false;let phase='loading',phaseTime=0,remaining=60,round=1,wins=[0,0],last=performance.now(),ready=false,lastCount=0;
 const gameSound=gameAudio('fight',{test:manualTest});
 const sound=(kind,power=.65)=>gameSound.effect(kind,power);
 const unlock=()=>gameSound.unlock();
@@ -50,15 +54,17 @@ function setState(p,s,t=0){p.state=s;p.time=t;p.hit=false;play(p,s,s==='idle'||s
 function inputs(i){
  const k=config[i].keys,x=ext[i],p=players[i],other=players[1-i];
  const keyboard=Object.fromEntries(Object.keys(k).map(a=>[a,keys.has(k[a])||!!x[a]]));
- if(i===0&&cameraLive){
-  const target=THREE.MathUtils.clamp(-1.8+cameraX*4.0,-2.75,2.75),delta=target-p.x;
+ const c=cam[i];
+ if(c.live&&(i===0||duel)){
+  // Each player's calibrated spot maps to their knight's starting position.
+  const target=THREE.MathUtils.clamp((i===0?-1.8:1.8)+c.x*4.0,-2.75,2.75),delta=target-p.x;
   // A swing made while the knight is still finishing an attack or reaction is queued briefly instead of lost.
   const free=!['attack','dodge','hit_reaction','defeat'].includes(p.state);
-  if(attackPending&&performance.now()-attackPending.at>400)attackPending=null;
-  const shot=free?attackPending:null;if(shot)attackPending=null;
-  return {...keyboard,left:delta<-.10,right:delta>.10,target,attack:!!shot||keyboard.attack,guard:cameraGuard&&!shot||keyboard.guard,power:shot?.power??.65,lag:shot?shot.age+performance.now()-shot.at:undefined};
+  if(c.pending&&performance.now()-c.pending.at>400)c.pending=null;
+  const shot=free?c.pending:null;if(shot)c.pending=null;
+  return {...keyboard,left:delta<-.10,right:delta>.10,target,attack:!!shot||keyboard.attack,guard:c.guard&&!shot||keyboard.guard,power:shot?.power??.65,lag:shot?shot.age+performance.now()-shot.at:undefined};
  }
- if(i===1&&cpu){
+ if(i===1&&cpu&&!duel){
   const gap=Math.abs(other.x-p.x);
   const move=gap>1.60;
   const attack=aiAction.attack===true;aiAction.attack=false;
@@ -72,13 +78,20 @@ addEventListener('message',e=>{
  const d=e.data.packet;
  if(d?.type==='restart'){if(ready)resetMatch();return}
  if(d?.type!=='motion')return;
- cameraLive=d.tracked===true&&d.calibrated===true;cameraX=Number(d.x)||0;cameraGuard=cameraLive&&d.guard===true;
- if(!cameraLive){attackPending=null;ext[0]={}}
- else if(d.shot&&d.shot.id>lastShot){lastShot=d.shot.id;attackPending={power:THREE.MathUtils.clamp(Number(d.shot.power)||.65,.15,1),age:Math.max(0,Number(d.shot.age)||0),at:performance.now()}}
- $('motionStatus').textContent=cameraLive?'LIVE · '+(cameraGuard?'Shield raised':'Camera controls'):'Tracking paused · return to frame';
+ const wasDuel=duel;duel=!!d.p2&&typeof d.p2==='object';
+ take(0,d);
+ if(duel)take(1,d.p2);else{const last=cam[1].lastShot;cam[1]=idleCam();cam[1].lastShot=last}
+ if(duel!==wasDuel){aiAction={};$('opponent').hidden=duel}
+ const status=c=>c.live?(c.guard?'Shield raised':'Ready'):'return to frame';
+ $('motionStatus').textContent=duel?(inputLive()?'DUEL · ':'Duel paused · ')+'P1 '+status(cam[0])+' · P2 '+status(cam[1]):cam[0].live?'LIVE · '+(cam[0].guard?'Shield raised':'Camera controls'):'Tracking paused · return to frame';
 });
+function take(i,s){
+ const c=cam[i];c.live=s.tracked===true&&s.calibrated===true;c.x=Number(s.x)||0;c.guard=c.live&&s.guard===true;
+ if(!c.live){c.pending=null;ext[i]={}}
+ else if(s.shot&&s.shot.id>c.lastShot){c.lastShot=s.shot.id;c.pending={power:THREE.MathUtils.clamp(Number(s.shot.power)||.65,.15,1),age:Math.max(0,Number(s.shot.age)||0),at:performance.now()}}
+}
 
-function resetRound(){remaining=60;players.forEach((p,i)=>{p.hp=100;p.x=i===0?-1.8:1.8;p.face=i===0?1:-1;p.guard=false;p.held={};p.shake=0;p.blockRecoil=0;setState(p,'idle');p.root.position.set(p.x,0,0);p.model.rotation.y=p.face*Math.PI/2});phase='countdown';phaseTime=3;lastCount=0;attackPending=null;$('notice').textContent='3';$('round').textContent='ROUND '+round;updateHUD()}
+function resetRound(){remaining=60;players.forEach((p,i)=>{p.hp=100;p.x=i===0?-1.8:1.8;p.face=i===0?1:-1;p.guard=false;p.held={};p.shake=0;p.blockRecoil=0;setState(p,'idle');p.root.position.set(p.x,0,0);p.model.rotation.y=p.face*Math.PI/2});phase='countdown';phaseTime=3;lastCount=0;cam.forEach(c=>c.pending=null);$('notice').textContent='3';$('round').textContent='ROUND '+round;updateHUD()}
 function resetMatch(){wins=[0,0];round=1;resetRound()}
 function updateHUD(){players.forEach((p,i)=>{$('hp'+i).style.width=p.hp+'%';$('wins'+i).textContent=wins[i];$('state'+i).textContent=p.state==='guard'?'SHIELD READY':p.state.replace('_',' ').toUpperCase()});$('clock').textContent=Math.ceil(remaining)}
 function spark(x,blocked){const group=new THREE.Group();group.position.set(x,1.05,.25);for(let i=0;i<9;i++){const m=new THREE.Mesh(new THREE.SphereGeometry(.055,6,5),new THREE.MeshBasicMaterial({color:blocked?0x81d7ff:0xffe295}));m.userData.v=new THREE.Vector3(Math.cos(i*2.4)*2,Math.sin(i*2.4)*2,.3);group.add(m)}scene.add(group);effects.push({group,t:.28})}
@@ -108,10 +121,10 @@ function strikeReach(p,t){
 }
 function update(dt){if(!ready)return;
  // Without live tracking the match waits, but the scene keeps animating so a restart shows at once.
- if(!cameraLive){}
+ if(!inputLive()){}
  else if(phase==='countdown'){phaseTime-=dt;const count=Math.ceil(phaseTime);$('notice').textContent=phaseTime>0?count:'GO!';if(phaseTime<=0){sound('go');phase='fight';phaseTime=.65}else if(count!==lastCount){lastCount=count;sound('count')}}
  else if(phase==='fight'){phaseTime-=dt;if(phaseTime<=0)$('notice').textContent='';remaining=Math.max(0,remaining-dt);
- aiClock-=dt;if(cpu&&aiClock<=0){const p=players[1],o=players[0],gap=Math.abs(p.x-o.x);aiClock=.25+Math.random()*.3;aiAction={guard:o.state==='attack'&&gap<2.2&&Math.random()<.65,attack:gap<1.9&&p.state!=='attack'&&Math.random()<.65}}const commands=players.map(p=>inputs(p.i));const hits=[];
+ aiClock-=dt;if(cpu&&!duel&&aiClock<=0){const p=players[1],o=players[0],gap=Math.abs(p.x-o.x);aiClock=.25+Math.random()*.3;aiAction={guard:o.state==='attack'&&gap<2.2&&Math.random()<.65,attack:gap<1.9&&p.state!=='attack'&&Math.random()<.65}}const commands=players.map(p=>inputs(p.i));const hits=[];
  players.forEach((p,i)=>{const a=commands[i],other=players[1-i];p.face=other.x>=p.x?1:-1;const locked=['attack','dodge','hit_reaction','defeat'].includes(p.state);p.guard=false;
  if(locked){p.time-=dt*(p.state==='attack'?p.attackRate||1:1);if(p.state==='attack'&&!p.hit){const reach=strikeReach(p,1-p.time);if(reach>0&&Math.abs(p.x-other.x)<=reach&&other.state!=='dodge'){p.hit=true;hits.push([p,other])}}
  if(p.state==='dodge'&&p.time>.9)p.x-=p.face*dt*1.45;if(p.time<=0&&p.state!=='defeat')setState(p,'idle')}
@@ -127,7 +140,7 @@ function update(dt){if(!ready)return;
  players.forEach(p=>{p.blockRecoil=Math.max(0,p.blockRecoil-dt);const recoil=p.blockRecoil/.33;p.root.position.x=p.x-p.face*.085*Math.sin(Math.PI*recoil);p.model.rotation.y=p.face*Math.PI/2;p.mixer.update(dt);p.shake=Math.max(0,p.shake-dt);p.root.position.z=p.shake?Math.sin(p.shake*90)*.06:0});
  for(let i=effects.length-1;i>=0;i--){const e=effects[i];e.t-=dt;e.group.children.forEach(m=>{m.position.addScaledVector(m.userData.v,dt);m.scale.setScalar(Math.max(0,e.t/.28))});if(e.t<=0){scene.remove(e.group);e.group.children.forEach(m=>{m.geometry.dispose();m.material.dispose()});effects.splice(i,1)}}updateHUD()
 }
-window.fightController={setInput(player,input){if(player!==0&&player!==1)return false;ext[player]=Object.fromEntries(['left','right','attack','guard','dodge'].map(k=>[k,!!input[k]]));return true},clear(player){ext[player]={}},state(){return {ready,phase,remaining,round,cameraLive,cpu,wins:[...wins],players:players.map(p=>({hp:p.hp,x:p.x,state:p.state,clip:p.current?.getClip().name,animationTime:p.current?.time,animations:Object.keys(p.actions)}))}},restart(){if(ready)resetMatch()}};
+window.fightController={setInput(player,input){if(player!==0&&player!==1)return false;ext[player]=Object.fromEntries(['left','right','attack','guard','dodge'].map(k=>[k,!!input[k]]));return true},clear(player){ext[player]={}},state(){return {ready,phase,remaining,round,cameraLive:cam[0].live,duel,p2Live:cam[1].live,cpu,wins:[...wins],players:players.map(p=>({hp:p.hp,x:p.x,state:p.state,clip:p.current?.getClip().name,animationTime:p.current?.time,animations:Object.keys(p.actions)}))}},restart(){if(ready)resetMatch()}};
 async function init(){try{const [arena,...fighters]=await Promise.all([loader.loadAsync('./assets/arenas/medieval-village.glb'),...config.map(c=>loader.loadAsync('./assets/characters/'+c.url+'.glb'))]);scene.add(arena.scene);fighters.forEach((g,i)=>players.push(makePlayer(g,i)));ready=true;resetMatch();parent.postMessage({channel:'motion-games',type:'ready',game:'fight'},location.origin)}catch(e){console.error(e);$('notice').textContent='Unable to load arena.\nCheck local assets.'}}
 if(manualTest)window.fightController.advance=(seconds)=>{for(let i=0;i<Math.ceil(seconds*60);i++)update(1/60);renderer.render(scene,camera);return window.fightController.state()};
 function frame(t){let elapsed=Math.min(.5,Math.max(0,(t-last)/1000));last=t;if(!manualTest){while(elapsed>0){const dt=Math.min(1/60,elapsed);update(dt);elapsed-=dt}}renderer.render(scene,camera);requestAnimationFrame(frame)}requestAnimationFrame(frame);init();

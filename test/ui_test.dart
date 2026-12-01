@@ -105,6 +105,22 @@ void main() {
     c.dispose();
   });
 
+  test('two-player duel applies to Little Knights and KayKit Brawl only', () async {
+    final c = AppController();
+    await c.setDuel(true);
+    for (final (game, duel) in [('fight', true), ('brawl', true), ('tennis', false)]) {
+      c.selectGame(game);
+      expect(c.supportsDuel, duel, reason: game);
+      expect(c.duelActive, duel, reason: game);
+    }
+    c.selectGame('brawl');
+    // Player 2 copies player 1's combat tuning and accepts either arm.
+    expect(c.engine2.anyDirection, true);
+    expect(c.engine2.rearmMs, c.engine.rearmMs);
+    expect(c.engine2.anyHand, true);
+    c.dispose();
+  });
+
   for (final game in ['tennis', 'fight', 'brawl']) {
     testWidgets('touch controller lays out in landscape and sends actions ($game)', (tester) async {
       tester.view.physicalSize = const Size(2340, 1080);

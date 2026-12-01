@@ -62,7 +62,7 @@ addEventListener('message',e=>{if(e.source!==frame.contentWindow||e.origin!==loc
  if(e.data.type!=='ready')return;ready=true;deliverOptions();deliver();deliver({type:'audio-state',...gameAudio.status(),unlocked:gameAudio.status().state==='running'})});
 function connected(){linked=true;gameAudio.setTheme(selected||'home');revision=-1;rtt=null;send({type:'ping',t:performance.now()});if(!castTransport)wake.setEnabled(true)}
 // Keep the game theme through a reconnect; only unload() returns to the home music.
-function disconnected(opened=true){linked=false;wake.setEnabled(false);latest={...latest,tracked:false};deliver();
+function disconnected(opened=true){linked=false;wake.setEnabled(false);latest={...latest,tracked:false,...(latest.p2?{p2:{...latest.p2,tracked:false}}:{})};deliver();
  wait(opened?'Disconnected · match paused':'Waiting for your phone…',opened?'Reconnecting to your phone…':'Open Motion Games on your phone, on the same Wi-Fi.')}
 function packet(d){
  if(!d||typeof d!=='object')return;
@@ -74,7 +74,10 @@ function packet(d){
   select(d.game,d.revision);return
  }
  if(d.type==='restart'){if(ready&&d.game===selected&&d.revision===revision)deliver({type:'restart'});return}
- if(d.type==='motion'&&d.game===selected&&d.revision===revision){last=performance.now();const {shot,...state}=d;latest=state;deliver(shot?{...d,net:rtt==null?0:rtt/2}:d)}
+ if(d.type==='motion'&&d.game===selected&&d.revision===revision){last=performance.now();const {shot,...state}=d;
+  // The remembered state is re-delivered on game reload, so it must not carry either player's swing.
+  if(state.p2&&typeof state.p2==='object'){const {shot:_,...p2}=state.p2;state.p2=p2}
+  latest=state;deliver(shot||d.p2?.shot?{...d,net:rtt==null?0:rtt/2}:d)}
 }
 function connect(){
  clearTimeout(retry);if(socket)socket.close();
@@ -89,7 +92,7 @@ if(castTransport){castTransport.start({connected,disconnected,packet});}
 else connect();
 // Throttled reacquisition after an OS release or temporary request denial.
 if(!castTransport){setInterval(()=>{if(linked)void wake.retry()},5000);addEventListener('pagehide',()=>wake.setEnabled(false));addEventListener('pageshow',()=>{if(linked)wake.setEnabled(true)})}
-setInterval(()=>{if(linked){send({type:'ping',t:performance.now()});if(performance.now()-last>700&&latest.tracked){latest={...latest,tracked:false};deliver()}}},400);
+setInterval(()=>{if(linked){send({type:'ping',t:performance.now()});if(performance.now()-last>700&&(latest.tracked||latest.p2?.tracked)){latest={...latest,tracked:false,...(latest.p2?{p2:{...latest.p2,tracked:false}}:{})};deliver()}}},400);
 // Waiting-screen menu: How to Play overlay and a full-screen toggle (TV browsers often start windowed).
 const howto=$('howto');
 function openHowto(){howto.hidden=false;$('howtoClose').focus()}

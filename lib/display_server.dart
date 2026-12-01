@@ -361,9 +361,14 @@ class DisplayServer extends ChangeNotifier {
   }
   /// [z] is optional court depth (0 = baseline, positive = toward the net); omit it to leave depth to the game.
   /// [swingAge] is how long ago (ms) the swing actually happened on the phone, so the display can judge timing.
-  void motion({required bool tracked,required bool calibrated,required double x,double? z,double? swing,int swingAge=0,String stroke='auto',bool guard=false}) {
-    _latest={'type':'motion','tracked':tracked,'calibrated':calibrated,'x':x,'z':?z,'guard':tracked&&calibrated&&guard,'game':game,'revision':revision};
-    final packet={..._latest,if(swing!=null && tracked && calibrated) 'shot':{'id':++_id,'power':swing,'stroke':stroke,'age':swingAge}};
+  /// [p2] is the second player in a same-camera duel. Its presence (even untracked) tells the game
+  /// that player 2 is camera-controlled; omit it for one-player input.
+  void motion({required bool tracked,required bool calibrated,required double x,double? z,double? swing,int swingAge=0,String stroke='auto',bool guard=false,
+      ({bool tracked,bool calibrated,double x,double? swing,int swingAge,bool guard})? p2}) {
+    final second = p2 == null ? null : {'tracked':p2.tracked,'calibrated':p2.calibrated,'x':p2.x,'guard':p2.tracked&&p2.calibrated&&p2.guard};
+    _latest={'type':'motion','tracked':tracked,'calibrated':calibrated,'x':x,'z':?z,'guard':tracked&&calibrated&&guard,'p2':?second,'game':game,'revision':revision};
+    final packet={..._latest,if(swing!=null && tracked && calibrated) 'shot':{'id':++_id,'power':swing,'stroke':stroke,'age':swingAge},
+      if(second!=null) 'p2':{...second,if(p2!.swing!=null && p2.tracked && p2.calibrated) 'shot':{'id':++_id,'power':p2.swing,'stroke':'auto','age':p2.swingAge}}};
     _send(packet);
   }
   /// Asks the TV to start a fresh match of the current game. Returns false when no TV is connected.

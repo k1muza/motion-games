@@ -10,6 +10,11 @@ class PoseFrame {
   /// Whether [age] starts at the sensor exposure (true) or at the analyzer callback (false).
   final bool sensorAge;
   final List<List<double>> points;
+
+  /// Further people in the frame (two-player tracking only); empty otherwise.
+  final List<List<List<double>>> others;
+  static List<List<double>> _person(Object? v) =>
+      (v as List).map((p) => (p as List).map((x) => (x as num).toDouble()).toList()).toList();
   PoseFrame.fromMap(Map<dynamic, dynamic> m)
       : timestamp = (m['timestamp'] as num).toInt(),
         latency = (m['latency'] as num).toInt(),
@@ -17,7 +22,13 @@ class PoseFrame {
         sensorAge = m['sensorAge'] == true,
         width = (m['width'] as num).toInt(),
         height = (m['height'] as num).toInt(),
-        points = (m['points'] as List).map((v) => (v as List).map((x) => (x as num).toDouble()).toList()).toList();
+        points = _person(m['points']),
+        others = ((m['others'] as List?) ?? const []).map(_person).toList();
+
+  /// The same camera frame showing only [person] (empty when that player is out of frame).
+  PoseFrame.person(PoseFrame f, List<List<double>> person)
+      : timestamp = f.timestamp, latency = f.latency, age = f.age, sensorAge = f.sensorAge,
+        width = f.width, height = f.height, points = person, others = const [];
 }
 
 class Motion {

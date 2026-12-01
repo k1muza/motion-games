@@ -132,7 +132,15 @@ class _HomePageState extends State<HomePage> {
           _Tip(
             icon: Icons.shield_outlined,
             title: 'Little Knights',
-            text: 'Duel a friend: press "Use keyboard P2" on the TV screen and a second player fights with the keyboard.',
+            text: 'Duel a friend on one camera: turn on "Two players" in motion settings and stand side by side, apart. '
+                'Left is the Axe knight, right is the Sword knight. Or press "Use keyboard P2" on the TV.',
+          ),
+          SizedBox(height: 10),
+          _Tip(
+            icon: Icons.sports_mma,
+            title: 'KayKit Brawl',
+            text: 'Box a friend on one camera the same way: turn on "Two players" in motion settings. '
+                'The left person is player 1. The CPU opponent switch is ignored while two players are tracked.',
           ),
           SizedBox(height: 10),
           _Tip(

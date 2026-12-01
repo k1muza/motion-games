@@ -26,6 +26,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import com.google.mediapipe.framework.image.BitmapImageBuilder
+import com.google.mediapipe.tasks.components.containers.NormalizedLandmark
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.core.Delegate
 import com.google.mediapipe.tasks.vision.core.RunningMode
@@ -54,7 +55,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var pendingPermission: MethodChannel.Result? = null
     private var pendingFront = true
     private var pendingGpu = true
-    private data class CameraExperiment(val width: Int = 480, val preview: Boolean = true, val video: Boolean = false, val fixedFps: Boolean = true)
+    private data class CameraExperiment(val width: Int = 480, val preview: Boolean = true, val video: Boolean = false, val fixedFps: Boolean = true, val poses: Int = 1)
     private var pendingExperiment = CameraExperiment()
     private var wifiLock: WifiManager.WifiLock? = null
 
@@ -124,7 +125,7 @@ class MainActivity : FlutterFragmentActivity() {
                     val front = call.argument<Boolean>("front") ?: true
                     val gpu = call.argument<Boolean>("gpu") ?: true
                     val width = call.argument<Int>("width") ?: 480
-                    val experiment = CameraExperiment(if (width in listOf(320, 480, 640)) width else 480, call.argument<Boolean>("preview") ?: true, call.argument<Boolean>("video") ?: false, call.argument<Boolean>("fixedFps") ?: true)
+                    val experiment = CameraExperiment(if (width in listOf(320, 480, 640)) width else 480, call.argument<Boolean>("preview") ?: true, call.argument<Boolean>("video") ?: false, call.argument<Boolean>("fixedFps") ?: true, (call.argument<Int>("poses") ?: 1).coerceIn(1, 2))
                     if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
                         if (pendingPermission != null) { result.error("busy", "Permission pending", null); return@setMethodCallHandler }
                         pendingPermission = result; pendingFront = front; pendingGpu = gpu; pendingExperiment = experiment
@@ -214,13 +215,18 @@ class MainActivity : FlutterFragmentActivity() {
         var sensorClock = false
         fun deliverPose(pose: PoseLandmarkerResult, width: Int, height: Int) {
             val now = SystemClock.uptimeMillis()
-            val landmarks = pose.landmarks().firstOrNull()
+            val all = pose.landmarks()
+            val landmarks = all.firstOrNull()
             val duration = (now - pose.timestampMs()).coerceAtLeast(0L)
             val age = (now - capturedAt).coerceAtMost(2000L).coerceAtLeast(duration)
             stats.result(duration.toDouble(), !landmarks.isNullOrEmpty(), age.toDouble())
             if (id != generation || !running) return
-            val points = landmarks?.map { listOf(it.x().toDouble(), it.y().toDouble(), it.z().toDouble(), it.visibility().orElse(0f).toDouble()) } ?: emptyList()
-            emit(mapOf("type" to "pose", "timestamp" to pose.timestampMs(), "latency" to duration, "age" to age, "sensorAge" to sensorClock,
+            fun convert(l: List<NormalizedLandmark>) =
+                l.map { listOf(it.x().toDouble(), it.y().toDouble(), it.z().toDouble(), it.visibility().orElse(0f).toDouble()) }
+            val points = landmarks?.let(::convert) ?: emptyList()
+            // Two-player tracking: any further people, in MediaPipe's order. Dart assigns them to players.
+            val others = all.drop(1).map(::convert)
+            emit(mapOf("others" to others, "type" to "pose", "timestamp" to pose.timestampMs(), "latency" to duration, "age" to age, "sensorAge" to sensorClock,
                 "width" to width, "height" to height, "points" to points))
         }
         fun reportStats() {
@@ -233,7 +239,7 @@ class MainActivity : FlutterFragmentActivity() {
                     val base = BaseOptions.builder().setModelAssetPath("pose_landmarker_lite.task")
                         .setDelegate(if (useGpu) Delegate.GPU else Delegate.CPU).build()
                     val builder = PoseLandmarker.PoseLandmarkerOptions.builder().setBaseOptions(base)
-                        .setRunningMode(if (experiment.video) RunningMode.VIDEO else RunningMode.LIVE_STREAM).setNumPoses(1)
+                        .setRunningMode(if (experiment.video) RunningMode.VIDEO else RunningMode.LIVE_STREAM).setNumPoses(experiment.poses)
                         .setMinPoseDetectionConfidence(0.5f).setMinPosePresenceConfidence(0.5f)
                         .setMinTrackingConfidence(0.45f)
                     if (!experiment.video) {

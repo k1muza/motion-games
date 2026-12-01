@@ -17,3 +17,9 @@ Per-game options chosen on the phone (e.g. tennis play style and CPU level) trav
 Each game owns its browser simulation and assets. The shared shell loads only one game at a time. Switching games preserves the TV connection and camera calibration but starts a fresh match. The Android application ID com.smashgames.smash_tennis is deliberately retained for compatibility with installed builds; the Dart package is now motion_games.
 
 Future games can be added through the shell route registry, Flutter selector and game-specific input interpretation. No third game is included yet.
+
+## Two-player duel (Little Knights, KayKit Brawl)
+
+One phone camera tracks two people. With **Two players** on (motion page, Little Knights and KayKit Brawl; `AppController.duelGames`), the native landmarker runs with `setNumPoses(2)` and sends any extra person as `others` alongside `points`. lib/duel_tracker.dart assigns people to players by side (the players' left is player 1); if one person leaves the frame, the remaining person keeps the slot nearest their last position. Each player has their own `PoseEngine` and `GuardEngine` with shared settings; a duel accepts slashes from either arm because one sword-hand setting cannot fit two people.
+
+Player 2 travels in the same `motion` packet as a `p2` object (`tracked`, `calibrated`, `x`, `guard`, optional `shot` with its own id). The presence of `p2`, even untracked, turns off the CPU opponent; the round runs only while both players are tracked. The shell strips both swings from the state it re-delivers and marks both players untracked when packets stop. Tracking two people costs extra inference time and is less reliable when the players overlap, so they should stand apart, facing the camera.
