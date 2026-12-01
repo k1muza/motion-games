@@ -18,10 +18,13 @@ with sync_playwright() as p:
     ws.send(json.dumps({'type':'pong','t':d['t']}))
     if current[0]:ws.send(json.dumps(current[0]))
   ws.on_message(receive)
-  ws.send(json.dumps({'type':'game','game':'tennis','revision':0}))
- page.route_web_socket('**/stream?*',on_socket)
+  ws.send(json.dumps({'type':'game','game':None,'revision':0}))
+ page.route_web_socket('**/stream',on_socket)
  page.goto('http://127.0.0.1:8799/?test=1')
- page.fill('#pin','12345678');page.click('#connect')
+ # No pairing code: the shell connects by itself and waits until the phone selects a game.
+ page.wait_for_function("!document.getElementById('wait').hidden&&document.getElementById('status').textContent.includes('Choose a game')",timeout=10000)
+ waiting=page.evaluate("document.getElementById('game').src")in('','about:blank')
+ sockets[0].send(json.dumps({'type':'game','game':'tennis','revision':0}))
  page.wait_for_function("document.querySelector('#game').contentWindow.tennis?.snapshot().players.length===2",timeout=20000)
  def packet(game,rev,**kwargs):
   d={'type':'motion','game':game,'revision':rev,'tracked':True,'calibrated':True,'x':0,'guard':False};d.update(kwargs);current[0]={k:v for k,v in d.items() if k!='shot'};sockets[0].send(json.dumps(d))
@@ -60,7 +63,7 @@ with sync_playwright() as p:
  page.wait_for_function("document.querySelector('#game').contentWindow.tennis?.snapshot().players.length===2")
  packet('tennis',2,x=.2)
  page.wait_for_function("document.querySelector('#game').contentWindow.tennis.snapshot().remote[0].x===.2")
- checks={'tennis_movement':abs(after[0]-before[0])>1,'tennis_serve':hit>=1,'fight_movement':move>start+.2,'fight_guard':guarded=='guard','fight_attack':attack=='attack','fight_pause':frozen,'one_socket':len(sockets)==1,'switch_back':True,'no_js_errors':not errors}
+ checks={'waiting_screen':waiting,'wait_hidden_in_game':page.evaluate("document.getElementById('wait').hidden"),'tennis_movement':abs(after[0]-before[0])>1,'tennis_serve':hit>=1,'fight_movement':move>start+.2,'fight_guard':guarded=='guard','fight_attack':attack=='attack','fight_pause':frozen,'one_socket':len(sockets)==1,'switch_back':True,'no_js_errors':not errors}
  print(json.dumps({'checks':checks,'fight_states':[guarded,attack],'errors':errors}),flush=True)
  b.close()
  assert all(checks.values()), checks

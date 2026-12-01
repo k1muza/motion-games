@@ -187,5 +187,3 @@ class PageHeader extends StatelessWidget {
     ]);
   }
 }
-
-String formatCode(String code) => code.length == 8 ? '${code.substring(0, 4)} ${code.substring(4)}' : code;

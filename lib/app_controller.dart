@@ -70,42 +70,12 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
 
   // ---------------------------------------------------------------- Display server
 
-  static const _settings = MethodChannel('motion/settings');
-  static const _codeKey = 'pairingCode';
-  bool _codeLoaded = false;
-
-  /// Reuses the saved pairing code so a TV only pairs once; saves a fresh one on first launch.
-  Future<void> _loadPairingCode() async {
-    if (_codeLoaded) return;
-    _codeLoaded = true;
-    try {
-      final saved = await _settings.invokeMethod<String>('getString', {'key': _codeKey});
-      if (saved != null && DisplayServer.isValidToken(saved)) {
-        server.token = saved;
-      } else {
-        await _settings.invokeMethod<void>('setString', {'key': _codeKey, 'value': server.token});
-      }
-    } catch (_) {
-      // No native storage (e.g. tests): keep the generated code for this session.
-    }
-  }
-
-  /// Issues a new pairing code. Any connected TV is disconnected and must pair again.
-  Future<void> newPairingCode() async {
-    final code = DisplayServer.generateToken();
-    try {
-      await _settings.invokeMethod<void>('setString', {'key': _codeKey, 'value': code});
-    } catch (_) {}
-    await server.changeToken(code);
-  }
-
   Future<void> startServer() async {
     if (serverStarting) return;
     serverStarting = true;
     serverError = '';
     notifyListeners();
     try {
-      await _loadPairingCode();
       await server.start();
     } catch (e) {
       serverError = 'Could not start the TV connection: $e';
@@ -115,8 +85,9 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Until a game is selected the TV shows a waiting screen.
   void selectGame(String id) {
-    if (id == server.game) return;
+    if (server.gameSelected && id == server.game) return;
     engine.lost();
     guardEngine.reset();
     swings = 0;
@@ -138,8 +109,14 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
 
   // ---------------------------------------------------------------- Motion control
 
+  // Starting to play counts as choosing the game shown on the phone, so the TV never stays on its waiting screen.
+  void _ensureGameSelected() {
+    if (!server.gameSelected) selectGame(server.game);
+  }
+
   void enterMotion() {
     if (mode == ControlMode.touch) leaveTouch();
+    _ensureGameSelected();
     mode = ControlMode.motion;
     swings = 0;
     notifyListeners();
@@ -342,6 +319,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
 
   void enterTouch() {
     if (mode == ControlMode.motion) unawaited(leaveMotion());
+    _ensureGameSelected();
     mode = ControlMode.touch;
     touchX = 0;
     touchZ = 0;

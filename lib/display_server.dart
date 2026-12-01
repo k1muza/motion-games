@@ -1,33 +1,23 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 
 class DisplayServer extends ChangeNotifier {
   HttpServer? _server;
   WebSocket? _display;
-  /// 8-digit pairing code the TV must present. Persisted by the app so a TV pairs once.
-  String token;
-  DisplayServer({String? token}) : token = token != null && isValidToken(token) ? token : generateToken();
-  static String generateToken() => (10000000+Random.secure().nextInt(90000000)).toString();
-  static bool isValidToken(String v) => RegExp(r"^[1-9][0-9]{7}$").hasMatch(v);
-  /// Replaces the pairing code and disconnects the current TV, which must pair again.
-  Future<void> changeToken(String value) async {
-    token = value;
-    final display=_display;_display=null;
-    await display?.close();
-    notifyListeners();
-  }
   final Map<String, ByteData> _assets = {};
   List<String> addresses = [];
   bool get connected => _display != null;
   int? displayRtt;
   int _id = 0;
+  /// Game shown on the phone. The TV only loads it once [gameSelected] is true;
+  /// until then it shows a waiting screen.
   String game = 'tennis';
+  bool gameSelected = false;
   int revision = 0;
-  Map<String,dynamic> get selection => {'type':'game','game':game,'revision':revision};
+  Map<String,dynamic> get selection => {'type':'game','game':gameSelected?game:null,'revision':revision};
   Map<String, dynamic> _latest = {'type':'motion','tracked':false,'calibrated':false,'x':0};
   String? get url => addresses.isEmpty || _server==null ? null : 'http://'+addresses.first+':'+_server!.port.toString()+'/';
   Future<void> start({int port=8787}) async {
@@ -46,13 +36,15 @@ class DisplayServer extends ChangeNotifier {
     try {
       if (r.uri.path=='/stream') {
         final origin=r.headers.value('origin'), host=r.headers.value('host');
-        if (r.uri.queryParameters['session']!=token || origin!='http://$host' || !WebSocketTransformer.isUpgradeRequest(r)) {
+        // No pairing code: intended for a private, trusted Wi-Fi network. The same-origin check still
+        // stops other web pages open in the TV's browser from opening the control socket.
+        if (origin!='http://$host' || !WebSocketTransformer.isUpgradeRequest(r)) {
           r.response.statusCode=403; await r.response.close(); return;
         }
         if (_display != null) { r.response.statusCode=409; await r.response.close(); return; }
         final ws=await WebSocketTransformer.upgrade(r); _display=ws; ws.pingInterval=const Duration(seconds:5);
         ws.add(jsonEncode(selection));
-        ws.add(jsonEncode({..._latest,'game':game,'revision':revision}));
+        if (gameSelected) ws.add(jsonEncode({..._latest,'game':game,'revision':revision}));
         ws.listen((data) {
           try {
             final b=jsonDecode(data as String);
@@ -83,12 +75,12 @@ class DisplayServer extends ChangeNotifier {
   /// Asks the TV to start a fresh match of the current game. Returns false when no TV is connected.
   bool restart() {
     final display=_display;
-    if(display==null)return false;
+    if(display==null||!gameSelected)return false;
     try{display.add(jsonEncode({'type':'restart','game':game,'revision':revision}));return true;}catch(_){return false;}
   }
   void selectGame(String id) {
-    if (!['tennis','fight'].contains(id)||id==game) return;
-    game=id;revision++;
+    if (!['tennis','fight'].contains(id)||(gameSelected&&id==game)) return;
+    game=id;gameSelected=true;revision++;
     _latest={'type':'motion','tracked':false,'calibrated':false,'x':0,'guard':false,'game':game,'revision':revision};
     try{_display?.add(jsonEncode(selection));_display?.add(jsonEncode(_latest));}catch(_){}
     notifyListeners();

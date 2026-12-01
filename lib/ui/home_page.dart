@@ -41,7 +41,7 @@ class HomePage extends StatelessWidget {
                 Row(children: [
                   for (final g in games) ...[
                     if (g != games.first) const SizedBox(width: 12),
-                    Expanded(child: _GameCard(game: g, selected: c.server.game == g.id, onTap: () => c.selectGame(g.id))),
+                    Expanded(child: _GameCard(game: g, selected: c.server.gameSelected && c.server.game == g.id, onTap: () => c.selectGame(g.id))),
                   ],
                 ]),
                 const SizedBox(height: 28),
@@ -203,24 +203,6 @@ class _TvCard extends StatelessWidget {
   final AppController c;
   const _TvCard({required this.c});
 
-  Future<void> _confirmNewCode(BuildContext context) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xff0f2f3b),
-        icon: const Icon(Icons.key_rounded, color: Palette.warm, size: 32),
-        title: const Text('Create a new pairing code?'),
-        content: const Text('Every TV paired with the current code will need the new code to connect again.', textAlign: TextAlign.center),
-        actionsAlignment: MainAxisAlignment.center,
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('New code')),
-        ],
-      ),
-    );
-    if (ok == true) await c.newPairingCode();
-  }
-
   @override
   Widget build(BuildContext context) {
     final s = c.server;
@@ -261,7 +243,12 @@ class _TvCard extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Text('TV connected', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-              Text(s.displayRtt == null ? 'Showing ${c.game.title}' : 'Showing ${c.game.title} · ${s.displayRtt} ms delay',
+              Text(
+                  !s.gameSelected
+                      ? 'Waiting · choose a game above'
+                      : s.displayRtt == null
+                          ? 'Showing ${c.game.title}'
+                          : 'Showing ${c.game.title} · ${s.displayRtt} ms delay',
                   style: const TextStyle(color: Palette.muted, fontSize: 13)),
             ]),
           ),
@@ -278,26 +265,9 @@ class _TvCard extends StatelessWidget {
         ]),
         const SizedBox(height: 8),
         _Copyable(text: s.url!, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Palette.accent)),
-        const SizedBox(height: 14),
-        const Text('then enter the pairing code', style: TextStyle(color: Palette.muted, fontSize: 13)),
-        const SizedBox(height: 6),
-        _Copyable(
-          text: formatCode(s.token),
-          copyText: s.token,
-          style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: 6, fontFeatures: [FontFeature.tabularFigures()]),
-        ),
         const SizedBox(height: 10),
-        Row(children: [
-          const Expanded(
-            child: Text('Same Wi-Fi on both devices. The TV remembers this code, so you only pair once.',
-                style: TextStyle(color: Palette.muted, fontSize: 12)),
-          ),
-          TextButton.icon(
-            onPressed: () => _confirmNewCode(context),
-            icon: const Icon(Icons.refresh_rounded, size: 18),
-            label: const Text('New code'),
-          ),
-        ]),
+        const Text('Same Wi-Fi on both devices. The TV connects automatically, no code needed.',
+            style: TextStyle(color: Palette.muted, fontSize: 12)),
       ]),
     );
   }
@@ -305,16 +275,15 @@ class _TvCard extends StatelessWidget {
 
 class _Copyable extends StatelessWidget {
   final String text;
-  final String? copyText;
   final TextStyle style;
-  const _Copyable({required this.text, required this.style, this.copyText});
+  const _Copyable({required this.text, required this.style});
 
   @override
   Widget build(BuildContext context) {
     return InkWell(
       borderRadius: BorderRadius.circular(8),
       onLongPress: () {
-        Clipboard.setData(ClipboardData(text: copyText ?? text));
+        Clipboard.setData(ClipboardData(text: text));
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied'), duration: Duration(seconds: 1)));
       },
       child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(text, style: style)),

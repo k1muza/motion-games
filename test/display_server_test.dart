@@ -25,10 +25,16 @@ void main() {
       expect(asset.statusCode,200);
       expect(asset.headers.contentType?.mimeType,'model/gltf-binary');
       await asset.drain<void>();
-      final wsUrl = 'ws://127.0.0.1:'+port.toString()+'/stream?session=';
-      await expectLater(WebSocket.connect(wsUrl+'00000000',headers:{'Origin':base}),throwsA(anything));
-      display = await WebSocket.connect(wsUrl+server.token,headers:{'Origin':base});
+      final wsUrl = 'ws://127.0.0.1:'+port.toString()+'/stream';
+      // Cross-origin pages may not open the control socket.
+      await expectLater(WebSocket.connect(wsUrl,headers:{'Origin':'http://evil.example'}),throwsA(anything));
+      display = await WebSocket.connect(wsUrl,headers:{'Origin':base});
       reader=StreamIterator(display);
+      // No game chosen on the phone yet: the TV is told to wait, and restart is refused.
+      expect(await reader.moveNext(),true);
+      expect(jsonDecode(reader.current)['game'],isNull);
+      expect(server.restart(),false);
+      server.selectGame('tennis');
       expect(await reader.moveNext(),true);
       expect(jsonDecode(reader.current)['game'],'tennis');
       expect(await reader.moveNext(),true);
@@ -60,26 +66,29 @@ void main() {
     }
   },timeout:const Timeout(Duration(seconds:20)));
 
-  test('saved pairing code is reused and a new code disconnects the TV', () async {
+  test('a TV connecting after a game was chosen loads it straight away', () async {
     HttpOverrides.global = null;
-    expect(DisplayServer(token:'12345678').token,'12345678');
-    expect(DisplayServer(token:'bad').token,isNot('bad'));
-    final server = DisplayServer(token:'12345678');
+    final server = DisplayServer();
+    StreamIterator<dynamic>? reader;
+    WebSocket? display;
     try {
       await server.start(port: 0);
       final port = Uri.parse(server.url!).port;
-      final base = 'http://127.0.0.1:$port';
-      final display = await WebSocket.connect('ws://127.0.0.1:$port/stream?session=12345678',headers:{'Origin':base});
-      final closed = display.drain<void>();
-      await Future<void>.delayed(const Duration(milliseconds:50));
-      expect(server.connected,true);
-      await server.changeToken('87654321');
-      await closed.timeout(const Duration(seconds:5));
-      expect(server.connected,false);
-      await expectLater(WebSocket.connect('ws://127.0.0.1:$port/stream?session=12345678',headers:{'Origin':base}),throwsA(anything));
-      final again = await WebSocket.connect('ws://127.0.0.1:$port/stream?session=87654321',headers:{'Origin':base});
-      await again.close();
+      server.selectGame('tennis');
+      expect(server.gameSelected,true);
+      final revision = server.revision;
+      server.selectGame('tennis');
+      expect(server.revision,revision);
+      display = await WebSocket.connect('ws://127.0.0.1:$port/stream',headers:{'Origin':'http://127.0.0.1:$port'});
+      reader = StreamIterator(display);
+      expect(await reader.moveNext(),true);
+      expect(jsonDecode(reader.current),{'type':'game','game':'tennis','revision':revision});
+      expect(await reader.moveNext(),true);
+      expect(jsonDecode(reader.current)['type'],'motion');
+      expect(server.restart(),true);
     } finally {
+      await reader?.cancel();
+      await display?.close();
       await server.stop();
     }
   },timeout:const Timeout(Duration(seconds:20)));

@@ -15,7 +15,7 @@ Optional integrity check: run python tools/restore_assets.py --check. No separat
 
 ## Play
 
-Install the locally signed APK, start the display server, open its local address on the TV/computer on the same trusted Wi-Fi network, and enter the eight-digit pairing code. Enable the camera, place the phone on a stand and calibrate. Select the game on the phone. Both games support solo against CPU; Little Knights also supports a second keyboard-controlled opponent.
+Install the locally signed APK, start the display server, open its local address on the TV/computer on the same private, trusted Wi-Fi network; it connects automatically, with no pairing code, and shows a waiting screen until you pick a game on the phone. Enable the camera, place the phone on a stand and calibrate. Both games support solo against CPU; Little Knights also supports a second keyboard-controlled opponent.
 
 ## Development
 
