@@ -61,7 +61,8 @@ addEventListener('message',e=>{if(e.source!==frame.contentWindow||e.origin!==loc
  if(e.data.type==='audio-effects'){gameAudio.setEffects(e.data.enabled===true);saveAudio();return}
  if(e.data.type!=='ready')return;ready=true;deliverOptions();deliver();deliver({type:'audio-state',effects:gameAudio.status().effects})});
 function connected(){linked=true;gameAudio.setTheme(selected||'home');revision=-1;rtt=null;send({type:'ping',t:performance.now()});if(!castTransport)wake.setEnabled(true)}
-function disconnected(opened=true){linked=false;gameAudio.setTheme('home');wake.setEnabled(false);latest={...latest,tracked:false};deliver();
+// Keep the game theme through a reconnect; only unload() returns to the home music.
+function disconnected(opened=true){linked=false;wake.setEnabled(false);latest={...latest,tracked:false};deliver();
  wait(opened?'Disconnected · match paused':'Waiting for your phone…',opened?'Reconnecting to your phone…':'Open Motion Games on your phone, on the same Wi-Fi.')}
 function packet(d){
  if(!d||typeof d!=='object')return;
