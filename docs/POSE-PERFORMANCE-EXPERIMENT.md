@@ -35,7 +35,7 @@ Target at least 20 valid pose FPS sustained with accurate tracking, preferably 2
 
 ## Build / validation
 
-From repository root: flutter pub get; flutter analyze; flutter test; flutter build apk --release --target-platform android-arm64. Install on Pixel and run the matrix. No hardware benchmark or Android build is claimed by the source-only branch. MoveNet is deferred until these controlled results identify MediaPipe as the limiting factor.
+From repository root: flutter pub get; flutter analyze; flutter test; flutter build apk --release --target-platform android-arm64 --dart-define=POSE_LAB=true. The performance lab panel is hidden in normal release builds; it appears in debug builds or when POSE_LAB=true is defined. Install on Pixel and run the matrix. The Android build compiles; no hardware benchmark is claimed yet. MoveNet is deferred until these controlled results identify MediaPipe as the limiting factor.
 
 ## Follow-up: oversized camera stream
 

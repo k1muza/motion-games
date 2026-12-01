@@ -1,9 +1,14 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_controller.dart';
 import '../pose_engine.dart';
 import 'restart_button.dart';
 import 'theme.dart';
+
+/// Pose performance lab is a developer tool: shown in debug builds, or in
+/// release/profile builds compiled with `--dart-define=POSE_LAB=true`.
+const showPoseLab = kDebugMode || bool.fromEnvironment('POSE_LAB');
 
 /// Camera-based play screen with all gesture settings.
 class MotionPage extends StatelessWidget {
@@ -79,9 +84,11 @@ class MotionPage extends StatelessWidget {
                     ),
                   ]),
                   const SizedBox(height: 24),
-                  const SectionLabel('Pose performance lab'),
-                  _PerformanceLab(c: c),
-                  const SizedBox(height: 24),
+                  if (showPoseLab) ...[
+                    const SectionLabel('Pose performance lab'),
+                    _PerformanceLab(c: c),
+                    const SizedBox(height: 24),
+                  ],
                   const SectionLabel('Gesture settings'),
                   _Settings(c: c),
                 ],
@@ -220,7 +227,7 @@ class _PerformanceLab extends StatelessWidget {
       _Row(icon: Icons.aspect_ratio, title: 'Analysis size cap',
           subtitle: 'Requested camera size; longest model input edge capped.',
           child: DropdownButton<int>(value: c.cameraWidth,
-              items: [320, 480, 640].map((w) => DropdownMenuItem(value: w, child: Text('${w}×${w * 3 ~/ 4}'))).toList(),
+              items: [320, 480, 640].map((w) => DropdownMenuItem(value: w, child: Text('$w×${w * 3 ~/ 4}'))).toList(),
               onChanged: c.starting ? null : (v) { if (v != null) c.setCameraWidth(v); })),
       _Row(icon: Icons.videocam_outlined, title: 'Bind live preview',
           subtitle: 'Off removes the camera preview stream; landmarks remain visible.',
