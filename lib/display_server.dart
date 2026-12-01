@@ -106,14 +106,87 @@ class DisplayServer extends ChangeNotifier {
   void reserveDashCast() {
     reserveCast();
     _dashToken = List.generate(6, (_) => Random.secure().nextInt(1 << 30).toRadixString(16).padLeft(8,'0')).join();
+    _dashPageLoaded = false; _dashFiles = 0; _dashSocketTried = false; _dashRejected = null; _dashClient = null;
     notifyListeners();
   }
 
-  String? dashCastUrl(InternetAddress address) {
+  /// Re-reads this phone's LAN addresses; DHCP renewals and Wi-Fi
+  /// reconnects (with randomized MACs) change them while the app runs.
+  Future<void> refreshAddresses() async {
+    if (_server == null) return;
+    final current = await _lanAddresses();
+    if (_server == null || listEquals(current, addresses)) return;
+    addresses = current;
+    notifyListeners();
+  }
+
+  // What the TV has fetched since DashCast was reserved, to explain a page
+  // that never connects. Only counts, a client address and a short reason.
+  bool _dashPageLoaded = false, _dashSocketTried = false;
+  int _dashFiles = 0;
+  String? _dashRejected, _dashClient;
+
+  void _noteDashRequest(HttpRequest r, bool secure) {
+    final path = r.uri.path;
+    _dashClient ??= r.connectionInfo?.remoteAddress.address;
+    if (path == '/stream') {
+      _dashSocketTried = true;
+    } else if ((path == '/' || path == '/index.html') && r.uri.queryParameters['dash'] == _dashToken) {
+      _dashPageLoaded = true;
+    } else {
+      _dashFiles++;
+    }
+  }
+
+  /// A one-line account of how far the DashCast page got.
+  String get dashCastDiagnosis {
+    final from = _dashClient == null ? '' : ' (from $_dashClient)';
+    if (!_dashPageLoaded && _dashFiles == 0 && !_dashSocketTried) {
+      return 'The TV never requested the game page from this phone. DashCast may be unable to open local HTTP pages on this TV, or the TV cannot reach the phone.';
+    }
+    if (_dashRejected != null) return 'The TV opened the page$from but its game connection was refused: $_dashRejected.';
+    if (!_dashSocketTried) {
+      return 'The TV loaded the page$from (${_dashPageLoaded ? 'page' : 'no page'}, $_dashFiles files) but never opened the game connection. Its browser may not support this page.';
+    }
+    return 'The TV tried to open the game connection$from but it did not stay connected.';
+  }
+
+  /// The page URL for DashCast. [local] is this phone's end of the socket
+  /// used to reach the TV. Preference: [local] when it is a listed LAN
+  /// address; else a listed address on the TV's subnet ([peer]); else any
+  /// usable [local] (the server listens on every IPv4 interface, e.g. a
+  /// VPN); else the first listed address.
+  String? dashCastUrl(InternetAddress local, {String? peer}) {
     final token = _dashToken, host = _server;
-    if (token == null || host == null || address.type != InternetAddressType.IPv4) return null;
-    if (!address.isLoopback && !addresses.contains(address.address)) return null;
-    return Uri(scheme:'http',host:address.address,port:host.port,path:'/',queryParameters:{'dash':token}).toString();
+    if (token == null || host == null) return null;
+    final usable = _usableIPv4(local);
+    final chosen = (usable != null && addresses.contains(usable) ? usable : null)
+        ?? _sameSubnet(peer) ?? usable ?? (addresses.isEmpty ? null : addresses.first);
+    if (chosen == null) return null;
+    return Uri(scheme:'http',host:chosen,port:host.port,path:'/',queryParameters:{'dash':token}).toString();
+  }
+
+  static String? _usableIPv4(InternetAddress a) {
+    var raw = a.rawAddress;
+    // IPv4-mapped IPv6 (::ffff:a.b.c.d) from a dual-stack socket.
+    if (a.type == InternetAddressType.IPv6 && raw.length == 16 &&
+        raw.sublist(0, 10).every((b) => b == 0) && raw[10] == 0xff && raw[11] == 0xff) {
+      raw = raw.sublist(12);
+    } else if (a.type != InternetAddressType.IPv4) {
+      return null;
+    }
+    final ip = InternetAddress.fromRawAddress(raw);
+    if (ip.isLoopback) return ip.address; // Tests and same-device receivers.
+    if (ip.isLinkLocal || raw.every((b) => b == 0) || raw[0] >= 224) return null;
+    return ip.address;
+  }
+
+  String? _sameSubnet(String? peer) {
+    final p = peer == null ? null : InternetAddress.tryParse(peer);
+    if (p == null || p.type != InternetAddressType.IPv4) return null;
+    final prefix = p.address.substring(0, p.address.lastIndexOf('.') + 1);
+    for (final a in addresses) { if (a.startsWith(prefix)) return a; }
+    return null;
   }
 
   void attachCast(void Function(Map<String, dynamic>) send) {
@@ -222,18 +295,26 @@ class DisplayServer extends ChangeNotifier {
   }
   Future<void> _handle(HttpRequest r, {required bool secure}) async {
     try {
+      if (_dashToken != null) _noteDashRequest(r, secure);
       if (r.uri.path=='/stream') {
         final origin=r.headers.value('origin'), host=r.headers.value('host');
         // No pairing code: intended for a private, trusted Wi-Fi network. The same-origin check still
         // stops other web pages open in the TV's browser from opening the control socket.
         if (origin!='${secure ? 'https' : 'http'}://$host' || !WebSocketTransformer.isUpgradeRequest(r)) {
+          if (_dashToken != null) _dashRejected = 'origin ${origin ?? 'missing'} for host ${host ?? 'missing'}';
           r.response.statusCode=403; await r.response.close(); return;
         }
         final token = r.uri.queryParameters['dash'];
         bool permitted() => _castReserved
             ? _dashToken != null && token == _dashToken && !secure
             : token == null;
-        if (_display != null || !permitted()) { r.response.statusCode=409; await r.response.close(); return; }
+        if (_display != null || !permitted()) {
+          if (_dashToken != null) {
+            _dashRejected = _display != null ? 'another display is connected'
+                : secure ? 'secure connection' : token == null ? 'no session token' : 'stale session token';
+          }
+          r.response.statusCode=409; await r.response.close(); return;
+        }
         final ws=await WebSocketTransformer.upgrade(r);
         if (!permitted() || _display != null) { await ws.close(); return; }
         _display=ws; displaySecure=secure; wakeLockStatus=secure?'pending':'insecure'; ws.pingInterval=const Duration(seconds:5);
