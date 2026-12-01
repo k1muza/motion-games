@@ -1,0 +1,55 @@
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub/
+.pub-cache/
+/build/
+/android/app/build/
+coverage/
+**/doc/api/
+
+# Android and machine-specific configuration
+**/.gradle/
+**/.kotlin/
+**/.cxx/
+**/local.properties
+**/GeneratedPluginRegistrant.java
+/android/app/debug/
+/android/app/profile/
+/android/app/release/
+**/key.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.key
+*.pem
+*.crt
+*.cer
+.env
+.env.*
+
+# Development outputs
+.idea/
+.vscode/
+*.iml
+*.log
+*.pid
+*.pyc
+__pycache__/
+.DS_Store
+artifacts/
+*.apk
+*.aab
+*.blend
+*.blend1
+*.unitypackage
+*.fbx
+*.symbols
+app.*.map.json
+
+# Local third-party assets: redistribution has not been cleared.
+# Do not force-add until the corresponding license has been verified.
+assets/display/games/**/*.glb
+android/app/src/main/assets/pose_landmarker_lite.task
