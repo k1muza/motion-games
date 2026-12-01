@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../app_controller.dart';
 import '../games.dart';
 import 'menu_button.dart';
+import 'cast_panel.dart';
 import 'motion_page.dart';
 import 'restart_button.dart';
 import 'theme.dart';
@@ -130,14 +131,25 @@ class _HomePageState extends State<HomePage> {
         ]),
       );
 
+  void _showTv() => _showSheet(context,title:'Cast to TV',builder:(_) => ListenableBuilder(
+        listenable:c,builder:(_,_)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          CastPanel(controller:c.cast),
+          const SizedBox(height:16),
+          const SectionLabel('TV browser (offline)'),
+          if(c.server.castReserved)
+            const Text('Stop casting before connecting a TV browser.',style:TextStyle(color:Palette.muted))
+          else ...[_TvCard(c:c), const SizedBox(height:12), _SecureTvCard(c:c)],
+        ])));
+
   void _showSettings() => _showSheet(
         context,
         title: 'Settings',
-        builder: (_) => ListenableBuilder(
+        builder: (sheet) => ListenableBuilder(
           listenable: c,
           builder: (_, _) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const SectionLabel('TV connection'),
-            _TvCard(c: c),
+            OutlinedButton.icon(onPressed: () { Navigator.of(sheet).pop(); _showTv(); }, icon: const Icon(Icons.cast), label: const Text('Cast to TV')),
+            if(!c.server.castReserved) ...[_TvCard(c: c), const SizedBox(height:12), _SecureTvCard(c:c)],
             const SizedBox(height: 14),
             const Text('Choose Family or Advanced tennis under Play Game. Camera and tracking options are on the Motion screen.',
                 textAlign: TextAlign.center, style: TextStyle(color: Palette.muted, fontSize: 12)),
@@ -184,7 +196,7 @@ class _HomePageState extends State<HomePage> {
         _PageDots(count: games.length, index: _indexOf(c.game.id)),
         const SizedBox(height: 6),
         _tagline(),
-        if (!c.server.connected) _TvHint(c: c, onTap: _showSettings),
+        if (!c.server.connected) _TvHint(c: c, onTap: _showTv),
         const SizedBox(height: 4),
         _buttons(),
       ]);
@@ -210,18 +222,18 @@ class _HomePageState extends State<HomePage> {
               const SizedBox(width: 8),
               _tvPill(),
             ]),
-            if (!c.server.connected) _TvHint(c: c, onTap: _showSettings),
+            if (!c.server.connected) _TvHint(c: c, onTap: _showTv),
             Expanded(child: _buttons()),
           ]),
         ),
       ]);
 
   Widget _tvPill() => GestureDetector(
-        onTap: _showSettings,
+        onTap: _showTv,
         child: StatusPill(
-          label: c.server.connected ? 'TV on' : 'No TV',
+          label: c.server.connected ? 'TV on' : 'Cast to TV',
           color: c.server.connected ? Palette.accent : Palette.warm,
-          icon: c.server.connected ? Icons.tv_rounded : Icons.tv_off_rounded,
+          icon: c.server.connected ? Icons.cast_connected : Icons.cast,
         ),
       );
 
@@ -554,6 +566,46 @@ class _TvCard extends StatelessWidget {
             style: TextStyle(color: Palette.muted, fontSize: 12)),
       ]),
     );
+  }
+}
+
+class _SecureTvCard extends StatelessWidget {
+  const _SecureTvCard({required this.c});
+  final AppController c;
+  @override
+  Widget build(BuildContext context) {
+    final s = c.server;
+    final state = switch (s.wakeLockStatus) {
+      'active' => 'Screen wake lock active',
+      'insecure' => 'HTTP connection · wake lock unavailable',
+      'unsupported' => 'TV browser does not support wake lock',
+      'denied' => 'TV browser refused wake lock',
+      'released' => 'Wake lock released · retrying when visible',
+      'pending' => 'Requesting screen wake lock…',
+      _ => 'Waiting for secure TV browser',
+    };
+    return GlassCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Row(children:[Icon(Icons.lock_outline,color:Palette.accent),SizedBox(width:8),
+        Expanded(child:Text('Secure TV · Keep screen awake',style:TextStyle(fontWeight:FontWeight.w800,fontSize:16)))]),
+      const SizedBox(height:8),
+      Text(state,style:TextStyle(color:s.wakeLockStatus=='active'?Palette.accent:Palette.muted)),
+      if(s.tlsStarting) const Padding(padding:EdgeInsets.symmetric(vertical:8),child:LinearProgressIndicator()),
+      if(s.tlsError!=null) Text(s.tlsError!,style:const TextStyle(color:Palette.warm,fontSize:12)),
+      if(s.setupUrl!=null && s.secureUrl!=null && s.caFingerprint!=null) ...[
+        const SizedBox(height:10),
+        const Text('One-time setup: open this address on your TV, get the CA certificate and install it in TV settings.'),
+        _Copyable(text:s.setupUrl!,style:const TextStyle(color:Palette.accent,fontSize:18,fontWeight:FontWeight.w800)),
+        const SizedBox(height:8),
+        const Text('SHA-256 fingerprint · verify before trusting',style:TextStyle(color:Palette.muted,fontSize:12)),
+        SelectableText(s.caFingerprint!,style:const TextStyle(fontSize:12)),
+        const SizedBox(height:8),
+        const Text('After setup, close the HTTP gameplay tab and open:'),
+        _Copyable(text:s.secureUrl!,style:const TextStyle(color:Palette.accent,fontSize:18,fontWeight:FontWeight.w800)),
+      ],
+      const SizedBox(height:8),
+      const Text('Never ignore certificate warnings. Some TV sleep timers override browser wake locks.',style:TextStyle(color:Palette.muted,fontSize:12)),
+      if(!s.tlsStarting) TextButton.icon(onPressed:()=>s.refreshSecure(force:true),icon:const Icon(Icons.refresh),label:const Text('Refresh secure address')),
+    ]));
   }
 }
 

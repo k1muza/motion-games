@@ -19,6 +19,14 @@ android {
         jvmTarget = JavaVersion.VERSION_17.toString()
     }
 
+    packaging {
+        resources {
+            // Bouncy Castle and jspecify each ship this OSGi manifest; Android
+            // doesn't use it, and the duplicates fail mergeJavaResource.
+            excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+        }
+    }
+
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.smashgames.smash_tennis"
@@ -46,6 +54,7 @@ flutter {
 }
 
 dependencies {
+    implementation("org.bouncycastle:bcpkix-jdk18on:1.83")
     implementation("androidx.camera:camera-core:1.4.2")
     implementation("androidx.camera:camera-camera2:1.4.2")
     implementation("androidx.camera:camera-lifecycle:1.4.2")

@@ -96,7 +96,7 @@ void main() {
       display = await WebSocket.connect('ws://127.0.0.1:$port/stream',headers:{'Origin':'http://127.0.0.1:$port'});
       reader = StreamIterator(display);
       expect(await reader.moveNext(),true);
-      expect(jsonDecode(reader.current),{'type':'game','game':'tennis','revision':revision});
+      expect(jsonDecode(reader.current),{'type':'game','game':'tennis','revision':revision,'hostSession':server.hostSession});
       // Options chosen before the TV connected are delivered on connection.
       expect(await reader.moveNext(),true);
       expect(jsonDecode(reader.current)['options'],{'style':'advanced','level':'hard'});
@@ -109,4 +109,34 @@ void main() {
       await server.stop();
     }
   },timeout:const Timeout(Duration(seconds:20)));
+
+  test('Cast gets selection, options, motion and restart without replaying swings', () {
+    final server = DisplayServer();
+    final received = <Map<String,dynamic>>[];
+    server.selectGame('tennis');
+    server.setOptions('tennis', {'style':'family'});
+    server.motion(tracked:true,calibrated:true,x:.2,swing:.7);
+    server.reserveCast();
+    expect(server.connected,false);
+    server.attachCast(received.add);
+    expect(server.connected,true);
+    expect(received.first['game'],'tennis');
+    expect(received.last['tracked'],false);
+    expect(received.last.containsKey('shot'),false);
+    server.motion(tracked:true,calibrated:true,x:.3,swing:.8,swingAge:120);
+    expect(received.last['shot']['age'],120);
+    expect(server.restart(),true);
+    expect(received.last['type'],'restart');
+    server.receiveCast({'type':'ping','t':42});
+    expect(received.last,{'type':'pong','t':42});
+    server.receiveCast({'type':'rtt','ms':12});
+    expect(server.displayRtt,12);
+    server.receiveCast({'type':'telemetry','data':{'verdict':'great'}});
+    expect(server.telemetry!['verdict'],'great');
+    server.detachCast();
+    expect(server.connected,false);
+    expect(server.castReserved,true);
+    server.releaseCast();
+    expect(server.castReserved,false);
+  });
 }

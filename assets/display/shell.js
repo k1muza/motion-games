@@ -1,7 +1,17 @@
+import {createScreenWakeLock} from './wake-lock.js';
 const $=id=>document.getElementById(id),frame=$('game');
 const routes={tennis:'/games/tennis/index.html',fight:'/games/fight/index.html'},names={tennis:'Smash Tennis',fight:'Little Knights'};
 const idle=()=>({type:'motion',tracked:false,calibrated:false,x:0,guard:false});
-let socket=null,selected=null,ready=false,revision=-1,latest=idle(),last=0,retry=0,toast=0,rtt=null;
+let socket=null,selected=null,ready=false,revision=-1,latest=idle(),last=0,retry=0,toast=0,rtt=null,hostSession=null,linked=false;
+const castTransport=window.motionTransport;
+function send(p){if(!linked)return;if(castTransport)castTransport.send(p);else if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify(p))}
+const wakeLabels={active:'Screen wake lock active',inactive:'Screen wake lock inactive',pending:'Requesting screen wake lock…',insecure:'HTTP · use secure TV setup to keep screen awake',unsupported:'Wake lock not supported by this TV browser',denied:'Wake lock refused · check TV settings',released:'Wake lock released · retrying when visible'};
+const wake=createScreenWakeLock({doc:document,nav:navigator,secure:window.isSecureContext===true,report:status=>{
+ const label=$('wakeStatus');
+ if(label){label.textContent=wakeLabels[status]||status;label.dataset.status=status}
+ send({type:'wakeLock',status});
+}});
+if(castTransport&&$('wakeStatus'))$('wakeStatus').hidden=true;
 // Per-game options chosen on the phone (e.g. tennis play style). Re-sent to the game whenever it (re)loads.
 const options={};
 // No pairing code: the TV connects to the phone that served this page and waits until a game is chosen there.
@@ -21,27 +31,35 @@ function select(game,rev){
  selected=game;revision=rev;ready=false;latest=idle();frame.src=routes[game]+(new URLSearchParams(location.search).has('test')?'?test=1':'');$('gameName').textContent=names[game];$('gameName').hidden=false;clearTimeout(toast);toast=setTimeout(()=>$('gameName').hidden=true,2500)}
 addEventListener('message',e=>{if(e.source!==frame.contentWindow||e.origin!==location.origin||e.data?.channel!=='motion-games'||e.data.game!==selected)return;
  // Gameplay telemetry (e.g. how a swing was judged) goes back to the phone for on-device diagnostics.
- if(e.data.type==='telemetry'){if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify({type:'telemetry',game:selected,data:e.data.data}));return}
+ if(e.data.type==='telemetry'){send({type:'telemetry',game:selected,data:e.data.data});return}
  if(e.data.type!=='ready')return;ready=true;deliverOptions();deliver()});
+function connected(){linked=true;revision=-1;rtt=null;send({type:'ping',t:performance.now()});if(!castTransport)wake.setEnabled(true)}
+function disconnected(opened=true){linked=false;wake.setEnabled(false);latest={...latest,tracked:false};deliver();
+ wait(opened?'Disconnected · match paused':'Waiting for your phone…',opened?'Reconnecting to your phone…':'Open Motion Games on your phone, on the same Wi-Fi.')}
+function packet(d){
+ if(!d||typeof d!=='object')return;
+ if(d.type==='pong'&&Number.isFinite(d.t)){rtt=Math.max(0,Math.round(performance.now()-d.t));send({type:'rtt',ms:rtt});return}
+ if(d.type==='options'&&d.game&&d.options){options[d.game]=d.options;if(d.game===selected)deliverOptions();return}
+ if(d.type==='game'){
+  // A restarted phone has a new sequence space. Reload rather than reject its swings.
+  if(typeof d.hostSession==='string'&&d.hostSession!==hostSession){hostSession=d.hostSession;revision=-1;unload();for(const key of Object.keys(options))delete options[key]}
+  select(d.game,d.revision);return
+ }
+ if(d.type==='restart'){if(ready&&d.game===selected&&d.revision===revision)deliver({type:'restart'});return}
+ if(d.type==='motion'&&d.game===selected&&d.revision===revision){last=performance.now();const {shot,...state}=d;latest=state;deliver(shot?{...d,net:rtt==null?0:rtt/2}:d)}
+}
 function connect(){
  clearTimeout(retry);if(socket)socket.close();
  const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/stream');socket=ws;let opened=false;
- ws.onopen=()=>{if(socket!==ws)return;opened=true;revision=-1;ws.send(JSON.stringify({type:'ping',t:performance.now()}))};
- ws.onmessage=e=>{if(socket!==ws)return;let d;try{d=JSON.parse(e.data)}catch{return}
- if(d.type==='pong'){rtt=Math.round(performance.now()-d.t);ws.send(JSON.stringify({type:'rtt',ms:rtt}));return}
- if(d.type==='options'&&d.game&&d.options){options[d.game]=d.options;if(d.game===selected)deliverOptions();return}
- if(d.type==='game'){select(d.game,d.revision);return}
- if(d.type==='restart'){if(ready&&d.game===selected&&d.revision===revision)frame.contentWindow?.postMessage({channel:'motion-games',packet:{type:'restart'}},location.origin);return}
- if(d.type==='motion'&&d.game===selected&&d.revision===revision){last=performance.now();const {shot,...state}=d;latest=state;deliver(shot?{...d,net:rtt==null?0:rtt/2}:d)}
- };
- // Retry forever: the phone app may be closed, restarting, or briefly off Wi-Fi.
- ws.onclose=()=>{if(socket!==ws)return;latest={...latest,tracked:false};deliver();
-  if(opened)wait('Disconnected · match paused','Reconnecting to your phone…');
-  else wait('Waiting for your phone…','Open Motion Games on your phone, on the same Wi-Fi.');
-  retry=setTimeout(connect,opened?1500:3000)};
+ ws.onopen=()=>{if(socket!==ws)return;opened=true;connected()};
+ ws.onmessage=e=>{if(socket!==ws)return;try{packet(JSON.parse(e.data))}catch{}};
+ ws.onclose=()=>{if(socket!==ws)return;disconnected(opened);retry=setTimeout(connect,opened?1500:3000)};
 }
-connect();
-setInterval(()=>{if(socket?.readyState===WebSocket.OPEN){socket.send(JSON.stringify({type:'ping',t:performance.now()}));if(performance.now()-last>700&&latest.tracked){latest={...latest,tracked:false};deliver()}}},400);
+if(castTransport){castTransport.start({connected,disconnected,packet});}
+else connect();
+// Throttled reacquisition after an OS release or temporary request denial.
+if(!castTransport){setInterval(()=>{if(linked)void wake.retry()},5000);addEventListener('pagehide',()=>wake.setEnabled(false));addEventListener('pageshow',()=>{if(linked)wake.setEnabled(true)})}
+setInterval(()=>{if(linked){send({type:'ping',t:performance.now()});if(performance.now()-last>700&&latest.tracked){latest={...latest,tracked:false};deliver()}}},400);
 // Waiting-screen menu: How to Play overlay and a full-screen toggle (TV browsers often start windowed).
 const howto=$('howto');
 function openHowto(){howto.hidden=false;$('howtoClose').focus()}
