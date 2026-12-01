@@ -1,0 +1,21 @@
+# Cast to TV
+
+Motion Games uses the same local device discovery and Cast v2 transport pattern as Game Night. It does not mirror the phone screen. A dedicated Google Cast Custom Web Receiver renders both games on the television; the phone sends control, game selection, options and restart messages and receives RTT and telemetry. Camera frames and raw landmarks stay on the phone.
+
+## Configure Google Cast
+
+1. Run `dart run tools/build_cast_receiver.dart` from the project root (use an empty output directory).
+2. Host the generated site at the **root of a dedicated HTTPS origin** reachable by the Cast device. Confirm asset redistribution rights and restrict access as permitted by the Cast platform; do not publish unlicensed models. The build command does not deploy anything.
+3. Register a **separate Custom Web Receiver** in the Google Cast SDK Developer Console. Use its HTTPS index URL. Do not reuse Game Night's receiver ID: it points to a different application.
+4. Register your test Cast device and follow the console's test-device setup. Build with `flutter build apk --release --target-platform android-arm64 --dart-define=CAST_APP_ID=YOUR_ID`.
+5. Open **Cast to TV** on the phone's home screen, choose a discovered video-capable Cast device, then choose a game and controls. Stop casting to return to the normal browser display.
+
+Without CAST_APP_ID, the sheet explains that Cast is unconfigured and the local HTTP browser remains available. A Cast device must support Google Cast and WebGL for the games; generic Android TVs may not. The existing TV browser works offline and is the fallback. The Cast receiver needs access to its HTTPS host and the Cast SDK; offline startup is not promised.
+
+## Behaviour and limitations
+
+One active display transport at a time. On Cast connection, the local TV browser connection is released. Motion packets are sent immediately; the TV retains the same simulation and game logic as the browser path. Reconnection resends game/options and a paused state but never replays swings. A phone restart creates a new sequence space and starts a fresh match. The sender uses the existing Game Night TLS approach (accepts the Cast device certificate without device-auth verification): only use on a trusted private LAN. No confidential data should be transmitted.
+
+Google Cast latency is not assumed to match the browser. Benchmark touch and camera input on each physical receiver, including frame rate, RTT, swing timing, game switching, disconnect/reconnect and stop casting. The native Wi-Fi browser is the baseline. The test receiver is not yet registered or hosted by this change. Do not merge or release until Flutter analysis/tests, receiver build and physical testing pass.
+
+Source of reused Cast protocol/discovery code: k1muza/game-night, commit ee9e5a96bf5dfbf62ffef8eb7afbfbef0b8d1b94.

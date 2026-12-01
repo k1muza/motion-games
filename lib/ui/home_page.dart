@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../app_controller.dart';
 import '../games.dart';
 import 'menu_button.dart';
+import 'cast_panel.dart';
 import 'motion_page.dart';
 import 'restart_button.dart';
 import 'theme.dart';
@@ -130,14 +131,25 @@ class _HomePageState extends State<HomePage> {
         ]),
       );
 
+  void _showTv() => _showSheet(context,title:'Cast to TV',builder:(_) => ListenableBuilder(
+        listenable:c,builder:(_,_)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          CastPanel(controller:c.cast),
+          const SizedBox(height:16),
+          const SectionLabel('TV browser (offline)'),
+          if(c.server.castReserved)
+            const Text('Stop casting before connecting a TV browser.',style:TextStyle(color:Palette.muted))
+          else _TvCard(c:c),
+        ])));
+
   void _showSettings() => _showSheet(
         context,
         title: 'Settings',
-        builder: (_) => ListenableBuilder(
+        builder: (sheet) => ListenableBuilder(
           listenable: c,
           builder: (_, _) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const SectionLabel('TV connection'),
-            _TvCard(c: c),
+            OutlinedButton.icon(onPressed: () { Navigator.of(sheet).pop(); _showTv(); }, icon: const Icon(Icons.cast), label: const Text('Cast to TV')),
+            if(!c.server.castReserved) _TvCard(c: c),
             const SizedBox(height: 14),
             const Text('Choose Family or Advanced tennis under Play Game. Camera and tracking options are on the Motion screen.',
                 textAlign: TextAlign.center, style: TextStyle(color: Palette.muted, fontSize: 12)),
@@ -170,11 +182,11 @@ class _HomePageState extends State<HomePage> {
                 Align(
                   alignment: Alignment.centerRight,
                   child: GestureDetector(
-                    onTap: _showSettings,
+                    onTap: _showTv,
                     child: StatusPill(
-                      label: c.server.connected ? 'TV on' : 'No TV',
+                      label: c.server.connected ? 'TV on' : 'Cast to TV',
                       color: c.server.connected ? Palette.accent : Palette.warm,
-                      icon: c.server.connected ? Icons.tv_rounded : Icons.tv_off_rounded,
+                      icon: c.server.connected ? Icons.cast_connected : Icons.cast,
                     ),
                   ),
                 ),
@@ -203,7 +215,7 @@ class _HomePageState extends State<HomePage> {
                         shadows: [Shadow(color: Colors.black87, blurRadius: 8)],
                       )),
                 ),
-                if (!c.server.connected) _TvHint(c: c, onTap: _showSettings),
+                if (!c.server.connected) _TvHint(c: c, onTap: _showTv),
                 const SizedBox(height: 4),
                 _buttons(),
               ]),

@@ -42,6 +42,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : FlutterFragmentActivity() {
+    private var castDiscovery: CastDiscovery? = null
     private val executor = Executors.newSingleThreadExecutor()
     private var sink: EventChannel.EventSink? = null
     private var previewView: PreviewView? = null
@@ -72,6 +73,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        castDiscovery = CastDiscovery(this, engine.dartExecutor.binaryMessenger)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         engine.platformViewsController.registry.registerViewFactory("smash/preview",
             object : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
@@ -347,5 +349,9 @@ class MainActivity : FlutterFragmentActivity() {
         executor.execute { task?.close(); task = null }
     }
     override fun onPause() { super.onPause(); stopCamera(); emit(mapOf("type" to "stopped")) }
+    override fun cleanUpFlutterEngine(engine: FlutterEngine) {
+        castDiscovery?.dispose(); castDiscovery = null
+        super.cleanUpFlutterEngine(engine)
+    }
     override fun onDestroy() { stopCamera(); executor.shutdown(); super.onDestroy() }
 }

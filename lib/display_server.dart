@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 
@@ -9,7 +10,72 @@ class DisplayServer extends ChangeNotifier {
   WebSocket? _display;
   final Map<String, ByteData> _assets = {};
   List<String> addresses = [];
-  bool get connected => _display != null;
+  bool _castReserved = false;
+  void Function(Map<String, dynamic>)? _castSend;
+  bool get browserConnected => _display != null;
+  bool get castReserved => _castReserved;
+  bool get connected => browserConnected || _castSend != null;
+  final String hostSession = List.generate(4, (_) => Random.secure().nextInt(1 << 30).toRadixString(16)).join('-');
+
+  // A single authoritative TV. Reserve Cast before launching so the browser
+  // cannot reconnect and compete for the live command stream.
+  void reserveCast() {
+    _castReserved = true;
+    final previous = _display;
+    _display = null;
+    unawaited(previous?.close());
+    displayRtt = null;
+    telemetry = null;
+    notifyListeners();
+  }
+  void attachCast(void Function(Map<String, dynamic>) send) {
+    _castSend = send;
+    displayRtt = null;
+    notifyListeners();
+    syncCast();
+  }
+  void detachCast() {
+    _castSend = null;
+    displayRtt = null;
+    if (_castReserved) notifyListeners();
+  }
+  void releaseCast() {
+    _castSend = null;
+    _castReserved = false;
+    displayRtt = null;
+    notifyListeners();
+  }
+  void syncCast() {
+    final send = _castSend;
+    if (send == null) return;
+    send(selection);
+    for (final entry in _options.entries) {
+      send({'type':'options','game':entry.key,'options':entry.value});
+    }
+    // Never replay a swing or stale live tracking on reconnection.
+    if (gameSelected) send({..._latest,'tracked':false,'game':game,'revision':revision});
+  }
+  bool _send(Map<String, dynamic> packet) {
+    try {
+      if (_castSend != null) { _castSend!(packet); return true; }
+      final display = _display;
+      if (display == null) return false;
+      display.add(jsonEncode(packet));
+      return true;
+    } catch (_) { return false; }
+  }
+  void receiveCast(Map<String, dynamic> packet) {
+    if (_castSend == null) return;
+    _receive(packet, (p) => _castSend?.call(p));
+  }
+  void _receive(Map<String, dynamic> b, void Function(Map<String, dynamic>) reply) {
+    if(b['type']=='ping' && b['t'] is num) reply({'type':'pong','t':b['t']});
+    if(b['type']=='rtt' && b['ms'] is num) {
+      final ms = (b['ms'] as num).round();
+      if(ms >= 0 && ms <= 10000) {displayRtt=ms;notifyListeners();}
+    }
+    if(b['type']=='telemetry' && b['data'] is Map) {telemetry=Map<String,dynamic>.from(b['data'] as Map);notifyListeners();}
+  }
   int? displayRtt;
   int _id = 0;
   /// Game shown on the phone. The TV only loads it once [gameSelected] is true;
@@ -17,7 +83,7 @@ class DisplayServer extends ChangeNotifier {
   String game = 'tennis';
   bool gameSelected = false;
   int revision = 0;
-  Map<String,dynamic> get selection => {'type':'game','game':gameSelected?game:null,'revision':revision};
+  Map<String,dynamic> get selection => {'type':'game','game':gameSelected?game:null,'revision':revision,'hostSession':hostSession};
   Map<String, dynamic> _latest = {'type':'motion','tracked':false,'calibrated':false,'x':0};
   /// Per-game options chosen on the phone (e.g. tennis play style and CPU level), forwarded to the TV.
   final Map<String, Map<String, Object>> _options = {};
@@ -31,7 +97,7 @@ class DisplayServer extends ChangeNotifier {
   void _sendOptions(String gameId) {
     final o = _options[gameId];
     if (o == null) return;
-    try { _display?.add(jsonEncode({'type':'options','game':gameId,'options':o})); } catch (_) {}
+    _send({'type':'options','game':gameId,'options':o});
   }
   String? get url => addresses.isEmpty || _server==null ? null : 'http://'+addresses.first+':'+_server!.port.toString()+'/';
   Future<void> start({int port=8787}) async {
@@ -59,17 +125,17 @@ class DisplayServer extends ChangeNotifier {
         if (origin!='http://$host' || !WebSocketTransformer.isUpgradeRequest(r)) {
           r.response.statusCode=403; await r.response.close(); return;
         }
-        if (_display != null) { r.response.statusCode=409; await r.response.close(); return; }
-        final ws=await WebSocketTransformer.upgrade(r); _display=ws; ws.pingInterval=const Duration(seconds:5);
+        if (_display != null || _castReserved) { r.response.statusCode=409; await r.response.close(); return; }
+        final ws=await WebSocketTransformer.upgrade(r);
+        if (_castReserved || _display != null) { await ws.close(); return; }
+        _display=ws; ws.pingInterval=const Duration(seconds:5);
         ws.add(jsonEncode(selection));
         for (final id in _options.keys) { _sendOptions(id); }
         if (gameSelected) ws.add(jsonEncode({..._latest,'game':game,'revision':revision}));
         ws.listen((data) {
           try {
             final b=jsonDecode(data as String);
-            if(b['type']=='ping') ws.add(jsonEncode({'type':'pong','t':b['t']}));
-            if(b['type']=='rtt' && b['ms'] is num) {displayRtt=(b['ms'] as num).round();notifyListeners();}
-            if(b['type']=='telemetry' && b['data'] is Map) {telemetry=Map<String,dynamic>.from(b['data'] as Map);notifyListeners();}
+            if (_display == ws && b is Map<String,dynamic>) _receive(b, (p) => ws.add(jsonEncode(p)));
           } catch (_) {}
         },onDone:(){if(_display==ws){_display=null;notifyListeners();}},onError:(Object e){if(_display==ws){_display=null;notifyListeners();}});
         notifyListeners();return;
@@ -91,19 +157,18 @@ class DisplayServer extends ChangeNotifier {
   void motion({required bool tracked,required bool calibrated,required double x,double? z,double? swing,int swingAge=0,String stroke='auto',bool guard=false}) {
     _latest={'type':'motion','tracked':tracked,'calibrated':calibrated,'x':x,'z':?z,'guard':tracked&&calibrated&&guard,'game':game,'revision':revision};
     final packet={..._latest,if(swing!=null && tracked && calibrated) 'shot':{'id':++_id,'power':swing,'stroke':stroke,'age':swingAge}};
-    try{_display?.add(jsonEncode(packet));}catch(_){}
+    _send(packet);
   }
   /// Asks the TV to start a fresh match of the current game. Returns false when no TV is connected.
   bool restart() {
-    final display=_display;
-    if(display==null||!gameSelected)return false;
-    try{display.add(jsonEncode({'type':'restart','game':game,'revision':revision}));return true;}catch(_){return false;}
+    if(!connected||!gameSelected)return false;
+    return _send({'type':'restart','game':game,'revision':revision});
   }
   void selectGame(String id) {
     if (!['tennis','fight'].contains(id)||(gameSelected&&id==game)) return;
     game=id;gameSelected=true;revision++;
     _latest={'type':'motion','tracked':false,'calibrated':false,'x':0,'guard':false,'game':game,'revision':revision};
-    try{_display?.add(jsonEncode(selection));_display?.add(jsonEncode(_latest));}catch(_){}
+    _send(selection);_send(_latest);
     notifyListeners();
   }
   Future<void> stop() async {

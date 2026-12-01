@@ -30,3 +30,7 @@ Install the locally signed APK, start the display server, open its local address
 Browser tests use simulated pose messages. Actual phone latency and TV compatibility need hardware testing. The current LAN connection uses HTTP, and TV wake lock remains unresolved. Release builds use a development signing key until production signing is configured.
 
 [Architecture](docs/ARCHITECTURE.md) · [Assets and licences](docs/ASSETS.md)
+
+## Cast to TV
+
+Use the Cast to TV sheet to choose Google Cast or the offline browser display. Google Cast needs a separate registered Custom Web Receiver and build-time application ID. See [Cast setup](docs/CAST.md).

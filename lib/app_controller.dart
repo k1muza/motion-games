@@ -2,6 +2,10 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'display_server.dart';
+import 'cast/cast.dart';
+import 'cast/cast_discovery.dart';
+import 'cast/cast_session_io.dart';
+import 'cast/cast_store.dart';
 import 'games.dart';
 import 'guard_engine.dart';
 import 'pose_engine.dart';
@@ -14,6 +18,12 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   static const _camera = MethodChannel('smash/camera'), _events = EventChannel('smash/pose');
 
   final engine = PoseEngine(), guardEngine = GuardEngine(), server = DisplayServer();
+  final _castStore = CastSessionStore();
+  late final IoCastController cast = IoCastController(feed: server, discovery: PlatformCastDiscovery(), store: _castStore);
+  Future<void> _recoverCast() async {
+    await _castStore.load();
+    if (!_disposed && cast.status == CastStatus.idle && !server.browserConnected) await cast.recoverLastSession();
+  }
   final _clock = Stopwatch()..start();
   StreamSubscription<dynamic>? _sub;
   Timer? _watchdog, _touchTimer;
@@ -65,6 +75,8 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   AppController() {
     WidgetsBinding.instance.addObserver(this);
     server.addListener(notifyListeners);
+    cast.addListener(notifyListeners);
+    if (castAppId.isNotEmpty) unawaited(_recoverCast());
     _sub = _events.receiveBroadcastStream().listen(_onEvent, onError: (Object e) {
       error = e.toString();
       notifyListeners();
@@ -442,6 +454,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       server.motion(tracked: false, calibrated: false, x: 0);
       notifyListeners();
     } else if (state == AppLifecycleState.resumed) {
+      if (castAppId.isNotEmpty) unawaited(cast.resumeFromBackground());
       if (mode == ControlMode.touch && _touchTimer == null) _startTouchStream();
       if (mode == ControlMode.motion && previewReady && !running) startCamera();
     }
@@ -461,6 +474,8 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     _watchdog?.cancel();
     _touchTimer?.cancel();
     _sub?.cancel();
+    cast.removeListener(notifyListeners);
+    cast.dispose();
     server.removeListener(notifyListeners);
     unawaited(server.stop());
     super.dispose();
