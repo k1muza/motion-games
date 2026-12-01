@@ -1,0 +1,17 @@
+const range=(prefix,n=5)=>Array.from({length:n},(_,i)=>prefix+'_'+String(i).padStart(3,'0')+'.ogg');
+const banks={medium:range('impactPunch_medium'),heavy:range('impactPunch_heavy'),soft:range('impactSoft_heavy'),step:range('footstep_concrete'),swish:['swish_2.wav','swish_3.wav','swish_4.wav'],voice:['fight.ogg','round_1.ogg','round_2.ogg','round_3.ogg','winner.ogg','ready.ogg']};
+export class BrawlAudio{
+ constructor(){this.ctx=null;this.buffers=new Map();this.raw=new Map();this.last=new Map();this.played={};this.failed=[];this.volume=.85;this.decoder=new OfflineAudioContext(1,1,44100);this.loading=this.preload();}
+ async preload(){const queue=Object.values(banks).flat();await Promise.all(Array.from({length:4},async()=>{while(queue.length){const n=queue.shift();let ok=false;for(let attempt=0;attempt<3&&!ok;attempt++){try{let r=await fetch('./assets/audio/'+n);if(!r.ok)throw Error(r.status);const bytes=await r.arrayBuffer();this.raw.set(n,bytes);this.buffers.set(n,await this.decoder.decodeAudioData(bytes.slice(0)));ok=true;}catch(e){}}if(!ok)this.failed.push(n);}}));}
+ async unlock(){try{if(!this.ctx){this.ctx=new AudioContext();this.master=this.ctx.createGain();this.master.gain.value=this.volume;const comp=this.ctx.createDynamicsCompressor();comp.threshold.value=-16;comp.knee.value=14;comp.ratio.value=5;comp.attack.value=.003;comp.release.value=.13;this.master.connect(comp).connect(this.ctx.destination);this.decoding=this.loading;}await this.ctx.resume();await this.decoding;}catch(e){console.warn('Audio unavailable',e);}}
+ setVolume(v){this.volume=v;if(this.master)this.master.gain.setTargetAtTime(v,this.ctx.currentTime,.025);}
+ sample(name,{gain=1,rate=1,pan=0,delay=0}={}){const buffer=this.buffers.get(name);if(!buffer||this.ctx?.state!=='running')return false;let c=this.ctx,s=c.createBufferSource(),g=c.createGain(),p=c.createStereoPanner();s.buffer=buffer;s.playbackRate.value=rate;g.gain.value=gain;p.pan.value=Math.max(-.6,Math.min(.6,pan));s.connect(g).connect(p).connect(this.master);s.start(c.currentTime+delay);this.played[name]=(this.played[name]||0)+1;return true;}
+ pick(bank,opts={}){const a=banks[bank];let i=Math.floor(Math.random()*a.length);if(a.length>1&&i===this.last.get(bank))i=(i+1)%a.length;this.last.set(bank,i);return this.sample(a[i],{...opts,rate:(opts.rate||1)*(.96+Math.random()*.08)});}
+ swing(move,x){this.pick('swish',{gain:move==='kick'?.36:.27,rate:move==='kick'?.91:1.16,pan:x*.17});}
+ impact(move,blocked,x){let pan=x*.17;if(blocked){this.pick('soft',{gain:.84,rate:1.28,pan});this.pick('medium',{gain:.23,rate:1.30,pan,delay:.008});}else if(move==='kick'){this.pick('heavy',{gain:1.1,rate:.81,pan});this.pick('soft',{gain:.72,rate:.78,pan,delay:.009});}else if(move==='punchB'){this.pick('heavy',{gain:1.04,rate:.95,pan});this.pick('soft',{gain:.45,rate:.92,pan,delay:.008});}else{this.pick('medium',{gain:1.05,rate:1.09,pan});this.pick('soft',{gain:.34,rate:1.12,pan,delay:.009});}}
+ dodge(x){this.pick('swish',{gain:.32,rate:1.45,pan:x*.17});}
+ foot(x){this.pick('step',{gain:.24,rate:1.05,pan:x*.17});}
+ ko(x){this.pick('soft',{gain:1.12,rate:.68,pan:x*.17});this.pick('heavy',{gain:.62,rate:.73,pan:x*.17,delay:.025});}
+ announce(n){this.sample(n+'.ogg',{gain:.75});}
+ status(){return {loaded:this.buffers.size,fetched:this.raw.size,failed:this.failed,played:{...this.played},state:this.ctx?.state??'locked'};}
+}

@@ -13,3 +13,6 @@ The local source paths in the manifest point to the retained tennis/assets, figh
 
 - **Home-screen art:** assets/images/ holds resized copies of the project's own artwork in design/ (background, logo, game cards and banners). The phone UI uses them directly, and the display server serves them to the TV at /images/.
 - **Nunito font:** assets/display/fonts/Nunito.ttf (SIL Open Font License 1.1, licence in assets/display/fonts/OFL.txt), used by the phone's menu buttons and the TV shell.
+
+## KayKit Brawl
+Five unarmed KayKit Adventurers fighters (CC0), custom Sunstone Arena, local rendered character portraits and card art. See assets/display/games/brawl/KAYKIT-LICENSE.txt and assets/audio/CREDITS.md within the game directory for sampled audio and soundtrack attribution.

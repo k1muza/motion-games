@@ -36,7 +36,7 @@
 #howto{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:rgba(3,12,26,.72);padding:4vh 4vw}#howto[hidden]{display:none}
 #howto .sheet{width:min(1200px,100%);max-height:100%;overflow:auto;background:#0a1f3d;border:2px solid rgba(56,189,248,.55);border-radius:28px;box-shadow:0 0 4vh rgba(56,189,248,.35);padding:3.4vh 3vw;display:flex;flex-direction:column;gap:2.6vh}
 #howto h2{margin:0;font-size:max(24px,4vh);font-weight:900}
-#howto .games{display:grid;grid-template-columns:1fr 1fr;gap:2vw}
+#howto .games{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2vw}
 #howto article{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:20px;overflow:hidden}
 #howto article img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}
 #howto article div{padding:1.8vh 1.4vw 2.2vh}
@@ -56,7 +56,7 @@
 </style></head><body><iframe id="game" title="Selected motion game" allow="autoplay; fullscreen"></iframe><div id="gameName" hidden></div>
 <section id="wait"><div class="bg" aria-hidden="true"></div><div class="shade" aria-hidden="true"></div>
 <h1 style="margin:0"><img class="logo" src="/images/logo.png" alt="Motion Games"></h1>
-<div class="cards"><img src="/images/card_tennis.png" alt="Smash Tennis"><img src="/images/card_fight.png" alt="Little Knights"></div>
+<div class="cards"><img src="/images/card_tennis.png" alt="Smash Tennis"><img src="/images/card_fight.png" alt="Little Knights"><img src="/images/card_brawl.png" alt="KayKit Brawl"></div>
 <nav class="menu" aria-label="Menu">
  <button class="mg-btn" id="howtoBtn" type="button"><span class="q" aria-hidden="true">?</span>How to Play</button>
  <button class="mg-btn" id="fullscreenBtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a1.5 1.5 0 0 1-1.5-1.5V4A1.5 1.5 0 0 1 4 2.5h3.5a1.5 1.5 0 0 1 0 3h-2v2A1.5 1.5 0 0 1 4 9Zm16 0a1.5 1.5 0 0 1-1.5-1.5v-2h-2a1.5 1.5 0 0 1 0-3H20A1.5 1.5 0 0 1 21.5 4v3.5A1.5 1.5 0 0 1 20 9ZM7.5 21.5H4A1.5 1.5 0 0 1 2.5 20v-3.5a1.5 1.5 0 0 1 3 0v2h2a1.5 1.5 0 0 1 0 3Zm12.5 0h-3.5a1.5 1.5 0 0 1 0-3h2v-2a1.5 1.5 0 0 1 3 0V20a1.5 1.5 0 0 1-1.5 1.5Z"/></svg><span id="fullscreenLabel">Full Screen</span></button>
@@ -70,7 +70,7 @@
    <p><b>Touch:</b> Tap SWING on your phone when the ring closes on the ball.</p></div></article>
   <article><img src="/images/banner_fight.jpg" alt=""><div><h3>Little Knights</h3>
    <p><b>Motion:</b> Side-step to move. Swing your sword hand to attack. Raise your free hand near your chest to guard.</p>
-   <p><b>Touch:</b> Slide to move, ATTACK to strike, hold GUARD to block.</p></div></article>
+   <p><b>Touch:</b> Slide to move, ATTACK to strike, hold GUARD to block.</p></div></article><article><img src="/images/banner_brawl.jpg" alt=""><div><h3>KayKit Brawl</h3><p><b>Motion:</b> Side-step, swing gently to punch, raise your free hand to guard.</p><p><b>Touch:</b> Move, punch, uppercut, kick, dodge or guard.</p></div></article>
  </div>
  <div class="foot"><span>Pick a game on your phone, then choose Motion or Touch. Keep clear of furniture and use gentle movements.</span>
   <button class="mg-btn mg-btn--primary" id="howtoClose" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.6v12.8c0 .9 1 1.4 1.7.9l9.4-6.4a1.1 1.1 0 0 0 0-1.8L9.7 4.7C9 4.2 8 4.7 8 5.6Z"/></svg>Got it</button></div>

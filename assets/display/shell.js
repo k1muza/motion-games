@@ -1,7 +1,7 @@
 import {createGameAudio} from './audio.js';
 import {createScreenWakeLock} from './wake-lock.js';
 const $=id=>document.getElementById(id),frame=$('game');
-const routes={tennis:'/games/tennis/index.html',fight:'/games/fight/index.html'},names={tennis:'Smash Tennis',fight:'Little Knights'};
+const routes={tennis:'/games/tennis/index.html',fight:'/games/fight/index.html',brawl:'/games/brawl/index.html'},names={tennis:'Smash Tennis',fight:'Little Knights',brawl:'KayKit Brawl'};
 const idle=()=>({type:'motion',tracked:false,calibrated:false,x:0,guard:false});
 let socket=null,selected=null,ready=false,revision=-1,latest=idle(),last=0,retry=0,toast=0,rtt=null,hostSession=null,linked=false;
 const castTransport=window.motionTransport;
@@ -13,13 +13,13 @@ const gameAudio=createGameAudio({enabled:!audioTest,onChange:s=>{
  if(button){button.textContent=s.state==='unsupported'?'Audio unavailable':s.muted?'Unmute':s.state==='running'?'Mute':'Enable sound';button.disabled=s.state==='unsupported';button.setAttribute('aria-pressed',String(s.muted))}
  if(music){music.textContent=s.music?'Music on':'Music off';music.setAttribute('aria-pressed',String(s.music))}
  if(fx){fx.textContent=s.effects?'Effects on':'Effects off';fx.setAttribute('aria-pressed',String(s.effects))}
- if(ready)deliver({type:'audio-state',effects:s.effects});
+ if(ready)deliver({type:'audio-state',effects:s.effects,music:s.music,muted:s.muted,unlocked:s.state==='running'});
 }});
 function saveAudio(){try{const s=gameAudio.status();localStorage.setItem('motion-audio',JSON.stringify({music:s.music,effects:s.effects,muted:s.muted}))}catch{}}
 gameAudio.setMusic(audioPrefs.music);gameAudio.setEffects(audioPrefs.effects);gameAudio.setMuted(audioPrefs.muted);
 window.motionAudioUnlock=()=>gameAudio.unlock();
 if(audioTest){$('audioControls').hidden=true}else{
- const activate=()=>{void gameAudio.unlock()};
+ const activate=()=>{void gameAudio.unlock();if(selected==='brawl'&&ready)try{frame.contentWindow.brawl?.unlockEmbeddedAudio()}catch{}};
  $('audioToggle').onclick=()=>{const s=gameAudio.status();if(s.state!=='running'){gameAudio.setMuted(false);activate()}else gameAudio.setMuted(!s.muted);saveAudio()};
  $('musicToggle').onclick=()=>{gameAudio.setMusic(!gameAudio.status().music);activate();saveAudio()};
  $('effectsToggle').onclick=()=>{gameAudio.setEffects(!gameAudio.status().effects);activate();saveAudio()};
@@ -59,7 +59,7 @@ addEventListener('message',e=>{if(e.source!==frame.contentWindow||e.origin!==loc
  if(e.data.type==='telemetry'){send({type:'telemetry',game:selected,data:e.data.data});return}
  if(e.data.type==='sound'){if(ready&&linked&&typeof e.data.kind==='string')gameAudio.effect(selected,e.data.kind,Number(e.data.power));return}
  if(e.data.type==='audio-effects'){gameAudio.setEffects(e.data.enabled===true);saveAudio();return}
- if(e.data.type!=='ready')return;ready=true;deliverOptions();deliver();deliver({type:'audio-state',effects:gameAudio.status().effects})});
+ if(e.data.type!=='ready')return;ready=true;deliverOptions();deliver();deliver({type:'audio-state',...gameAudio.status(),unlocked:gameAudio.status().state==='running'})});
 function connected(){linked=true;gameAudio.setTheme(selected||'home');revision=-1;rtt=null;send({type:'ping',t:performance.now()});if(!castTransport)wake.setEnabled(true)}
 // Keep the game theme through a reconnect; only unload() returns to the home music.
 function disconnected(opened=true){linked=false;wake.setEnabled(false);latest={...latest,tracked:false};deliver();

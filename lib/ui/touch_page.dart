@@ -237,6 +237,14 @@ class _Actions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (context, cons) {
+      if (game.id == 'brawl') {
+        final size = (cons.maxHeight * .34).clamp(58.0, 100.0).toDouble();
+        return Center(child: Wrap(alignment:WrapAlignment.center,spacing:10,runSpacing:8,children:[
+          for(final move in const [('PUNCH','punchA'),('UPPER','punchB'),('KICK','kick'),('DODGE','dodge')])
+            _ActionButton(size:size,label:move.$1,icon:Icons.flash_on,colors:game.colors,onDown:()=>c.touchAction(stroke:move.$2)),
+          _ActionButton(size:size,label:'GUARD',icon:Icons.shield_rounded,colors:const [Color(0xff60a5fa),Color(0xff1e40af)],onDown:()=>c.setTouchGuard(true),onUp:()=>c.setTouchGuard(false)),
+        ]));
+      }
       if (!game.hasGuard) {
         final size = (cons.maxHeight * .8).clamp(120.0, 230.0).toDouble();
         return Center(

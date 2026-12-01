@@ -28,7 +28,7 @@ for entry in MANIFEST:
         missing.append(entry['path'])
         continue
     if not args.check:
-        source = args.legacy_root / entry['legacy_path'] if args.legacy_root else args.projects_root / entry['source_path']
+        source = args.legacy_root / entry['legacy_path'] if args.legacy_root and entry.get('legacy_path') else args.projects_root / entry['source_path']
         if source and source.is_file() and digest(source) == entry['sha256']:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)

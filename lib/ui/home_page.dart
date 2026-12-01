@@ -10,8 +10,8 @@ import 'theme.dart';
 import 'touch_page.dart';
 
 /// Artwork for the home screen, keyed by game id.
-const _cardArt = {'tennis': 'assets/images/card_tennis.png', 'fight': 'assets/images/card_fight.png'};
-const _bannerArt = {'tennis': 'assets/images/banner_tennis.jpg', 'fight': 'assets/images/banner_fight.jpg'};
+const _cardArt = {'tennis': 'assets/images/card_tennis.png', 'fight': 'assets/images/card_fight.png', 'brawl': 'assets/images/card_brawl.png'};
+const _bannerArt = {'tennis': 'assets/images/banner_tennis.jpg', 'fight': 'assets/images/banner_fight.jpg', 'brawl': 'assets/images/banner_brawl.jpg'};
 const _sheetColor = Color(0xff0a1f3d);
 const _glowBlue = Color(0xff38bdf8);
 
@@ -59,6 +59,18 @@ class _HomePageState extends State<HomePage> {
         context,
         title: 'How do you want to play?',
         builder: (sheet) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          if (c.game.id == 'brawl') ...[
+            ListenableBuilder(listenable:c,builder:(_,_)=>Column(children:[
+              for (final player in [1,2]) DropdownButtonFormField<String>(
+                initialValue: player == 1 ? c.brawlP1 : c.brawlP2,
+                decoration: InputDecoration(labelText:'Player $player fighter'),
+                items: AppController.brawlFighters.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),
+                onChanged:(v)=>player==1?c.setBrawlOptions(player1:v):c.setBrawlOptions(player2:v),
+              ),
+              SwitchListTile(title:const Text('CPU opponent'),value:c.brawlCpu,onChanged:(v)=>c.setBrawlOptions(cpu:v)),
+            ])),
+            const SizedBox(height: 14),
+          ],
           if (c.game.hasPlayStyles) ...[
             _PlayStylePicker(c: c),
             const SizedBox(height: 14),

@@ -351,7 +351,7 @@ class DisplayServer extends ChangeNotifier {
       final path=r.uri.path=='/'?'/index.html':r.uri.path;
       final bytes=_assets[path];
       if(bytes==null){r.response.statusCode=404;await r.response.close();return;}
-      final mime=path.endsWith('.js')?'text/javascript':path.endsWith('.html')?'text/html':path.endsWith('.css')?'text/css':path.endsWith('.json')?'application/json':path.endsWith('.glb')?'model/gltf-binary':path.endsWith('.png')?'image/png':path.endsWith('.jpg')?'image/jpeg':path.endsWith('.ttf')?'font/ttf':'application/octet-stream';
+      final mime=path.endsWith('.js')?'text/javascript':path.endsWith('.html')?'text/html':path.endsWith('.css')?'text/css':path.endsWith('.json')?'application/json':path.endsWith('.glb')?'model/gltf-binary':path.endsWith('.png')?'image/png':path.endsWith('.jpg')?'image/jpeg':path.endsWith('.ttf')?'font/ttf':path.endsWith('.ogg')?'audio/ogg':path.endsWith('.wav')?'audio/wav':'application/octet-stream';
       r.response.headers.set('Content-Type',mime);
       r.response.headers.set('Cache-Control','no-cache');
       r.response.contentLength=bytes.lengthInBytes;
@@ -372,7 +372,7 @@ class DisplayServer extends ChangeNotifier {
     return _send({'type':'restart','game':game,'revision':revision});
   }
   void selectGame(String id) {
-    if (!['tennis','fight'].contains(id)||(gameSelected&&id==game)) return;
+    if (!['tennis','fight','brawl'].contains(id)||(gameSelected&&id==game)) return;
     game=id;gameSelected=true;revision++;
     _latest={'type':'motion','tracked':false,'calibrated':false,'x':0,'guard':false,'game':game,'revision':revision};
     _send(selection);_send(_latest);

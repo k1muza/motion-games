@@ -55,5 +55,269 @@
     "source_url": "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
     "distribution": "included for restricted development; review upstream licence before public redistribution",
     "source_path": "tennis/prototype/public/vendor/mediapipe/pose_landmarker_lite.task"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/arena.glb",
+    "sha256": "eab0692a55044d1e36caec12fff9913b77e1c5a63a9020f29b193e844e4bea9b",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/arena.glb"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/fast-battle.wav",
+    "sha256": "4e9614d4bc07e91e4d279199fbef4ab1b02ec190e4c47f5d1741e44b25e87ba9",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/fast-battle.wav"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/fight.ogg",
+    "sha256": "fc16c61cd474da6c80fffe34fb3bfcee79b754fcc345bd916b0e66a826695e89",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/fight.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/footstep_concrete_000.ogg",
+    "sha256": "d7267e183067757c92c169de2a379abea592cfca6b39bb2e8feea15221ad79fe",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/footstep_concrete_000.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/footstep_concrete_001.ogg",
+    "sha256": "507a75eb19b897087855a3be3cf11a12d7fa37d143ad535eeebe0b8031c7325d",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/footstep_concrete_001.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/footstep_concrete_002.ogg",
+    "sha256": "b21fa546d74941196b25da8a20b7010abd8c05c4fcf93545d1f344e66a664e13",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/footstep_concrete_002.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/footstep_concrete_003.ogg",
+    "sha256": "8b513c2f0316324060b9174b8f28df6c2147418c506e6a53b77f18e149a5547b",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/footstep_concrete_003.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/footstep_concrete_004.ogg",
+    "sha256": "24dd8db2413e5b81ad181e1205c12a1c7801da5f85715d471b92a4b2f632e45e",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/footstep_concrete_004.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/hard-battle.ogg",
+    "sha256": "f26e56b12a10811403dfb1ae3c23a9af4ec0721fcbdb17001b2888917efdd36e",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/hard-battle.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/heavy-battle.ogg",
+    "sha256": "4db07e3d7c7ed1bc662cea9481b87d53ad29c105dd921d1006373242bf459b8d",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/heavy-battle.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/impactPunch_heavy_000.ogg",
+    "sha256": "b33a8f14068aec24ec69ba85e5e87fdc41228975f6a1a3e44a6e7d6fc3d9f8d8",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/impactPunch_heavy_000.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/impactPunch_heavy_001.ogg",
+    "sha256": "f92f5cb6ba4ff2766497292ffd90865654317eeca976f5652e0708dbdcdc0dd9",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/impactPunch_heavy_001.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/impactPunch_heavy_002.ogg",
+    "sha256": "7993dd4c156b9979ad69f17be5ebe31850b16039a3857f8477141be54dfee1b3",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/impactPunch_heavy_002.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/impactPunch_heavy_003.ogg",
+    "sha256": "4ab53b26f4ea575120dcc1348526c9e0db2afc6af7a442aa0489bdead2ca80b6",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/impactPunch_heavy_003.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/impactPunch_heavy_004.ogg",
+    "sha256": "f4c0c3eb8ab6517583b8218ed03f28923d1b687379aab4c1d5a6d4c10cf8e500",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/impactPunch_heavy_004.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/impactPunch_medium_000.ogg",
+    "sha256": "486988aa2d6440ffc4c62a0e8ccf3c23673ba84424bd4723378d451b7255eb5c",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/impactPunch_medium_000.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/impactPunch_medium_001.ogg",
+    "sha256": "e71d23abcc3f10d9d6bc9615b2a431fff70b12333a5fcdd9964457564ace4349",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/impactPunch_medium_001.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/impactPunch_medium_002.ogg",
+    "sha256": "6492f9ccbc8d24dcef607bb1b48790b7870961474561f7fe5601e1c73a3018ef",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/impactPunch_medium_002.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/impactPunch_medium_003.ogg",
+    "sha256": "2d7c719c05999e0532f4384e1018e04cd916db715140bf16dee2dff3f820e908",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/impactPunch_medium_003.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/impactPunch_medium_004.ogg",
+    "sha256": "4a256878a3afb994ec9a4399336687748e68c7c136872c08c9c797d8c4e2464a",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/impactPunch_medium_004.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/impactSoft_heavy_000.ogg",
+    "sha256": "49e7ca88743fca974bb8676ea138b751cfd8f9033b5e7af8736c2a215d6edbc1",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/impactSoft_heavy_000.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/impactSoft_heavy_001.ogg",
+    "sha256": "4d0096364ba9e46119d2ff6df493fdc101bd2e1efae061da5e5f77a53b3fdcb6",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/impactSoft_heavy_001.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/impactSoft_heavy_002.ogg",
+    "sha256": "d130ae541951243d3f6ed963d0057450a445ffe117fbf9a084d34eb1635cb563",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/impactSoft_heavy_002.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/impactSoft_heavy_003.ogg",
+    "sha256": "d00286a2dc62ee5cb4d42bf56120e7050a855f69e655fc1294410aadd337eba3",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/impactSoft_heavy_003.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/impactSoft_heavy_004.ogg",
+    "sha256": "e008f0b6b14f62339c8fe9f9b45cbd6317ba4f66604c4899053b8017020a36f0",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/impactSoft_heavy_004.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/ready.ogg",
+    "sha256": "9d72b8c1529384edbf075eaf0f37b41b6087a2528d916b6fb6ac40d864470570",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/ready.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/round_1.ogg",
+    "sha256": "cb553cdc365409f927a659088ff08a47bcc20a20a4a113ac1a0e8d325b394df7",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/round_1.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/round_2.ogg",
+    "sha256": "0ab798f390fcdbc58d5062fdac62ded70191ce20a7d459d2c78309ce6912408d",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/round_2.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/round_3.ogg",
+    "sha256": "1c5e74232f32dbe3e28556e17f485badaed777f0961b0f688523757ee59494b9",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/round_3.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/swish_2.wav",
+    "sha256": "690725fd44a99a4abd32d59c0efe8e28486afb564d3f5710cca75a2c786cf0f1",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/swish_2.wav"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/swish_3.wav",
+    "sha256": "7767c7b6ba063d8d5de6e05ba29c037af5c4a19d02b00b6b5ff398f72732e1c9",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/swish_3.wav"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/swish_4.wav",
+    "sha256": "a53382f21d9c7e4d7a1d6e8cddc9ce9779740f9ad2ba4d9012ee20318c04f24c",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/swish_4.wav"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/urban-battle.ogg",
+    "sha256": "9d0e762c08eb4f0d492a3a59553f235477ca0d43d204a2bb90f882598eb68c42",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/urban-battle.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/audio/winner.ogg",
+    "sha256": "109cf00bedc2dc6579dac8096c9026c66f5946074bf3d1586bc09366b6581357",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/audio/winner.ogg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/characters/Barbarian-playable.glb",
+    "sha256": "794f011d1bbb921145806491b524e75c870a166707549abfe0eb04c15a99c71e",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/characters/Barbarian-playable.glb"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/characters/Knight-playable.glb",
+    "sha256": "cfc4002da06396c736e7a543bf11db1c6521fc4709dd84e0e915677393d564fe",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/characters/Knight-playable.glb"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/characters/Mage-playable.glb",
+    "sha256": "e20316e5b0a4121794f85efb10641f3a9645d0f9b18013eb7959afb7958f2022",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/characters/Mage-playable.glb"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/characters/Rogue-playable.glb",
+    "sha256": "374cdef90c8b963f0cc9f5ed578d0d7ecdfc25bc7aaa82d3e916aba12d3645b2",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/characters/Rogue-playable.glb"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/characters/Rogue_Hooded-playable.glb",
+    "sha256": "e496b455cd06628799dbc34bb8545a599ec03514f25618f833d6955666f293d9",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/characters/Rogue_Hooded-playable.glb"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/portraits/Barbarian.jpg",
+    "sha256": "d10306816fe8e62e0ffbeb3a28236630c917ab38ca0ecd91ea98423adcac0f92",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/portraits/Barbarian.jpg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/portraits/Knight.jpg",
+    "sha256": "4afc445c8845a164379201354ec619488be031150a1a0c1c239c8686edfa256b",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/portraits/Knight.jpg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/portraits/Mage.jpg",
+    "sha256": "54ce7c8f8993ec91288aedaabcb6f9d900aa1967e63486e5aea5e8e8ea545e0d",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/portraits/Mage.jpg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/portraits/Rogue.jpg",
+    "sha256": "4ebb67202d591553a84b0d7bbbeda5ae4b1e7bf679f2d773fcd1f99e057aa067",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/portraits/Rogue.jpg"
+  },
+  {
+    "path": "assets/display/games/brawl/assets/portraits/Rogue_Hooded.jpg",
+    "sha256": "3a51ec2c83735907acecb15824b898c45ded552db0f25ef74db067a3ff85db3d",
+    "distribution": "local game runtime; see KayKit licence and audio credits",
+    "source_path": "kaykit-brawl/assets/portraits/Rogue_Hooded.jpg"
   }
 ]

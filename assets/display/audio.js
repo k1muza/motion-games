@@ -60,7 +60,7 @@ export function createGameAudio({AudioContextClass=globalThis.AudioContext||glob
   const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=b;s.playbackRate.value=rate;g.gain.value=amp;s.connect(g);g.connect(bus);track(s,g,bus);s.start(at);
  }
  function schedule(){
-  if(ctx?.state!=='running'||!active||muted||!music)return;
+  if(ctx?.state!=='running'||!active||muted||!music||theme==='brawl')return;
   if(next<ctx.currentTime-.08)next=ctx.currentTime+.025;
   while(next<ctx.currentTime+.14){
    const s=musicStep(theme,step++),b=s.beat,k=s.k;
@@ -73,7 +73,7 @@ export function createGameAudio({AudioContextClass=globalThis.AudioContext||glob
  }
  function refresh(){
   gain(master,muted||!active?0:.8);gain(musicBus,music?.35:0);gain(fxBus,effects?.95:0);
-  if(active&&!muted&&music&&ctx?.state==='running'){if(timer===null){next=ctx.currentTime+.035;schedule();timer=setInterval(schedule,45)}}else stopMusic();
+  if(active&&!muted&&music&&theme!=='brawl'&&ctx?.state==='running'){if(timer===null){next=ctx.currentTime+.035;schedule();timer=setInterval(schedule,45)}}else stopMusic();
   report();
  }
  function build(){
@@ -90,7 +90,7 @@ export function createGameAudio({AudioContextClass=globalThis.AudioContext||glob
   const p=clamp(Number.isFinite(power)?power:.65,0,1);sample(name,ctx.currentTime,.72+p*.3,.93+p*.14,fxBus,sequence++%3);
  }
  return {status,unlock,effect,
-  setTheme(v){if(songs[v]&&v!==theme){stopMusic();theme=v;step=0;refresh()}},
+  setTheme(v){if((songs[v]||v==='brawl')&&v!==theme){stopMusic();theme=v;step=0;refresh()}},
   setMusic(v){music=!!v;refresh()},setEffects(v){effects=!!v;refresh()},setMuted(v){muted=!!v;refresh()},setActive(v){active=!!v;refresh()},
   dispose(){stopMusic();for(const v of voices)try{v.stop()}catch{};voices.clear();buffers.clear();const old=ctx;ctx=null;if(old)void old.close().catch(()=>{})}
  };
