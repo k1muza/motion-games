@@ -217,7 +217,7 @@ class CastChannel {
     Duration timeout = const Duration(seconds: 8),
   }) async {
     final socket = await connector(host, port).timeout(timeout);
-    socket.setOption(SocketOption.tcpNoDelay, true);
+    try { socket.setOption(SocketOption.tcpNoDelay, true); } catch (_) { /* Best effort. */ }
     final channel = CastChannel._(
       socket,
       senderId:

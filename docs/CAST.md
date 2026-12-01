@@ -19,3 +19,7 @@ One active display transport at a time. On Cast connection, the local TV browser
 Google Cast latency is not assumed to match the browser. Benchmark touch and camera input on each physical receiver, including frame rate, RTT, swing timing, game switching, disconnect/reconnect and stop casting. The native Wi-Fi browser is the baseline. The test receiver is not yet registered or hosted by this change. Do not merge or release until Flutter analysis/tests, receiver build and physical testing pass.
 
 Source of reused Cast protocol/discovery code: k1muza/game-night, commit ee9e5a96bf5dfbf62ffef8eb7afbfbef0b8d1b94.
+
+## Tests
+
+Run `node --test tools/cast_receiver_test.mjs` for simulated Cast receiver lifecycle and sender isolation. Run `flutter test test/display_server_test.dart` for the shared transport contract, then `flutter analyze` and the full existing test suite. Simulations do not validate actual Cast SDK compatibility or on-device performance.

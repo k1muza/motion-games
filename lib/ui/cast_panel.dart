@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../cast/cast.dart';
 import 'theme.dart';
@@ -10,10 +11,23 @@ class CastPanel extends StatefulWidget {
 }
 class _CastPanelState extends State<CastPanel> {
   CastController get c => widget.controller;
+  bool _scanHeld = false;
   @override
-  void initState() { super.initState(); if (castAppId.isNotEmpty) c.startScan(); }
+  void initState() {
+    super.initState();
+    if (castAppId.isNotEmpty) WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _scanHeld = true;
+      c.startScan();
+    });
+  }
   @override
-  void dispose() { if (castAppId.isNotEmpty) c.stopScan(); super.dispose(); }
+  void dispose() {
+    // Avoid notifying the enclosing bottom sheet while Flutter is unmounting it.
+    final controller = c;
+    if (_scanHeld) scheduleMicrotask(controller.stopScan);
+    super.dispose();
+  }
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable:c,

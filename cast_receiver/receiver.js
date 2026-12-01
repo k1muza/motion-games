@@ -30,7 +30,7 @@
         // A receiver is controlled by one phone; the selected sender must first
         // send its game selection. Other senders cannot inject motion packets.
         if (!owner) {
-          if (p.type !== 'game') return;
+          if (p.type !== 'game' || ![null,'tennis','fight'].includes(p.game) || !Number.isInteger(p.revision)) return;
           owner = event.senderId;
           clearTimeout(idleTimer);
           on.connected();
@@ -42,7 +42,13 @@
       const types = framework.system.EventType;
       context.addEventListener(types.SENDER_CONNECTED, event => send(event.senderId, {type:'sync'}));
       context.addEventListener(types.SENDER_DISCONNECTED, event => {
-        if (event.senderId === owner) lost();
+        if (event.senderId !== owner) return;
+        lost();
+        // A replacement transport may have connected before the old one was
+        // declared lost. Ask remaining senders for a fresh selection.
+        for (const sender of context.getSenders()) {
+          if (sender.id !== event.senderId) send(sender.id, {type:'sync'});
+        }
       });
       const options = new framework.CastReceiverOptions();
       options.customNamespaces = {};
