@@ -56,7 +56,7 @@ function inputs(i){
   const free=!['attack','dodge','hit_reaction','defeat'].includes(p.state);
   if(attackPending&&performance.now()-attackPending.at>400)attackPending=null;
   const shot=free?attackPending:null;if(shot)attackPending=null;
-  return {...keyboard,left:delta<-.10,right:delta>.10,target,attack:!!shot||keyboard.attack,guard:cameraGuard&&!shot||keyboard.guard,power:shot?.power??.65};
+  return {...keyboard,left:delta<-.10,right:delta>.10,target,attack:!!shot||keyboard.attack,guard:cameraGuard&&!shot||keyboard.guard,power:shot?.power??.65,lag:shot?shot.age+performance.now()-shot.at:undefined};
  }
  if(i===1&&cpu){
   const gap=Math.abs(other.x-p.x);
@@ -74,7 +74,7 @@ addEventListener('message',e=>{
  if(d?.type!=='motion')return;
  cameraLive=d.tracked===true&&d.calibrated===true;cameraX=Number(d.x)||0;cameraGuard=cameraLive&&d.guard===true;
  if(!cameraLive){attackPending=null;ext[0]={}}
- else if(d.shot&&d.shot.id>lastShot){lastShot=d.shot.id;attackPending={power:THREE.MathUtils.clamp(Number(d.shot.power)||.65,.15,1),at:performance.now()}}
+ else if(d.shot&&d.shot.id>lastShot){lastShot=d.shot.id;attackPending={power:THREE.MathUtils.clamp(Number(d.shot.power)||.65,.15,1),age:Math.max(0,Number(d.shot.age)||0),at:performance.now()}}
  $('motionStatus').textContent=cameraLive?'LIVE · '+(cameraGuard?'Shield raised':'Camera controls'):'Tracking paused · return to frame';
 });
 
@@ -86,6 +86,17 @@ function endRound(winner){phase='end';phaseTime=3; if(winner!==null){wins[winner
 // Weapon reach measured from evaluated Blender mesh during the strike, in arena units.
 // A 2.5D body envelope accounts for the opponent's torso and armour.
 const attackReachProfiles=[[[0.333333, 0.3821], [0.366667, 0.7538], [0.4, 1.9984], [0.433333, 1.9252], [0.466667, 1.372], [0.5, 0.8322]], [[0.333333, 0.2913], [0.366667, 0.7037], [0.4, 2.0984], [0.433333, 2.1152], [0.466667, 0.97], [0.5, 0.8638]]];
+// A camera slash reaches the TV after pose detection and Wi-Fi delay, and the blade only connects about
+// 0.38 s into the clip. Start that swing part-way through its wind-up (by the measured lag) and play it a
+// little faster so the clash and its sound land close to the player's real arm motion.
+const cameraAttackRate=1.2,maxAttackSkip=.18;
+function startAttack(p,a){
+ p.attackPower=a.power??.65;setState(p,'attack',1);
+ const live=a.lag!==undefined,skip=live?THREE.MathUtils.clamp(a.lag/1000,0,maxAttackSkip):0;
+ p.attackRate=live?cameraAttackRate:1;p.time=1-skip;
+ if(p.current){p.current.time=skip;p.current.setEffectiveTimeScale(p.attackRate)}
+ sound('swing',p.attackPower);
+}
 function strikeReach(p,t){
  const a=attackReachProfiles[p.i];
  if(t<a[0][0]||t>a[a.length-1][0])return 0;
@@ -102,9 +113,9 @@ function update(dt){if(!ready)return;
  else if(phase==='fight'){phaseTime-=dt;if(phaseTime<=0)$('notice').textContent='';remaining=Math.max(0,remaining-dt);
  aiClock-=dt;if(cpu&&aiClock<=0){const p=players[1],o=players[0],gap=Math.abs(p.x-o.x);aiClock=.25+Math.random()*.3;aiAction={guard:o.state==='attack'&&gap<2.2&&Math.random()<.65,attack:gap<1.9&&p.state!=='attack'&&Math.random()<.65}}const commands=players.map(p=>inputs(p.i));const hits=[];
  players.forEach((p,i)=>{const a=commands[i],other=players[1-i];p.face=other.x>=p.x?1:-1;const locked=['attack','dodge','hit_reaction','defeat'].includes(p.state);p.guard=false;
- if(locked){p.time-=dt;if(p.state==='attack'&&!p.hit){const reach=strikeReach(p,1-p.time);if(reach>0&&Math.abs(p.x-other.x)<=reach&&other.state!=='dodge'){p.hit=true;hits.push([p,other])}}
+ if(locked){p.time-=dt*(p.state==='attack'?p.attackRate||1:1);if(p.state==='attack'&&!p.hit){const reach=strikeReach(p,1-p.time);if(reach>0&&Math.abs(p.x-other.x)<=reach&&other.state!=='dodge'){p.hit=true;hits.push([p,other])}}
  if(p.state==='dodge'&&p.time>.9)p.x-=p.face*dt*1.45;if(p.time<=0&&p.state!=='defeat')setState(p,'idle')}
- else if(a.attack&&!p.held.attack){p.attackPower=a.power??.65;setState(p,'attack',1);sound('swing',p.attackPower)}
+ else if(a.attack&&!p.held.attack)startAttack(p,a)
  else if(a.dodge&&!p.held.dodge){setState(p,'dodge',1.45);sound('dodge')}
  else if(a.guard){p.guard=true;if(p.state!=='guard')setState(p,'guard')}
  else {const v=(a.right?1:0)-(a.left?1:0);const backwards=v*p.face<0;const target=backwards?'retreat':'run';const speed=backwards?.90:1.65;const travel=a.target===undefined?speed*dt:Math.min(speed*dt,Math.abs(a.target-p.x));const nextX=THREE.MathUtils.clamp(p.x+v*travel,-2.75,2.75);if(v&&Math.abs(nextX-p.x)>1e-6&&(!(!backwards&&Math.abs(other.x-p.x)<=.801))){p.x=nextX;if(p.state!==target)setState(p,target)}else if(p.state!=='idle')setState(p,'idle')}

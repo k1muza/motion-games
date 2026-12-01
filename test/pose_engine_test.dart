@@ -33,5 +33,24 @@ void main(){
   expect(count(calibrated()),1);
   expect(count(calibrated()..rearmMs=600),greaterThan(1));
  });
+ test('Little Knights: a still player with noisy landmarks never attacks, a real slash does',(){
+  // Fight configuration from AppController: position play, any direction, single-frame confirm, re-arm.
+  PoseEngine knight(){final e=calibrated();e.anyDirection=true;e.fastConfirm=true;e.rearmMs=600;return e;}
+  var seed=7;double noise(double a){seed=(seed*1103515245+12345)&0x7fffffff;return (seed/0x7fffffff*2-1)*a;}
+  PoseFrame still(int t){
+   final pts=[for(final p in frame(t).points) [...p]];
+   // MediaPipe hips flicker far more than shoulders; wrist and elbow wobble a little on their own.
+   for(final i in [23,24]){pts[i][0]+=noise(.035);pts[i][1]+=noise(.035);}
+   for(final i in [11,12]){pts[i][0]+=noise(.006);pts[i][1]+=noise(.006);}
+   pts[14]=[.66+noise(.012),.33+noise(.012),0,.95];pts[16][0]+=noise(.018);pts[16][1]+=noise(.018);
+   return PoseFrame.fromMap({'timestamp':t,'latency':20,'width':480,'height':360,'points':pts});
+  }
+  final e=knight();var n=0;
+  for(int t=1100;t<16100;t+=70){if(e.update(still(t)).swing!=null)n++;}
+  expect(n,0);
+  final s=knight();s.update(chop(1100,0,0));var hit=false;
+  for(final (i,t) in [1210,1320,1430].indexed){hit|=s.update(chop(t,-.04*(i+1),.10*(i+1))).swing!=null;}
+  expect(hit,true);
+ });
  test('one frame wrist spike and reversal rejected',(){final e=calibrated();e.update(frame(1100));expect(e.update(frame(1200,wrist:-.30)).swing,isNull);expect(e.update(frame(1300)).swing,isNull);});
 }

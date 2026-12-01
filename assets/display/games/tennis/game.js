@@ -330,10 +330,10 @@ function familySwing(p,power=.65,age=0,net=0){
  power=clamp(power,.15,1);
  if(state.phase==='ready'){
   if(p.i!==state.server||p.strike)return false;
-  sound('whoosh');const ok=stroke(p,'serve',power,false);if(ok)p.strike.assisted=true;return ok;
+  const ok=stroke(p,'serve',power,false);if(ok)p.strike.assisted=true;return ok;
  }
  if(p.pending||(p.strike&&!(p.strike.whiff&&!p.strike.hit)))return false;
- sound('whoosh');$('shotcue').classList.remove('ack');void $('shotcue').offsetWidth;$('shotcue').classList.add('ack');
+ $('shotcue').classList.remove('ack');void $('shotcue').offsetWidth;$('shotcue').classList.add('ack');
  const plan=serving||state.owner===p.i?null:p.auto;
  if(!plan){whiff(p,null,'none',power);return true}
  // Judge against the swing moment the cue showed, which leads contact by the expected pipeline latency.

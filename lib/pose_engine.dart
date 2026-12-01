@@ -45,7 +45,7 @@ class _Arm {
   double? x, y, ex, ey;
   int? t, rest;
   int count = 0, start = 0, startPrev = 0;
-  double travel = 0, peak = 0;
+  double travel = 0, peak = 0, elbowTravel = 0;
   /// Unit direction of the swing being tracked (any-direction mode).
   double dirX = 1, dirY = 0;
   bool overhead = false;
@@ -55,6 +55,7 @@ class _Arm {
     count = 0;
     travel = 0;
     peak = 0;
+    elbowTravel = 0;
   }
 }
 
@@ -86,7 +87,9 @@ class PoseEngine {
   bool fastConfirm = false;
 
   /// Accept swings in any direction (sword slashes, diagonal and downward chops), not only
-  /// horizontal swings and overhead smashes.
+  /// horizontal swings and overhead smashes. Because jitter on either axis then counts, this mode
+  /// also measures the wrist from the smoothed shoulders (hip landmarks are the noisiest), requires
+  /// the elbow to travel with the wrist and needs a longer stroke, so a still player never attacks.
   bool anyDirection = false;
 
   /// Re-arm this long (ms) after a swing even if the arm never comes to rest. Null waits for a rest.
@@ -125,7 +128,7 @@ class PoseEngine {
       refX = .75 * hipX + .25 * shoulderX; refY = hipY; scale = torso;
       _torso = _torso == null ? torso : _torso! * .9 + torso * .1;
       wristX = hipX; wristY = hipY;
-      if (!requirePosition) { scale = _torso!; wristX = shoulderX; wristY = shoulderY + scale; }
+      if (!requirePosition || anyDirection) { scale = _torso!; wristX = shoulderX; wristY = shoulderY + scale; }
     } else if (requirePosition) {
       lost(); _samples.clear(); return Motion(calibrated: calibrated);
     } else {
@@ -165,7 +168,7 @@ class PoseEngine {
     if (rearmMs != null && !_armed && f.timestamp - _lastShot > rearmMs!) { _armed = true; _fired = null; }
     final arms = anyHand ? [rightHand ? _right : _left, rightHand ? _left : _right] : [rightHand ? _right : _left];
     if (!anyHand) (rightHand ? _left : _right).clear();
-    if (!requirePosition) {
+    if (!requirePosition || anyDirection) {
       // Smooth the shoulder reference (50 ms): torso motion is slower than landmark jitter, which would
       // otherwise add to the wrist's own jitter and push slow arm movements over the swing threshold.
       final k = _refX == null ? 1.0 : 1 - math.exp(-dt / .05);
@@ -203,12 +206,12 @@ class PoseEngine {
         final start=threshold*.75;
         final starting=speed>start && (anyDirection || vx.abs()>speed*.55 || (vy>start && a.y!<-.9));
         if (a.count==0 && starting) {
-          a.overhead=vy>start && a.y!<-.9; a.start=f.timestamp; a.startPrev=a.t!; a.travel=0; a.peak=0;
+          a.overhead=vy>start && a.y!<-.9; a.start=f.timestamp; a.startPrev=a.t!; a.travel=0; a.peak=0; a.elbowTravel=0;
           if (anyDirection) { a.dirX=vx/speed; a.dirY=vy/speed; }
           // Fast path: one large, fast, coherent frame. The elbow must move the same way, which
           // rejects single-landmark glitches where only the wrist jumps.
           final axis=_axis(a,ddx,ddy), elbowAxis=a.ex==null||ex==null ? null : _axis(a,ex-a.ex!,ey!-a.ey!);
-          if (fastConfirm && speed>=threshold*1.5 && axis.abs()>=.30/swingSensitivity && dt<=.2 &&
+          if (fastConfirm && speed>=threshold*1.5 && axis.abs()>=(anyDirection ? .38 : .30)/swingSensitivity && dt<=.2 &&
               elbowAxis != null && elbowAxis.sign==axis.sign && elbowAxis.abs()>=axis.abs()*.25) {
             shot = _fire(a, f, speed);
           }
@@ -216,11 +219,16 @@ class PoseEngine {
         if (shot == null && (a.count>0 || starting)) {
           final axis=_axis(a,ddx,ddy);
           if (a.count>0 && (f.timestamp-a.start>360 || (axis.sign!=a.travel.sign && axis.abs()>.10))) {
-            a.count=0; a.travel=0;
+            a.count=0; a.travel=0; a.elbowTravel=0;
           } else {
             a.travel+=axis; a.peak=math.max(a.peak,speed);
+            if (a.ex!=null && ex!=null) a.elbowTravel+=_axis(a,ex-a.ex!,ey!-a.ey!);
             if (speed>=start*.55 && axis.abs()>.035) a.count++;
-            if (a.count>=2 && a.peak>=threshold &&f.timestamp-a.start>=25 && a.travel.abs()>.25/swingSensitivity) {
+            // Any-direction slashes must be longer and carried by the elbow: wrist-only landmark
+            // jitter while standing still otherwise adds up to a stroke.
+            final stroke=anyDirection ? .35 : .25;
+            final carried=!anyDirection || (a.elbowTravel.sign==a.travel.sign && a.elbowTravel.abs()>=a.travel.abs()*.25);
+            if (a.count>=2 && a.peak>=threshold &&f.timestamp-a.start>=25 && a.travel.abs()>stroke/swingSensitivity && carried) {
               shot = _fire(a, f, a.peak);
             }
           }
@@ -247,7 +255,7 @@ class PoseEngine {
     // Negative when the swing peak is still ahead (fast frame rates confirm before the peak).
     final lag=((f.timestamp-intent)+f.age+(f.sensorAge?0:exposureMs)).round().clamp(-150, 600);
     final detect=f.timestamp-a.startPrev;
-    _lastShot=f.timestamp; _armed=false; _fired=a; a.rest=null; a.count=0; a.travel=0;
+    _lastShot=f.timestamp; _armed=false; _fired=a; a.rest=null; a.count=0; a.travel=0; a.elbowTravel=0;
     return Motion(swing: power, swingLagMs: lag, swingDetectMs: detect);
   }
 }

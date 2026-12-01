@@ -13,3 +13,4 @@ The local source paths in the manifest point to the retained tennis/assets, figh
 
 - **Home-screen art:** assets/images/ holds resized copies of the project's own artwork in design/ (background, logo, game cards and banners). The phone UI uses them directly, and the display server serves them to the TV at /images/.
 - **Nunito font:** assets/display/fonts/Nunito.ttf (SIL Open Font License 1.1, licence in assets/display/fonts/OFL.txt), used by the phone's menu buttons and the TV shell.
+- **Game sounds and music:** assets/display/sounds/ holds CC0 recordings from Kenney (kenney.nl) and OpenGameArt, plus a trimmed tennis hit under the Pixabay Content License (allowed inside an app, not as a standalone file). Sources are listed in assets/display/sounds/CREDITS.md.
