@@ -4,10 +4,17 @@
 // MainActivity.kt and AppDelegate.swift. See docs/CAST.md.
 import 'package:flutter/foundation.dart';
 
-/// The Custom Web Receiver's application ID from the Cast SDK Developer
-/// Console. Builds without one (the default) hide Google Cast and keep the
-/// browser display. Set with --dart-define=CAST_APP_ID=XXXXXXXX.
-const castAppId = String.fromEnvironment('CAST_APP_ID');
+/// DashCast opens the phone-hosted display without a registered custom app.
+const dashCastAppId = '84912283';
+const dashCastNamespace = 'urn:x-cast:com.madmod.dashcast';
+
+/// An optional registered custom receiver overrides the DashCast default.
+const castAppId = String.fromEnvironment('CAST_APP_ID', defaultValue: dashCastAppId);
+
+/// DashCast's documented URL command. Never refresh an in-progress match.
+Map<String, Object> dashCastLoad(String url) => {
+  'url': url, 'force': true, 'reload': false, 'reload_time': 0,
+};
 
 /// Custom message namespace shared with cast_receiver/receiver.js.
 const motionCastNamespace = 'urn:x-cast:com.motiongames.display';

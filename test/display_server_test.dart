@@ -139,4 +139,42 @@ void main() {
     server.releaseCast();
     expect(server.castReserved,false);
   });
+
+  test('DashCast reserves a token-scoped browser display and releases it on stop', () async {
+    HttpOverrides.global = null;
+    final host = DisplayServer();
+    WebSocket? tv;
+    StreamIterator<dynamic>? reader;
+    try {
+      await host.start(port:0);
+      final base = 'http://127.0.0.1:${Uri.parse(host.url!).port}';
+      final ws = base.replaceFirst('http:', 'ws:');
+      host.reserveDashCast();
+      final page = Uri.parse(host.dashCastUrl(InternetAddress.loopbackIPv4)!);
+      final token = page.queryParameters['dash']!;
+      expect(token,isNotEmpty);
+      await expectLater(WebSocket.connect('$ws/stream',headers:{'Origin':base}),throwsA(anything));
+      await expectLater(WebSocket.connect('$ws/stream?dash=wrong',headers:{'Origin':base}),throwsA(anything));
+      tv=await WebSocket.connect('$ws/stream?dash=$token',headers:{'Origin':base});
+      reader=StreamIterator<dynamic>(tv);
+      expect(await reader.moveNext(),true);
+      expect(host.browserConnected,true);
+      expect(host.connected,true);
+      host.selectGame('fight');
+      expect(await reader.moveNext(),true);
+      expect(jsonDecode(reader.current)['game'],'fight');
+      expect(await reader.moveNext(),true);
+      host.motion(tracked:true,calibrated:true,x:.5,swing:.8);
+      expect(await reader.moveNext(),true);
+      expect(jsonDecode(reader.current)['shot']['power'],.8);
+      host.releaseCast();
+      expect(host.castReserved,false);
+      expect(host.connected,false);
+      await expectLater(WebSocket.connect('$ws/stream?dash=$token',headers:{'Origin':base}),throwsA(anything));
+    } finally {
+      await reader?.cancel();
+      await tv?.close();
+      await host.stop();
+    }
+  },timeout:const Timeout(Duration(seconds:20)));
 }

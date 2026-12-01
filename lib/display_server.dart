@@ -80,6 +80,8 @@ class DisplayServer extends ChangeNotifier {
   final Map<String, ByteData> _assets = {};
   List<String> addresses = [];
   bool _castReserved = false;
+  String? _dashToken;
+  bool get dashCastReserved => _dashToken != null;
   void Function(Map<String, dynamic>)? _castSend;
   bool get browserConnected => _display != null;
   bool get castReserved => _castReserved;
@@ -89,6 +91,7 @@ class DisplayServer extends ChangeNotifier {
   // A single authoritative TV. Reserve Cast before launching so the browser
   // cannot reconnect and compete for the live command stream.
   void reserveCast() {
+    _dashToken = null;
     _castReserved = true;
     final previous = _display;
     _display = null;
@@ -98,6 +101,21 @@ class DisplayServer extends ChangeNotifier {
     _resetDisplayStatus();
     notifyListeners();
   }
+  /// DashCast transports gameplay through the existing browser WebSocket.
+  /// Its private, per-session URL token distinguishes it from stale browser tabs.
+  void reserveDashCast() {
+    reserveCast();
+    _dashToken = List.generate(6, (_) => Random.secure().nextInt(1 << 30).toRadixString(16).padLeft(8,'0')).join();
+    notifyListeners();
+  }
+
+  String? dashCastUrl(InternetAddress address) {
+    final token = _dashToken, host = _server;
+    if (token == null || host == null || address.type != InternetAddressType.IPv4) return null;
+    if (!address.isLoopback && !addresses.contains(address.address)) return null;
+    return Uri(scheme:'http',host:address.address,port:host.port,path:'/',queryParameters:{'dash':token}).toString();
+  }
+
   void attachCast(void Function(Map<String, dynamic>) send) {
     _castSend = send;
     displayRtt = null;
@@ -113,6 +131,12 @@ class DisplayServer extends ChangeNotifier {
     if (_castReserved) notifyListeners();
   }
   void releaseCast() {
+    if (_dashToken != null) {
+      final display = _display;
+      _display = null;
+      unawaited(display?.close());
+      _dashToken = null;
+    }
     _castSend = null;
     _castReserved = false;
     displayRtt = null;
@@ -205,9 +229,13 @@ class DisplayServer extends ChangeNotifier {
         if (origin!='${secure ? 'https' : 'http'}://$host' || !WebSocketTransformer.isUpgradeRequest(r)) {
           r.response.statusCode=403; await r.response.close(); return;
         }
-        if (_display != null || _castReserved) { r.response.statusCode=409; await r.response.close(); return; }
+        final token = r.uri.queryParameters['dash'];
+        bool permitted() => _castReserved
+            ? _dashToken != null && token == _dashToken && !secure
+            : token == null;
+        if (_display != null || !permitted()) { r.response.statusCode=409; await r.response.close(); return; }
         final ws=await WebSocketTransformer.upgrade(r);
-        if (_castReserved || _display != null) { await ws.close(); return; }
+        if (!permitted() || _display != null) { await ws.close(); return; }
         _display=ws; displaySecure=secure; wakeLockStatus=secure?'pending':'insecure'; ws.pingInterval=const Duration(seconds:5);
         ws.add(jsonEncode(selection));
         for (final id in _options.keys) { _sendOptions(id); }
@@ -274,6 +302,7 @@ class DisplayServer extends ChangeNotifier {
     tlsStarting = false;
     final http = _server, https = _secureServer, display = _display;
     _server = null; _secureServer = null; _display = null;
+    _dashToken = null; _castReserved = false;
     _tls = null; _secureAddresses = []; addresses = []; tlsError = null;
     _resetDisplayStatus();
     await display?.close();

@@ -50,7 +50,9 @@ function packet(d){
 }
 function connect(){
  clearTimeout(retry);if(socket)socket.close();
- const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/stream');socket=ws;let opened=false;
+ const endpoint=new URL('/stream',location.href);endpoint.protocol=location.protocol==='https:'?'wss:':'ws:';
+ const dash=new URLSearchParams(location.search).get('dash');if(dash)endpoint.searchParams.set('dash',dash);
+ const ws=new WebSocket(endpoint.href);socket=ws;let opened=false;
  ws.onopen=()=>{if(socket!==ws)return;opened=true;connected()};
  ws.onmessage=e=>{if(socket!==ws)return;try{packet(JSON.parse(e.data))}catch{}};
  ws.onclose=()=>{if(socket!==ws)return;disconnected(opened);retry=setTimeout(connect,opened?1500:3000)};

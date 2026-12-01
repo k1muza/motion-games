@@ -1,28 +1,22 @@
 # Cast to TV
 
-Motion Games uses the same local device discovery and Cast v2 transport pattern as Game Night. It does not mirror the phone screen. A dedicated Google Cast Custom Web Receiver renders both games on the television; the phone sends control, game selection, options and restart messages and receives RTT and telemetry. Camera frames and raw landmarks stay on the phone.
+## Default: DashCast
 
-## Configure Google Cast
+Open Cast to TV and select a compatible Google Cast receiver on the same private Wi-Fi. The app launches DashCast (app ID `84912283`, namespace `urn:x-cast:com.madmod.dashcast`) and sends the phone's local HTTP display URL. Automatic page reload is disabled. The URL is based on the phone's local address used to reach the selected TV and has a fresh session token. No external game asset hosting, Cast developer registration, or compile-time app ID is required.
 
-1. Run `dart run tools/build_cast_receiver.dart` from the project root (use an empty output directory).
-2. Host the generated site at the **root of a dedicated HTTPS origin** reachable by the Cast device. Confirm asset redistribution rights and restrict access as permitted by the Cast platform; do not publish unlicensed models. The build command does not deploy anything.
-3. Register a **separate Custom Web Receiver** in the Google Cast SDK Developer Console. Use its HTTPS index URL. Do not reuse Game Night's receiver ID: it points to a different application.
-4. Register your test Cast device and follow the console's test-device setup. Build with `flutter build apk --release --target-platform android-arm64 --dart-define=CAST_APP_ID=YOUR_ID`.
-5. Open **Cast to TV** on the phone's home screen, choose a discovered video-capable Cast device, then choose a game and controls. Stop casting to return to the normal browser display.
+DashCast loads the existing TV home screen, both 3D games and their assets from the Android phone. Game selection, motion, touch, restart and telemetry use the existing browser WebSocket. The phone shows "Opening TV display…" until the page connects. An ordinary browser cannot compete for the session while casting; Stop casting releases the display. A dropped Cast control link may reconnect without reloading a healthy match. After an app restart select the TV again to create a fresh URL.
 
-Without CAST_APP_ID, the sheet explains that Cast is unconfigured and the local HTTP browser remains available. A Cast device must support Google Cast and WebGL for the games; generic Android TVs may not. The existing TV browser works offline and is the fallback. The Cast receiver needs access to its HTTPS host and the Cast SDK; offline startup is not promised.
+DashCast is a third-party receiver, not a native Motion Games receiver. It may need internet access to launch. Compatibility with a particular TV, HTTP navigation, WebGL and idle behavior must be tested on real hardware. The HTTP DashCast page does not provide a secure-context wake lock. Use the direct secure browser below for that feature; DashCast may not accept a locally trusted CA. The TV's firmware sleep settings still apply. No private key or camera frame is transmitted. This is a trusted-LAN system; the URL token is transmitted over HTTP and is not a substitute for TLS or device authentication.
 
-## Behaviour and limitations
+Protocol reference: https://github.com/home-assistant-libs/pychromecast/blob/master/pychromecast/controllers/dashcast.py (URL, force=true, reload=false, reload_time=0).
 
-One active display transport at a time. On Cast connection, the local TV browser connection is released. Motion packets are sent immediately; the TV retains the same simulation and game logic as the browser path. Reconnection resends game/options and a paused state but never replays swings. A phone restart creates a new sequence space and starts a fresh match. The sender uses the existing Game Night TLS approach (accepts the Cast device certificate without device-auth verification): only use on a trusted private LAN. No confidential data should be transmitted.
+## Optional custom receiver
 
-Google Cast latency is not assumed to match the browser. Benchmark touch and camera input on each physical receiver, including frame rate, RTT, swing timing, game switching, disconnect/reconnect and stop casting. The native Wi-Fi browser is the baseline. The test receiver is not yet registered or hosted by this change. Do not merge or release until Flutter analysis/tests, receiver build and physical testing pass.
-
-Source of reused Cast protocol/discovery code: k1muza/game-night, commit ee9e5a96bf5dfbf62ffef8eb7afbfbef0b8d1b94.
+To use a registered Motion Games Custom Web Receiver instead, run `dart run tools/build_cast_receiver.dart`, host its output on an authorized HTTPS origin, register that receiver in the Google Cast SDK Developer Console, then build with `--dart-define=CAST_APP_ID=YOUR_ID`. The existing custom Cast message transport, tests and browser fallback are preserved. Do not publish assets without checking distribution rights. The sender accepts Cast device TLS certificates without device-auth verification; only use on a trusted LAN.
 
 ## Tests
 
-Run `node --test tools/cast_receiver_test.mjs` for simulated Cast receiver lifecycle and sender isolation. Run `flutter test test/display_server_test.dart` for the shared transport contract, then `flutter analyze` and the full existing test suite. Simulations do not validate actual Cast SDK compatibility or on-device performance.
+Run `flutter test test/display_server_test.dart test/cast_recovery_test.dart test/dashcast_test.dart`, `flutter analyze`, the full Flutter test suite, and the existing Node receiver and wake-lock tests. Check actual DashCast startup, 3D rendering, motion latency, reconnection and stop casting on the Sinotec TV. The test fixtures are not a substitute for real-device testing.
 
 ## Secure TV browser and screen wake lock
 
