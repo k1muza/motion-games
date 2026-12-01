@@ -40,6 +40,10 @@ class DisplayServer extends ChangeNotifier {
     for (final path in manifest.listAssets().where((v)=>v.startsWith('assets/display/'))) {
       _assets['/'+path.substring('assets/display/'.length)] = await rootBundle.load(path);
     }
+    // Home-screen artwork shared with the phone UI, used by the TV waiting screen.
+    for (final path in manifest.listAssets().where((v)=>v.startsWith('assets/images/'))) {
+      _assets['/images/${path.substring('assets/images/'.length)}'] = await rootBundle.load(path);
+    }
     final interfaces=await NetworkInterface.list(type:InternetAddressType.IPv4, includeLoopback:false);
     addresses=interfaces.expand((i)=>i.addresses).map((i)=>i.address).where((a)=>a.startsWith('192.168.')||a.startsWith('10.')||RegExp(r'^172\.(1[6-9]|2\d|3[01])\.').hasMatch(a)).toList();
     _server=await HttpServer.bind(InternetAddress.anyIPv4,port);
@@ -74,7 +78,7 @@ class DisplayServer extends ChangeNotifier {
       final path=r.uri.path=='/'?'/index.html':r.uri.path;
       final bytes=_assets[path];
       if(bytes==null){r.response.statusCode=404;await r.response.close();return;}
-      final mime=path.endsWith('.js')?'text/javascript':path.endsWith('.html')?'text/html':path.endsWith('.css')?'text/css':path.endsWith('.json')?'application/json':path.endsWith('.glb')?'model/gltf-binary':'application/octet-stream';
+      final mime=path.endsWith('.js')?'text/javascript':path.endsWith('.html')?'text/html':path.endsWith('.css')?'text/css':path.endsWith('.json')?'application/json':path.endsWith('.glb')?'model/gltf-binary':path.endsWith('.png')?'image/png':path.endsWith('.jpg')?'image/jpeg':path.endsWith('.ttf')?'font/ttf':'application/octet-stream';
       r.response.headers.set('Content-Type',mime);
       r.response.headers.set('Cache-Control','no-cache');
       r.response.contentLength=bytes.lengthInBytes;

@@ -42,3 +42,16 @@ function connect(){
 }
 connect();
 setInterval(()=>{if(socket?.readyState===WebSocket.OPEN){socket.send(JSON.stringify({type:'ping',t:performance.now()}));if(performance.now()-last>700&&latest.tracked){latest={...latest,tracked:false};deliver()}}},400);
+// Waiting-screen menu: How to Play overlay and a full-screen toggle (TV browsers often start windowed).
+const howto=$('howto');
+function openHowto(){howto.hidden=false;$('howtoClose').focus()}
+function closeHowto(){howto.hidden=true;$('howtoBtn').focus()}
+$('howtoBtn').onclick=openHowto;$('howtoClose').onclick=closeHowto;
+howto.onclick=e=>{if(e.target===howto)closeHowto()};
+addEventListener('keydown',e=>{if(!howto.hidden&&(e.key==='Escape'||e.key==='GoBack'||e.key==='BrowserBack')){e.preventDefault();closeHowto()}});
+const root=document.documentElement,fsBtn=$('fullscreenBtn');
+if(!(root.requestFullscreen||root.webkitRequestFullscreen))fsBtn.hidden=true;
+const isFull=()=>!!(document.fullscreenElement||document.webkitFullscreenElement);
+fsBtn.onclick=()=>{if(isFull())(document.exitFullscreen||document.webkitExitFullscreen).call(document);else (root.requestFullscreen||root.webkitRequestFullscreen).call(root)?.catch?.(()=>{})};
+const fsLabel=()=>{$('fullscreenLabel').textContent=isFull()?'Exit Full Screen':'Full Screen'};
+document.addEventListener('fullscreenchange',fsLabel);document.addEventListener('webkitfullscreenchange',fsLabel);

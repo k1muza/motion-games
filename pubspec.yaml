@@ -58,7 +58,9 @@ flutter:
   uses-material-design: true
 
   assets:
+    - assets/images/
     - assets/display/
+    - assets/display/fonts/
     - assets/display/games/fight/
     - assets/display/games/fight/assets/arenas/
     - assets/display/games/fight/assets/characters/
@@ -68,3 +70,9 @@ flutter:
     - assets/display/vendor/three/build/
     - assets/display/vendor/three/examples/jsm/loaders/
     - assets/display/vendor/three/examples/jsm/utils/
+
+  # Nunito (SIL OFL, licence in assets/display/fonts/OFL.txt). The TV shell loads the same file.
+  fonts:
+    - family: Nunito
+      fonts:
+        - asset: assets/display/fonts/Nunito.ttf

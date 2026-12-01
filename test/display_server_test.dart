@@ -25,6 +25,11 @@ void main() {
       expect(asset.statusCode,200);
       expect(asset.headers.contentType?.mimeType,'model/gltf-binary');
       await asset.drain<void>();
+      final imageReq = await client.getUrl(Uri.parse(base+'/images/logo.png'));
+      final image = await imageReq.close();
+      expect(image.statusCode,200);
+      expect(image.headers.contentType?.mimeType,'image/png');
+      await image.drain<void>();
       final wsUrl = 'ws://127.0.0.1:'+port.toString()+'/stream';
       // Cross-origin pages may not open the control socket.
       await expectLater(WebSocket.connect(wsUrl,headers:{'Origin':'http://evil.example'}),throwsA(anything));

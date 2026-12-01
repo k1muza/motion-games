@@ -8,20 +8,52 @@ import 'package:motion_games/ui/touch_page.dart';
 void main() {
   setUp(() => HttpOverrides.global = null);
 
-  testWidgets('home page renders game, TV and play-mode sections on a phone', (tester) async {
+  testWidgets('home page shows game cards and menu buttons; swiping picks a game and Play offers both modes', (tester) async {
     tester.view.physicalSize = const Size(1080, 2340);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     final c = AppController();
     await tester.pumpWidget(MotionGamesApp(controller: c));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Smash Tennis'), findsOneWidget);
-    expect(find.text('Little Knights'), findsOneWidget);
+    expect(find.bySemanticsLabel('Smash Tennis'), findsOneWidget);
+    expect(find.bySemanticsLabel('Little Knights'), findsOneWidget);
+    for (final label in ['Play Game', 'How to Play', 'Multiplayer', 'Settings']) {
+      expect(find.bySemanticsLabel(label), findsOneWidget);
+    }
+    expect(tester.takeException(), isNull);
+    await tester.fling(find.byType(PageView), const Offset(-300, 0), 1000);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(c.server.game, 'fight');
+    await tester.tap(find.bySemanticsLabel('Play Game'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Motion'), findsOneWidget);
     expect(find.text('Touch'), findsOneWidget);
-    await tester.tap(find.text('Little Knights'));
+    await tester.pumpWidget(const SizedBox());
+    c.dispose();
+  });
+
+  testWidgets('Play sheet offers Family and Advanced tennis; Little Knights has no style choice', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final c = AppController();
+    c.selectGame('tennis');
+    await tester.pumpWidget(MotionGamesApp(controller: c));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.bySemanticsLabel('Play Game'));
     await tester.pump();
-    expect(c.server.game, 'fight');
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Family'), findsOneWidget);
+    await tester.tap(find.text('Advanced'));
+    await tester.pump();
+    expect(c.tennisStyle, 'advanced');
+    expect(c.engine.requirePosition, true);
+    expect(find.text('Move around the court and time your shots yourself.'), findsOneWidget);
+    await tester.tap(find.text('Family'));
+    await tester.pump();
+    expect(c.tennisStyle, 'family');
     await tester.pumpWidget(const SizedBox());
     c.dispose();
   });

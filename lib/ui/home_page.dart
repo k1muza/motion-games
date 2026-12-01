@@ -2,86 +2,265 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_controller.dart';
 import '../games.dart';
+import 'menu_button.dart';
 import 'motion_page.dart';
 import 'restart_button.dart';
 import 'theme.dart';
 import 'touch_page.dart';
 
-class HomePage extends StatelessWidget {
+/// Artwork for the home screen, keyed by game id.
+const _cardArt = {'tennis': 'assets/images/card_tennis.png', 'fight': 'assets/images/card_fight.png'};
+const _bannerArt = {'tennis': 'assets/images/banner_tennis.jpg', 'fight': 'assets/images/banner_fight.jpg'};
+const _sheetColor = Color(0xff0a1f3d);
+const _glowBlue = Color(0xff38bdf8);
+
+class HomePage extends StatefulWidget {
   final AppController c;
   const HomePage({super.key, required this.c});
 
-  Future<void> _openMotion(BuildContext context) async {
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  AppController get c => widget.c;
+  late final PageController _pages = PageController(viewportFraction: .86, initialPage: _indexOf(c.game.id));
+
+  static int _indexOf(String id) => games.indexWhere((g) => g.id == id).clamp(0, games.length - 1);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    for (final path in [..._cardArt.values, ..._bannerArt.values]) {
+      precacheImage(AssetImage(path), context);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openMotion() async {
     c.enterMotion();
     await Navigator.of(context).push(_route(MotionPage(c: c)));
     await c.leaveMotion();
   }
 
-  Future<void> _openTouch(BuildContext context) async {
+  Future<void> _openTouch() async {
     c.enterTouch();
     await Navigator.of(context).push(_route(TouchPage(c: c)));
     c.leaveTouch();
   }
+
+  void _showPlay() => _showSheet(
+        context,
+        title: 'How do you want to play?',
+        builder: (sheet) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          if (c.game.hasPlayStyles) ...[
+            _PlayStylePicker(c: c),
+            const SizedBox(height: 14),
+          ],
+          Row(children: [
+          Expanded(
+            child: _ModeCard(
+              icon: Icons.accessibility_new_rounded,
+              title: 'Motion',
+              subtitle: 'Play with your body using the camera',
+              colors: const [Color(0xff3ee6b8), Color(0xff0ea5e9)],
+              onTap: () {
+                Navigator.of(sheet).pop();
+                _openMotion();
+              },
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _ModeCard(
+              icon: Icons.touch_app_rounded,
+              title: 'Touch',
+              subtitle: 'Use your phone as a controller',
+              colors: const [Color(0xffffc857), Color(0xfff97316)],
+              onTap: () {
+                Navigator.of(sheet).pop();
+                _openTouch();
+              },
+            ),
+          ),
+          ]),
+        ]),
+      );
+
+  void _showHowToPlay() => _showSheet(
+        context,
+        title: 'How to play ${c.game.title}',
+        banner: _bannerArt[c.game.id],
+        builder: (_) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _Tip(icon: Icons.accessibility_new_rounded, title: 'Motion', text: c.motionHint),
+          const SizedBox(height: 10),
+          _Tip(icon: Icons.touch_app_rounded, title: 'Touch', text: c.touchHint),
+          const SizedBox(height: 10),
+          const _Tip(
+            icon: Icons.tv_rounded,
+            title: 'On the TV',
+            text: 'Open the address shown on this phone in your TV or laptop browser, on the same Wi-Fi.',
+          ),
+          const SizedBox(height: 14),
+          const Text('Keep clear of furniture and use gentle movements.',
+              textAlign: TextAlign.center, style: TextStyle(color: Palette.muted, fontSize: 12)),
+        ]),
+      );
+
+  void _showMultiplayer() => _showSheet(
+        context,
+        title: 'Play together',
+        builder: (_) => const Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _Tip(
+            icon: Icons.shield_outlined,
+            title: 'Little Knights',
+            text: 'Duel a friend: press "Use keyboard P2" on the TV screen and a second player fights with the keyboard.',
+          ),
+          SizedBox(height: 10),
+          _Tip(
+            icon: Icons.sports_tennis,
+            title: 'Smash Tennis',
+            text: 'Rally against the CPU and take turns to beat each other\'s best rally.',
+          ),
+        ]),
+      );
+
+  void _showSettings() => _showSheet(
+        context,
+        title: 'Settings',
+        builder: (_) => ListenableBuilder(
+          listenable: c,
+          builder: (_, _) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const SectionLabel('TV connection'),
+            _TvCard(c: c),
+            const SizedBox(height: 14),
+            const Text('Choose Family or Advanced tennis under Play Game. Camera and tracking options are on the Motion screen.',
+                textAlign: TextAlign.center, style: TextStyle(color: Palette.muted, fontSize: 12)),
+          ]),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: c,
       builder: (context, _) => Scaffold(
-        backgroundColor: Colors.transparent,
-        body: AppBackground(
-          glow: c.game.colors.first,
-          child: SafeArea(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 32),
-              children: [
-                _Header(connected: c.server.connected),
-                const SizedBox(height: 28),
-                const SectionLabel('Choose a game'),
-                Row(children: [
-                  for (final g in games) ...[
-                    if (g != games.first) const SizedBox(width: 12),
-                    Expanded(child: _GameCard(game: g, selected: c.server.gameSelected && c.server.game == g.id, onTap: () => c.selectGame(g.id))),
-                  ],
-                ]),
-                const SizedBox(height: 28),
-                const SectionLabel('Connect your TV'),
-                _TvCard(c: c),
-                const SizedBox(height: 28),
-                const SectionLabel('How do you want to play?'),
-                Row(children: [
-                  Expanded(
-                    child: _ModeCard(
-                      icon: Icons.accessibility_new_rounded,
-                      title: 'Motion',
-                      subtitle: 'Play with your body using the camera',
-                      colors: const [Color(0xff3ee6b8), Color(0xff0ea5e9)],
-                      onTap: () => _openMotion(context),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _ModeCard(
-                      icon: Icons.touch_app_rounded,
-                      title: 'Touch',
-                      subtitle: 'Use your phone as a controller',
-                      colors: const [Color(0xffffc857), Color(0xfff97316)],
-                      onTap: () => _openTouch(context),
-                    ),
-                  ),
-                ]),
-                const SizedBox(height: 22),
-                const Center(
-                  child: Text('Keep clear of furniture and use gentle movements.',
-                      textAlign: TextAlign.center, style: TextStyle(color: Palette.muted, fontSize: 12)),
-                ),
-              ],
+        backgroundColor: Palette.bgBottom,
+        body: Stack(fit: StackFit.expand, children: [
+          Image.asset('assets/images/home_bg.jpg', fit: BoxFit.cover, alignment: const Alignment(.15, 0)),
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: [0, .22, .55, 1],
+                colors: [Color(0x99061a33), Color(0x00061a33), Color(0x22061a33), Color(0xee061a33)],
+              ),
             ),
           ),
-        ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: Column(children: [
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: GestureDetector(
+                    onTap: _showSettings,
+                    child: StatusPill(
+                      label: c.server.connected ? 'TV on' : 'No TV',
+                      color: c.server.connected ? Palette.accent : Palette.warm,
+                      icon: c.server.connected ? Icons.tv_rounded : Icons.tv_off_rounded,
+                    ),
+                  ),
+                ),
+                Semantics(
+                  header: true,
+                  label: 'Motion Games',
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 130),
+                    child: AspectRatio(
+                      aspectRatio: 3,
+                      child: Image.asset('assets/images/logo.png', fit: BoxFit.contain, excludeFromSemantics: true),
+                    ),
+                  ),
+                ),
+                Expanded(child: _carousel()),
+                const SizedBox(height: 6),
+                _PageDots(count: games.length, index: _indexOf(c.game.id)),
+                const SizedBox(height: 6),
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  child: Text(c.game.tagline,
+                      key: ValueKey(c.game.id),
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        shadows: [Shadow(color: Colors.black87, blurRadius: 8)],
+                      )),
+                ),
+                if (!c.server.connected) _TvHint(c: c, onTap: _showSettings),
+                const SizedBox(height: 4),
+                _buttons(),
+              ]),
+            ),
+          ),
+        ]),
       ),
     );
   }
+
+  Widget _carousel() => PageView.builder(
+        controller: _pages,
+        itemCount: games.length,
+        onPageChanged: (i) => c.selectGame(games[i].id),
+        itemBuilder: (context, i) => AnimatedBuilder(
+          animation: _pages,
+          builder: (context, child) {
+            final page = _pages.hasClients && _pages.position.haveDimensions ? _pages.page! : _pages.initialPage.toDouble();
+            final t = (1 - (page - i).abs()).clamp(0.0, 1.0);
+            return Opacity(opacity: .55 + .45 * t, child: Transform.scale(scale: .84 + .16 * t, child: child));
+          },
+          child: _GameCard(
+            game: games[i],
+            onTap: () {
+              if (_indexOf(c.game.id) == i) {
+                _showPlay();
+              } else {
+                _pages.animateToPage(i, duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic);
+              }
+            },
+          ),
+        ),
+      );
+
+  Widget _buttons() => LayoutBuilder(builder: (context, box) {
+        final w = box.maxWidth.clamp(0.0, 440.0);
+        final small = w * .44;
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(children: [
+            MenuButton.primary(
+              label: 'Play Game',
+              icon: const Icon(Icons.play_arrow_rounded),
+              width: w * .74,
+              onPressed: _showPlay,
+            ),
+            SizedBox(height: w * .055),
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              MenuButton(label: 'How to Play', icon: const QuestionIcon(), width: small, onPressed: _showHowToPlay),
+              SizedBox(width: w * .05),
+              MenuButton(label: 'Multiplayer', icon: const Icon(Icons.groups_outlined), iconScale: 1.3, width: small, onPressed: _showMultiplayer),
+            ]),
+            SizedBox(height: w * .045),
+            MenuButton(label: 'Settings', icon: const Icon(Icons.settings_rounded), width: small, onPressed: _showSettings),
+          ]),
+        );
+      });
 }
 
 Route<void> _route(Widget page) => PageRouteBuilder<void>(
@@ -97,104 +276,173 @@ Route<void> _route(Widget page) => PageRouteBuilder<void>(
       ),
     );
 
-class _Header extends StatelessWidget {
-  final bool connected;
-  const _Header({required this.connected});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(children: [
-      Container(
-        width: 48,
-        height: 48,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(15),
-          gradient: const LinearGradient(colors: [Palette.accent, Color(0xff0ea5e9)]),
-          boxShadow: [BoxShadow(color: Palette.accent.withValues(alpha: .35), blurRadius: 18)],
+/// Navy bottom sheet matching the button art, with an optional game banner on top.
+Future<void> _showSheet(BuildContext context, {required String title, String? banner, required WidgetBuilder builder}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: _sheetColor,
+    clipBehavior: Clip.antiAlias,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      side: BorderSide(color: Color(0x6638bdf8), width: 1.5),
+    ),
+    builder: (sheet) => SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * .85),
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (banner != null)
+              Stack(children: [
+                AspectRatio(aspectRatio: 16 / 9, child: Image.asset(banner, fit: BoxFit.cover)),
+                const Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        stops: [.6, 1],
+                        colors: [Color(0x000a1f3d), _sheetColor],
+                      ),
+                    ),
+                  ),
+                ),
+              ])
+            else
+              Center(
+                child: Container(
+                  margin: const EdgeInsets.only(top: 10),
+                  width: 42,
+                  height: 5,
+                  decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(9)),
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text(title, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 16),
+                builder(sheet),
+              ]),
+            ),
+          ]),
         ),
-        child: const Icon(Icons.sports_esports_rounded, color: Color(0xff04241c), size: 28),
       ),
-      const SizedBox(width: 14),
-      const Expanded(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('MOTION GAMES', style: TextStyle(color: Palette.accent, fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 2)),
-          SizedBox(height: 2),
-          Text('Ready to play?', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
-        ]),
-      ),
-      StatusPill(
-        label: connected ? 'TV on' : 'No TV',
-        color: connected ? Palette.accent : Palette.warm,
-        icon: connected ? Icons.tv_rounded : Icons.tv_off_rounded,
-      ),
-    ]);
-  }
+    ),
+  );
 }
 
 class _GameCard extends StatelessWidget {
   final GameInfo game;
-  final bool selected;
   final VoidCallback onTap;
-  const _GameCard({required this.game, required this.selected, required this.onTap});
+  const _GameCard({required this.game, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedScale(
-      scale: selected ? 1 : .96,
-      duration: const Duration(milliseconds: 200),
-      child: AnimatedOpacity(
-        opacity: selected ? 1 : .6,
-        duration: const Duration(milliseconds: 200),
-        child: GestureDetector(
-          onTap: onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            height: 200,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(24),
-              gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: game.colors),
-              border: Border.all(color: selected ? Colors.white : Colors.transparent, width: 2.5),
-              boxShadow: selected ? [BoxShadow(color: game.colors.first.withValues(alpha: .45), blurRadius: 24, offset: const Offset(0, 8))] : const [],
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(22),
-              child: Stack(children: [
-                Positioned(right: -26, bottom: -26, child: Icon(game.icon, size: 130, color: Colors.white.withValues(alpha: .16))),
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Row(children: [
-                      Container(
-                        padding: const EdgeInsets.all(9),
-                        decoration: BoxDecoration(color: Colors.white.withValues(alpha: .22), shape: BoxShape.circle),
-                        child: Icon(game.icon, color: Colors.white, size: 24),
-                      ),
-                      const Spacer(),
-                      AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 200),
-                        child: selected
-                            ? const Icon(Icons.check_circle_rounded, color: Colors.white, key: ValueKey(true))
-                            : const SizedBox(key: ValueKey(false)),
-                      ),
-                    ]),
-                    const Spacer(),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(game.title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white)),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(game.tagline,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: .85))),
-                  ]),
-                ),
-              ]),
-            ),
+    return Semantics(
+      button: true,
+      label: game.title,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Center(
+          child: AspectRatio(
+            aspectRatio: 4 / 3,
+            child: Image.asset(_cardArt[game.id]!, fit: BoxFit.contain, excludeFromSemantics: true),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _PageDots extends StatelessWidget {
+  final int count, index;
+  const _PageDots({required this.count, required this.index});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      for (var i = 0; i < count; i++)
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          margin: const EdgeInsets.symmetric(horizontal: 4),
+          width: i == index ? 26 : 9,
+          height: 9,
+          decoration: BoxDecoration(
+            color: i == index ? Palette.warm : Colors.white.withValues(alpha: .55),
+            borderRadius: BorderRadius.circular(9),
+            boxShadow: i == index ? [BoxShadow(color: Palette.warm.withValues(alpha: .7), blurRadius: 10)] : const [],
+          ),
+        ),
+    ]);
+  }
+}
+
+/// Compact "open this on your TV" strip shown on the home screen until a TV connects.
+class _TvHint extends StatelessWidget {
+  final AppController c;
+  final VoidCallback onTap;
+  const _TvHint({required this.c, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final url = c.server.url;
+    final text = c.serverStarting
+        ? 'Starting TV connection…'
+        : c.serverError.isNotEmpty || url == null
+            ? 'Connect this phone to Wi-Fi to play on a TV'
+            : 'On your TV, open $url';
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Material(
+        color: _sheetColor.withValues(alpha: .82),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(99), side: const BorderSide(color: Color(0x6638bdf8))),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.tv_rounded, size: 16, color: _glowBlue),
+              const SizedBox(width: 8),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(text, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Tip extends StatelessWidget {
+  final IconData icon;
+  final String title, text;
+  const _Tip({required this.icon, required this.title, required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassCard(
+      padding: const EdgeInsets.all(14),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(color: _glowBlue.withValues(alpha: .16), shape: BoxShape.circle),
+          child: Icon(icon, color: _glowBlue, size: 20),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+            const SizedBox(height: 3),
+            Text(text, style: const TextStyle(color: Palette.muted, fontSize: 13, height: 1.35)),
+          ]),
+        ),
+      ]),
     );
   }
 }
@@ -245,7 +493,7 @@ class _TvCard extends StatelessWidget {
               const Text('TV connected', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
               Text(
                   !s.gameSelected
-                      ? 'Waiting · choose a game above'
+                      ? 'Waiting · choose a game'
                       : s.displayRtt == null
                           ? 'Showing ${c.game.title}'
                           : 'Showing ${c.game.title} · ${s.displayRtt} ms delay',
@@ -287,6 +535,37 @@ class _Copyable extends StatelessWidget {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied'), duration: Duration(seconds: 1)));
       },
       child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(text, style: style)),
+    );
+  }
+}
+
+/// Family (player runs to the ball automatically) or Advanced (move and time shots yourself).
+/// Applies to both Motion and Touch play; also available on the Motion screen.
+class _PlayStylePicker extends StatelessWidget {
+  final AppController c;
+  const _PlayStylePicker({required this.c});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: c,
+      builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SegmentedButton<String>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: 'family', icon: Icon(Icons.family_restroom_rounded), label: Text('Family')),
+            ButtonSegment(value: 'advanced', icon: Icon(Icons.directions_run_rounded), label: Text('Advanced')),
+          ],
+          selected: {c.tennisStyle},
+          onSelectionChanged: (v) => c.setTennisStyle(v.first),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          c.assisted ? 'Your player runs to the ball. Just swing when the ring closes.' : 'Move around the court and time your shots yourself.',
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: Palette.muted, fontSize: 12.5),
+        ),
+      ]),
     );
   }
 }

@@ -1,3 +1,75 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Motion Games</title><style>
-*{box-sizing:border-box}body{margin:0;background:#082c38;color:#fff;font:16px system-ui}iframe{position:fixed;width:100%;height:100%;border:0;inset:0}#wait{position:fixed;inset:0;background:#082c38;display:grid;place-items:center;z-index:10}#wait[hidden]{display:none}article{max-width:520px;width:90%;background:#164754;border:1px solid #55998f;padding:40px 32px;border-radius:20px;text-align:center}h1{color:#ffecb2;font-size:40px;margin:10px}small{color:#b7ded6;letter-spacing:.12em}#status{font-size:20px;margin:18px 0 6px}#hint{color:#b7ded6;margin:0}.dots{display:flex;gap:10px;justify-content:center;margin-top:24px}.dots i{width:10px;height:10px;border-radius:50%;background:#f0d48b;animation:pulse 1.2s infinite ease-in-out}.dots i:nth-child(2){animation-delay:.2s}.dots i:nth-child(3){animation-delay:.4s}@keyframes pulse{0%,80%,100%{opacity:.25;transform:scale(.8)}40%{opacity:1;transform:scale(1)}}@media (prefers-reduced-motion:reduce){.dots i{animation:none;opacity:.6}}#gameName{position:fixed;left:50%;bottom:38px;transform:translateX(-50%);z-index:5;background:#092c38da;padding:8px 18px;border-radius:10px;pointer-events:none;transition:opacity .2s}#gameName[hidden]{display:none}
-</style></head><body><iframe id="game" title="Selected motion game" allow="autoplay; fullscreen"></iframe><div id="gameName" hidden></div><section id="wait"><article><small>LOCAL MOTION ARCADE</small><h1>Motion Games</h1><p id="status" role="status">Connecting to your phone…</p><p id="hint">Open Motion Games on your phone, on the same Wi-Fi.</p><div class="dots" aria-hidden="true"><i></i><i></i><i></i></div></article></section><script type="module" src="/shell.js"></script></body></html>
+@font-face{font-family:Nunito;src:url(/fonts/Nunito.ttf) format('truetype');font-weight:200 1000;font-display:swap}
+*{box-sizing:border-box}body{margin:0;background:#061a33;color:#fff;font:16px Nunito,system-ui,sans-serif;overflow:hidden}iframe{position:fixed;width:100%;height:100%;border:0;inset:0}
+#wait{position:fixed;inset:0;z-index:10;overflow:hidden;background:#061a33;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:2vh;padding:3vh 4vw 4vh}#wait[hidden]{display:none}
+#wait .bg{position:absolute;inset:0;background:url(/images/home_bg.jpg) center/cover no-repeat;animation:drift 40s ease-in-out infinite alternate}
+#wait .shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(6,26,51,.55) 0%,rgba(6,26,51,0) 28%,rgba(6,26,51,0) 55%,rgba(6,26,51,.85) 100%)}
+#wait>*:not(.bg):not(.shade){position:relative}
+.logo{width:min(44vw,76vh);height:auto;filter:drop-shadow(0 .6vh 1.6vh rgba(0,0,0,.45))}
+.cards{flex:1;display:flex;align-items:center;justify-content:center;gap:3vw;width:100%;min-height:0}
+.cards img{width:min(30vw,48vh);height:auto;filter:drop-shadow(0 1.6vh 2.4vh rgba(0,0,0,.45));animation:float 5s ease-in-out infinite}
+.cards img:nth-child(2){animation-delay:-2.5s}
+.menu{display:flex;gap:2.4vw;justify-content:center}
+.panel{display:flex;flex-direction:column;align-items:center;gap:.6vh;background:rgba(10,31,61,.82);border:2px solid rgba(56,189,248,.55);box-shadow:0 0 2.4vh rgba(56,189,248,.45),inset 0 0 1.6vh rgba(56,189,248,.18);border-radius:999px;padding:1.6vh 5vw 1.8vh;text-align:center}
+#status{font-size:max(20px,3vh);font-weight:850;margin:0;letter-spacing:.01em}#hint{color:#bfe3f7;font-size:max(15px,2vh);font-weight:600;margin:0}
+.dots{display:flex;gap:10px;justify-content:center;margin-top:.6vh}.dots i{width:10px;height:10px;border-radius:50%;background:#ffc94a;box-shadow:0 0 8px #ffc94a;animation:pulse 1.2s infinite ease-in-out}.dots i:nth-child(2){animation-delay:.2s}.dots i:nth-child(3){animation-delay:.4s}
+
+/* Glowing pill buttons, matching design/*.png and the phone's MenuButton (lib/ui/menu_button.dart). */
+.mg-btn{--h:clamp(48px,7vh,84px);--rim:calc(var(--h)*.07);position:relative;display:inline-flex;align-items:center;justify-content:center;gap:calc(var(--h)*.2);
+ height:var(--h);min-width:calc(var(--h)*3.7);padding:0 calc(var(--h)*.42);border-radius:999px;border:var(--rim) solid transparent;cursor:pointer;
+ font:850 calc(var(--h)*.41)/1 Nunito,system-ui,sans-serif;color:#fff;text-shadow:0 2px 4px rgba(0,0,0,.6);white-space:nowrap;
+ background:linear-gradient(#164a8a,#0d3168 55%,#0a2452) padding-box,linear-gradient(#9beaff,#38c8ff,#1aa3e8) border-box;
+ box-shadow:0 0 calc(var(--h)*.45) rgba(31,192,255,.55),0 0 calc(var(--h)*.9) rgba(31,192,255,.25),inset 0 0 0 1px rgba(89,184,255,.33);
+ transition:transform .12s ease-out,box-shadow .15s}
+.mg-btn::before{content:"";position:absolute;inset:0;border-radius:inherit;background:linear-gradient(rgba(255,255,255,.10),rgba(255,255,255,0) 50%);pointer-events:none}
+.mg-btn:hover,.mg-btn:focus-visible{outline:none;transform:scale(1.04);box-shadow:0 0 calc(var(--h)*.55) rgba(31,192,255,.85),0 0 calc(var(--h)*1.1) rgba(31,192,255,.4),inset 0 0 0 1px rgba(89,184,255,.5)}
+.mg-btn:active{transform:scale(.94)}
+.mg-btn svg{width:calc(var(--h)*.57);height:calc(var(--h)*.57);flex:none;fill:currentColor;filter:drop-shadow(0 2px 3px rgba(0,0,0,.5))}
+.mg-btn--primary{font-size:calc(var(--h)*.45);color:#0d141c;text-shadow:0 1px 0 rgba(255,255,255,.25);
+ background:linear-gradient(#ffe766,#ffcd1f 55%,#f7b500) padding-box,linear-gradient(#fff6a8,#ffd23a,#f2a900) border-box;
+ box-shadow:0 0 calc(var(--h)*.45) rgba(255,176,0,.55),0 0 calc(var(--h)*.9) rgba(255,176,0,.25),inset 0 0 0 1px rgba(255,248,196,.4)}
+.mg-btn--primary::before{background:linear-gradient(rgba(255,255,255,.22),rgba(255,255,255,0) 50%)}
+.mg-btn--primary svg{filter:none;width:calc(var(--h)*.7);height:calc(var(--h)*.7)}
+.mg-btn .q{display:grid;place-items:center;flex:none;width:calc(var(--h)*.57);height:calc(var(--h)*.57);border-radius:50%;background:linear-gradient(#fff,#dfe9f5);color:#0b2a5c;font-weight:900;font-size:calc(var(--h)*.45);text-shadow:none;box-shadow:0 2px 4px rgba(0,0,0,.4)}
+
+/* How to Play overlay */
+#howto{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:rgba(3,12,26,.72);padding:4vh 4vw}#howto[hidden]{display:none}
+#howto .sheet{width:min(1200px,100%);max-height:100%;overflow:auto;background:#0a1f3d;border:2px solid rgba(56,189,248,.55);border-radius:28px;box-shadow:0 0 4vh rgba(56,189,248,.35);padding:3.4vh 3vw;display:flex;flex-direction:column;gap:2.6vh}
+#howto h2{margin:0;font-size:max(24px,4vh);font-weight:900}
+#howto .games{display:grid;grid-template-columns:1fr 1fr;gap:2vw}
+#howto article{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:20px;overflow:hidden}
+#howto article img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}
+#howto article div{padding:1.8vh 1.4vw 2.2vh}
+#howto h3{margin:0 0 .8vh;font-size:max(18px,2.8vh);font-weight:900}
+#howto p{margin:.6vh 0 0;color:#bfe3f7;font-size:max(14px,2vh);line-height:1.4;font-weight:600}#howto b{color:#fff}
+#howto .foot{display:flex;align-items:center;justify-content:space-between;gap:2vw;color:#bfe3f7;font-size:max(14px,1.9vh);font-weight:600}
+
+@keyframes pulse{0%,80%,100%{opacity:.25;transform:scale(.8)}40%{opacity:1;transform:scale(1)}}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-1.4vh)}}
+@keyframes drift{from{transform:scale(1.02)}to{transform:scale(1.1) translateX(-1.5%)}}
+@media (prefers-reduced-motion:reduce){.dots i,.cards img,#wait .bg{animation:none}.dots i{opacity:.6}.mg-btn{transition:none}}
+@media (max-aspect-ratio:1/1){.cards{flex-direction:column}.cards img{width:min(70vw,30vh)}#howto .games{grid-template-columns:1fr}}
+#gameName{position:fixed;left:50%;bottom:38px;transform:translateX(-50%);z-index:5;background:#0a1f3dda;border:1px solid #38bdf888;padding:8px 18px;border-radius:999px;pointer-events:none;transition:opacity .2s}#gameName[hidden]{display:none}
+</style></head><body><iframe id="game" title="Selected motion game" allow="autoplay; fullscreen"></iframe><div id="gameName" hidden></div>
+<section id="wait"><div class="bg" aria-hidden="true"></div><div class="shade" aria-hidden="true"></div>
+<h1 style="margin:0"><img class="logo" src="/images/logo.png" alt="Motion Games"></h1>
+<div class="cards"><img src="/images/card_tennis.png" alt="Smash Tennis"><img src="/images/card_fight.png" alt="Little Knights"></div>
+<nav class="menu" aria-label="Menu">
+ <button class="mg-btn" id="howtoBtn" type="button"><span class="q" aria-hidden="true">?</span>How to Play</button>
+ <button class="mg-btn" id="fullscreenBtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a1.5 1.5 0 0 1-1.5-1.5V4A1.5 1.5 0 0 1 4 2.5h3.5a1.5 1.5 0 0 1 0 3h-2v2A1.5 1.5 0 0 1 4 9Zm16 0a1.5 1.5 0 0 1-1.5-1.5v-2h-2a1.5 1.5 0 0 1 0-3H20A1.5 1.5 0 0 1 21.5 4v3.5A1.5 1.5 0 0 1 20 9ZM7.5 21.5H4A1.5 1.5 0 0 1 2.5 20v-3.5a1.5 1.5 0 0 1 3 0v2h2a1.5 1.5 0 0 1 0 3Zm12.5 0h-3.5a1.5 1.5 0 0 1 0-3h2v-2a1.5 1.5 0 0 1 3 0V20a1.5 1.5 0 0 1-1.5 1.5Z"/></svg><span id="fullscreenLabel">Full Screen</span></button>
+</nav>
+<div class="panel"><p id="status" role="status">Connecting to your phone…</p><p id="hint">Open Motion Games on your phone, on the same Wi-Fi.</p><div class="dots" aria-hidden="true"><i></i><i></i><i></i></div></div></section>
+<section id="howto" hidden role="dialog" aria-modal="true" aria-labelledby="howtoTitle"><div class="sheet">
+ <h2 id="howtoTitle">How to Play</h2>
+ <div class="games">
+  <article><img src="/images/banner_tennis.jpg" alt=""><div><h3>Smash Tennis</h3>
+   <p><b>Motion:</b> Stand facing the TV and swing your arm when the ring closes on the ball. Your player runs to the ball for you.</p>
+   <p><b>Touch:</b> Tap SWING on your phone when the ring closes on the ball.</p></div></article>
+  <article><img src="/images/banner_fight.jpg" alt=""><div><h3>Little Knights</h3>
+   <p><b>Motion:</b> Side-step to move. Swing your sword hand to attack. Raise your free hand near your chest to guard.</p>
+   <p><b>Touch:</b> Slide to move, ATTACK to strike, hold GUARD to block.</p></div></article>
+ </div>
+ <div class="foot"><span>Pick a game on your phone, then choose Motion or Touch. Keep clear of furniture and use gentle movements.</span>
+  <button class="mg-btn mg-btn--primary" id="howtoClose" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.6v12.8c0 .9 1 1.4 1.7.9l9.4-6.4a1.1 1.1 0 0 0 0-1.8L9.7 4.7C9 4.2 8 4.7 8 5.6Z"/></svg>Got it</button></div>
+</div></section>
+<script type="module" src="/shell.js"></script></body></html>
