@@ -35,17 +35,17 @@ class _CastPanelState extends State<CastPanel> {
       crossAxisAlignment:CrossAxisAlignment.stretch,
       mainAxisSize:MainAxisSize.min,
       children:[
-        const Text('Google Cast',style:TextStyle(fontSize:18,fontWeight:FontWeight.w800)),
+        Text(castAppId==dashCastAppId?'Cast with DashCast':'Google Cast',style:const TextStyle(fontSize:18,fontWeight:FontWeight.w800)),
         const SizedBox(height:8),
         if(castAppId.isEmpty)
           const Text('Google Cast is not configured in this build. Use the TV browser below.')
         else ...[
-          const Text('Choose a Chromecast or TV with Google Cast on the same Wi-Fi.',style:TextStyle(color:Palette.muted)),
+          Text(castAppId==dashCastAppId?'Choose your TV on the same Wi-Fi. DashCast opens the local game page; no custom receiver setup needed.':'Choose a Chromecast or TV with Google Cast on the same Wi-Fi.',style:const TextStyle(color:Palette.muted)),
           if(c.error!=null) Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Text(c.error!,style:const TextStyle(color:Palette.warm))),
           if(c.status!=CastStatus.idle) ...[
             ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.cast_connected),
               title:Text(c.device?.name??'TV'),subtitle:Text(switch(c.status){
-                CastStatus.connecting=>'Connecting…',CastStatus.connected=>'Casting',CastStatus.reconnecting=>'Reconnecting…',CastStatus.idle=>'Disconnected'})),
+                CastStatus.connecting=>'Opening TV display…',CastStatus.connected=>'Casting',CastStatus.reconnecting=>'Reconnecting…',CastStatus.idle=>'Disconnected'})),
             OutlinedButton.icon(onPressed:() async {await c.disconnect();},icon:const Icon(Icons.stop_circle_outlined),label:const Text('Stop casting')),
           ] else ...[
             if(c.devices.isEmpty) const Padding(padding:EdgeInsets.symmetric(vertical:12),child:Row(children:[

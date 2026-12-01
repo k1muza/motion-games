@@ -231,6 +231,7 @@ class CastChannel {
   }
 
   final Socket _socket;
+  InternetAddress get localAddress => _socket.address;
   final String senderId;
   final Duration _deadAfter;
   final _decoder = CastFrameDecoder();

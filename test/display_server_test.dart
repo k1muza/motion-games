@@ -139,4 +139,83 @@ void main() {
     server.releaseCast();
     expect(server.castReserved,false);
   });
+
+  test('DashCast reserves a token-scoped browser display and releases it on stop', () async {
+    HttpOverrides.global = null;
+    final host = DisplayServer();
+    WebSocket? tv;
+    StreamIterator<dynamic>? reader;
+    try {
+      await host.start(port:0);
+      final base = 'http://127.0.0.1:${Uri.parse(host.url!).port}';
+      final ws = base.replaceFirst('http:', 'ws:');
+      host.reserveDashCast();
+      final page = Uri.parse(host.dashCastUrl(InternetAddress.loopbackIPv4)!);
+      final token = page.queryParameters['dash']!;
+      expect(token,isNotEmpty);
+      expect(host.dashCastDiagnosis,contains('never requested'));
+      final client = HttpClient();
+      final index = await (await client.getUrl(Uri.parse('$base/?dash=$token'))).close();
+      await index.drain<void>();
+      client.close();
+      expect(host.dashCastDiagnosis,contains('never opened the game connection'));
+      await expectLater(WebSocket.connect('$ws/stream',headers:{'Origin':base}),throwsA(anything));
+      expect(host.dashCastDiagnosis,contains('no session token'));
+      await expectLater(WebSocket.connect('$ws/stream?dash=wrong',headers:{'Origin':base}),throwsA(anything));
+      expect(host.dashCastDiagnosis,contains('stale session token'));
+      await expectLater(WebSocket.connect('$ws/stream?dash=$token',headers:{'Origin':'http://elsewhere'}),throwsA(anything));
+      expect(host.dashCastDiagnosis,contains('origin http://elsewhere'));
+      tv=await WebSocket.connect('$ws/stream?dash=$token',headers:{'Origin':base});
+      reader=StreamIterator<dynamic>(tv);
+      expect(await reader.moveNext(),true);
+      expect(host.browserConnected,true);
+      expect(host.connected,true);
+      host.selectGame('fight');
+      expect(await reader.moveNext(),true);
+      expect(jsonDecode(reader.current)['game'],'fight');
+      expect(await reader.moveNext(),true);
+      host.motion(tracked:true,calibrated:true,x:.5,swing:.8);
+      expect(await reader.moveNext(),true);
+      expect(jsonDecode(reader.current)['shot']['power'],.8);
+      host.releaseCast();
+      expect(host.castReserved,false);
+      expect(host.connected,false);
+      await expectLater(WebSocket.connect('$ws/stream?dash=$token',headers:{'Origin':base}),throwsA(anything));
+    } finally {
+      await reader?.cancel();
+      await tv?.close();
+      await host.stop();
+    }
+  },timeout:const Timeout(Duration(seconds:20)));
+
+  test('DashCast URL uses the address that reaches the TV, even if it was not listed at start', () async {
+    HttpOverrides.global = null;
+    final host = DisplayServer();
+    try {
+      await host.start(port:0);
+      host.reserveDashCast();
+      host.addresses = ['192.168.1.20'];
+      String? hostOf(String? url) => url == null ? null : Uri.parse(url).host;
+      // Wi-Fi address changed (DHCP) or a VPN/hotspot interface: still usable.
+      expect(hostOf(host.dashCastUrl(InternetAddress('192.168.1.57'))),'192.168.1.57');
+      expect(hostOf(host.dashCastUrl(InternetAddress('100.72.3.4'))),'100.72.3.4');
+      // IPv4-mapped IPv6 from a dual-stack socket.
+      expect(hostOf(host.dashCastUrl(InternetAddress('::ffff:192.168.1.57'))),'192.168.1.57');
+      // Socket address not listed but a listed address shares the TV's subnet:
+      // prefer the listed Wi-Fi address the TV browser also uses.
+      host.addresses = ['192.168.1.198'];
+      expect(hostOf(host.dashCastUrl(InternetAddress('192.168.1.71'),peer:'192.168.1.40')),'192.168.1.198');
+      expect(hostOf(host.dashCastUrl(InternetAddress('192.168.1.198'),peer:'192.168.1.40')),'192.168.1.198');
+      // Unusable local address: fall back to a known address on the TV's subnet.
+      host.addresses = ['10.0.0.5','192.168.1.20'];
+      expect(hostOf(host.dashCastUrl(InternetAddress('fe80::1'),peer:'192.168.1.40')),'192.168.1.20');
+      expect(hostOf(host.dashCastUrl(InternetAddress('0.0.0.0'),peer:'172.16.0.9')),'10.0.0.5');
+      host.addresses = [];
+      expect(host.dashCastUrl(InternetAddress('fe80::1')),isNull);
+      host.releaseCast();
+      expect(host.dashCastUrl(InternetAddress('192.168.1.57')),isNull);
+    } finally {
+      await host.stop();
+    }
+  });
 }

@@ -11,9 +11,9 @@ import 'cast_discovery.dart';
 
 /// Casts the game display with the Cast v2 protocol from Dart.
 ///
-/// Launches (or joins) the Custom Web Receiver identified by [appId], then
-/// pushes every [DisplayServer] update on [motionCastNamespace]. The receiver
-/// renders with the same display engine as the browser display.
+/// DashCast is the default: launch a third-party receiver with a local URL,
+/// then let the existing browser WebSocket carry all gameplay. An optional
+/// custom receiver instead uses [motionCastNamespace] for gameplay.
 ///
 /// Recovery:
 /// * a dropped or silent link is retried with backoff for [giveUpAfter],
@@ -24,6 +24,13 @@ import 'cast_discovery.dart';
 ///   still showing this phone's map;
 /// * if someone stops the receiver or opens another app on the TV, casting
 ///   ends instead of taking the TV back.
+///
+/// DashCast differs once the page URL is sent: `force: true` replaces the
+/// DashCast receiver with the game page, so the Cast control link may close
+/// or stop listing DashCast's namespace. The page's WebSocket is then the
+/// liveness signal. Losing the control link never releases a connected
+/// page; the session ends when the page stays away for [dashPageTimeout]
+/// or the user stops casting (which reopens a link to send STOP).
 class IoCastController extends CastController {
   IoCastController({
     required this.feed,
@@ -44,12 +51,17 @@ class IoCastController extends CastController {
     this.launchTimeout = const Duration(seconds: 30),
     this.recoverWithin = const Duration(hours: 2),
     this.recoverScanFor = const Duration(seconds: 10),
+    this.dashPageTimeout = const Duration(seconds: 25),
   });
 
   final DisplayServer feed;
   final CastDiscovery discovery;
   final CastSessionStore store;
   final String appId;
+  bool get isDashCast => appId == dashCastAppId;
+  String? _loadedDashUrl, _loadedDashSession;
+  Timer? _dashTimeout;
+  bool _dashPageConnected = false;
   final CastConnector connector;
   final Duration pingEvery;
   final Duration deadAfter;
@@ -58,6 +70,11 @@ class IoCastController extends CastController {
   final Duration launchTimeout;
   final Duration recoverWithin;
   final Duration recoverScanFor;
+  final Duration dashPageTimeout;
+
+  /// True once DashCast has been told to open the game page. From then on
+  /// the Cast control link is optional.
+  bool get _dashLoaded => isDashCast && _loadedDashUrl != null;
 
   static const storeKey = 'castDevice';
 
@@ -100,7 +117,8 @@ class IoCastController extends CastController {
   @override
   CastDevice? get device => _device;
   @override
-  CastStatus get status => _status;
+  CastStatus get status => isDashCast && _status == CastStatus.connected && !feed.browserConnected
+      ? CastStatus.connecting : _status;
   @override
   String? get error => _error;
 
@@ -147,6 +165,13 @@ class IoCastController extends CastController {
   @override
   Future<void> connect(CastDevice device) async {
     if (_disposed) return;
+    if (isDashCast) await feed.refreshAddresses();
+    if (_disposed) return;
+    if (isDashCast && feed.url == null) {
+      _error = 'Connect to private Wi-Fi and start the TV browser server first.';
+      notifyListeners();
+      return;
+    }
     if (_device?.id == device.id &&
         (_status == CastStatus.connected || _status == CastStatus.connecting)) {
       return;
@@ -193,6 +218,9 @@ class IoCastController extends CastController {
   @override
   Future<void> recoverLastSession() async {
     if (_disposed || _status != CastStatus.idle) return;
+    // DashCast uses a fresh capability URL per phone process. Never adopt an
+    // old third-party receiver automatically after a phone restart.
+    if (isDashCast) { store.setValue(storeKey, null); return; }
     final raw = store.value(storeKey);
     if (raw == null) return;
     CastDevice saved;
@@ -403,7 +431,32 @@ class IoCastController extends CastController {
       }),
     );
     notifyListeners();
-    feed.attachCast(_sendPacket);
+    if (!isDashCast) {
+      feed.attachCast(_sendPacket);
+    } else {
+      InternetAddress? local;
+      try { local = ch.localAddress; } catch (_) { /* Socket already gone. */ }
+      final url = local == null
+          ? null
+          : feed.dashCastUrl(local, peer: _device?.host);
+      if (url == null) {
+        _finish('No reachable local display address '
+            '(phone ${local?.address ?? 'unknown'}, TV ${_device?.host ?? 'unknown'}, '
+            'known ${feed.addresses.isEmpty ? 'none' : feed.addresses.join(', ')}). '
+            'Check Wi-Fi and retry.');
+        return;
+      }
+      // Rejoin without reloading a healthy match. A new receiver session or
+      // a changed local address needs a new URL. The token stays per session.
+      if (url != _loadedDashUrl || _session != _loadedDashSession) {
+        _loadedDashUrl = url;
+        _loadedDashSession = _session;
+        ch.send(_transportId!, dashCastNamespace, {
+          ...dashCastLoad(url), 'sessionId': _session,
+        });
+      }
+      _watchDashPage();
+    }
   }
 
   void _onMessage(CastChannel ch, CastMessage m) {
@@ -415,7 +468,11 @@ class IoCastController extends CastController {
     } else if (m.namespace == nsConnection &&
         json['type'] == 'CLOSE' &&
         m.source == _transportId) {
-      _endSoon();
+      if (_dashLoaded) {
+        _dropDashControl();
+      } else {
+        _endSoon();
+      }
     } else if (m.namespace == motionCastNamespace && m.source == _transportId) {
       if (json['type'] == 'sync') {
         _sendState();
@@ -428,7 +485,12 @@ class IoCastController extends CastController {
   void _onReceiverStatus(Map<String, dynamic> status) {
     if (_status != CastStatus.connected) return;
     final app = _ourApp(status);
-    if (app == null) {
+    if (app == null && _dashLoaded) {
+      // DashCast may vanish from the status after navigating to the page.
+      // If the TV really switched away, the page's socket closes and the
+      // page watchdog ends casting.
+      _watchDashPage();
+    } else if (app == null) {
       if (_tvIdle(status)) {
         _endSoon();
       } else {
@@ -453,6 +515,10 @@ class IoCastController extends CastController {
 
   void _onClosed(CastChannel ch) {
     if (ch != _channel || _disposed) return;
+    if (_wanted && _dashLoaded) {
+      _dropDashControl();
+      return;
+    }
     _detach();
     if (!_wanted) return;
     _status = CastStatus.reconnecting;
@@ -487,7 +553,66 @@ class IoCastController extends CastController {
     unawaited(_open(epoch, _Mode.reconnect));
   }
 
-  void _sendState() => feed.syncCast();
+  void _sendState() {
+    if (isDashCast) {
+      // On resume the browser may still be connected. Do not reload it.
+      _watchDashPage();
+    } else {
+      feed.syncCast();
+    }
+  }
+
+  void _watchDashPage() {
+    if (!isDashCast || !_wanted || _status != CastStatus.connected) return;
+    _dashTimeout?.cancel();
+    if (!feed.browserConnected) {
+      _dashTimeout = Timer(dashPageTimeout, () {
+        if (_wanted && _status == CastStatus.connected && !feed.browserConnected) {
+          _finish('DashCast opened but the TV did not connect to the game page. '
+              '${feed.dashCastDiagnosis} Page: ${_loadedDashUrl?.split('?').first ?? 'not sent'}');
+        }
+      });
+    }
+  }
+
+  /// The DashCast control link closed, or the TV closed it, after the page
+  /// URL was sent. Keep casting on the page's WebSocket alone.
+  void _dropDashControl() {
+    final ch = _channel, transport = _transportId;
+    _detach();
+    if (ch != null) unawaited(ch.close(connections: [?transport]));
+    if (!_wanted) return;
+    _status = CastStatus.connected;
+    _watchDashPage();
+    if (!_disposed) notifyListeners();
+  }
+
+  /// Stops the DashCast app over a fresh link when the original one is
+  /// gone. Best effort: the TV may be off or already showing something else.
+  Future<void> _stopDashApp(CastDevice device, String session) async {
+    CastChannel? ch;
+    try {
+      ch = await CastChannel.open(device.host, device.port,
+          connector: connector, pingEvery: pingEvery, deadAfter: deadAfter,
+          timeout: const Duration(seconds: 3));
+      await ch.request(platformReceiverId, nsReceiver, {
+        'type': 'STOP',
+        'sessionId': session,
+      }, timeout: const Duration(seconds: 3));
+    } catch (_) {
+      // Nothing else to do.
+    } finally {
+      await ch?.close();
+    }
+  }
+
+  void _onDashPageChanged() {
+    final connected = feed.browserConnected;
+    if (_dashPageConnected == connected) return;
+    _dashPageConnected = connected;
+    _watchDashPage();
+    if (!_disposed) notifyListeners();
+  }
 
   void _sendPacket(Map<String, dynamic> packet) {
     final ch = _channel, transport = _transportId;
@@ -503,10 +628,14 @@ class IoCastController extends CastController {
   Future<void> _stopCasting({required bool stopApp}) async {
     ++_epoch;
     final ch = _channel, transport = _transportId, session = _session;
+    final device = _device, dashLoaded = _dashLoaded;
     _wanted = false;
     _detach();
+    if (ch == null && stopApp && dashLoaded && device != null && session != null) {
+      await _stopDashApp(device, session);
+    }
     if (ch != null && stopApp && transport != null) {
-      ch.sendRaw(transport, motionCastNamespace, '{"type":"ended"}');
+      if (!isDashCast) ch.sendRaw(transport, motionCastNamespace, '{"type":"ended"}');
       if (session != null) {
         try {
           await ch.request(platformReceiverId, nsReceiver, {
@@ -547,7 +676,9 @@ class IoCastController extends CastController {
     _channelSub = null;
     _channel = null;
     _transportId = null;
-    if (_feedHeld) feed.detachCast();
+    _dashTimeout?.cancel();
+    _dashTimeout = null;
+    if (_feedHeld && !isDashCast) feed.detachCast();
   }
 
   void _reset(String? message) {
@@ -562,7 +693,9 @@ class IoCastController extends CastController {
     _releaseReconnectScan();
     if (_feedHeld) {
       _feedHeld = false;
+      if (isDashCast) feed.removeListener(_onDashPageChanged);
       feed.releaseCast();
+      _loadedDashUrl = null; _loadedDashSession = null; _dashPageConnected = false;
     }
     if (!_disposed) notifyListeners();
   }
@@ -570,7 +703,13 @@ class IoCastController extends CastController {
   void _holdFeed() {
     if (_feedHeld) return;
     _feedHeld = true;
-    feed.reserveCast();
+    if (isDashCast) {
+      feed.reserveDashCast();
+      _dashPageConnected = false;
+      feed.addListener(_onDashPageChanged);
+    } else {
+      feed.reserveCast();
+    }
   }
 
   void _releaseReconnectScan() {
@@ -611,10 +750,10 @@ class IoCastController extends CastController {
   }
 
   /// True when the receiver page has registered our message namespace.
-  static bool _ready(Map<String, dynamic> app) {
+  bool _ready(Map<String, dynamic> app) {
     final ns = app['namespaces'];
     return ns is List &&
-        ns.any((n) => n is Map && n['name'] == motionCastNamespace);
+        ns.any((n) => n is Map && n['name'] == (isDashCast ? dashCastNamespace : motionCastNamespace));
   }
 
   /// True when nothing but the idle screen (Backdrop/ambient) is running.
@@ -630,7 +769,9 @@ class IoCastController extends CastController {
 
   static const _backdropAppId = 'E8C28D3C';
 
-  static String _launchError(CastDevice d, String? reason) =>
+  String _launchError(CastDevice d, String? reason) => isDashCast
+      ? '${d.name} couldn’t open DashCast. Check the TV’s internet connection and Cast support, or use the browser fallback.'
+      :
       reason == 'NOT_FOUND' || reason == 'NOT_ALLOWED'
       ? '${d.name} couldn’t open the Motion Games receiver. Until the Cast app '
             'is published, only TVs registered as Cast test devices can open '

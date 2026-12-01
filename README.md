@@ -33,7 +33,7 @@ Browser tests use simulated pose messages. Actual phone latency and TV compatibi
 
 ## Cast to TV
 
-Use the Cast to TV sheet to choose Google Cast or the offline browser display. Google Cast needs a separate registered Custom Web Receiver and build-time application ID. See [Cast setup](docs/CAST.md).
+Use Cast to TV to discover a compatible receiver and launch DashCast, which opens the locally hosted game page. Ordinary builds need no CAST_APP_ID or custom receiver hosting. Direct HTTP/HTTPS browser play remains available. An explicit CAST_APP_ID selects an optional registered Custom Web Receiver. See [Cast setup](docs/CAST.md).
 
 ## Game audio
 
