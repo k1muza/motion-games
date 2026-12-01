@@ -372,7 +372,7 @@ class DisplayServer extends ChangeNotifier {
     return _send({'type':'restart','game':game,'revision':revision});
   }
   void selectGame(String id) {
-    if (!['tennis','fight'].contains(id)||(gameSelected&&id==game)) return;
+    if (!['tennis','fight','brawl'].contains(id)||(gameSelected&&id==game)) return;
     game=id;gameSelected=true;revision++;
     _latest={'type':'motion','tracked':false,'calibrated':false,'x':0,'guard':false,'game':game,'revision':revision};
     _send(selection);_send(_latest);

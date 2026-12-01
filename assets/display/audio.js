@@ -124,7 +124,7 @@ export function createGameAudio({AudioContextClass=globalThis.AudioContext||glob
   g.gain.value=amp*v.norm*v.level;s.connect(g);g.connect(fxBus);track(s,g,fxBus);s.start(ctx.currentTime,v.offset);
  }
  function schedule(){
-  if(ctx?.state!=='running'||!active||muted||!music)return;
+  if(ctx?.state!=='running'||!active||muted||!music||theme==='brawl')return;
   if(next<ctx.currentTime-.08)next=ctx.currentTime+.025;
   while(next<ctx.currentTime+.14){
    const s=musicStep(theme,step++),b=s.beat,k=s.k;
@@ -138,7 +138,8 @@ export function createGameAudio({AudioContextClass=globalThis.AudioContext||glob
  }
  function refresh(){
   gain(master,muted||!active?0:.8);gain(musicBus,music?.35:0);gain(fxBus,effects?.95:0);
-  if(active&&!muted&&music&&ctx?.state==='running'){
+  // Brawl plays its own soundtrack in the game page, so the shell stays silent for it.
+  if(active&&!muted&&music&&theme!=='brawl'&&ctx?.state==='running'){
    const song=songsLoaded.get(theme);
    if(song){if(loop?.theme!==theme)startLoop(song)}
    else{if(loop)stopMusic();loadSong(theme);if(timer===null){next=ctx.currentTime+.035;schedule();timer=setInterval(schedule,45)}}
@@ -161,7 +162,7 @@ export function createGameAudio({AudioContextClass=globalThis.AudioContext||glob
   else sample(name,ctx.currentTime,.72+p*.3,.93+p*.14,fxBus,n%3);
  }
  return {status,unlock,effect,
-  setTheme(v){if(songs[v]&&v!==theme){stopMusic();theme=v;step=0;refresh()}},
+  setTheme(v){if((songs[v]||v==='brawl')&&v!==theme){stopMusic();theme=v;step=0;refresh()}},
   setMusic(v){music=!!v;refresh()},setEffects(v){effects=!!v;refresh()},setMuted(v){muted=!!v;refresh()},setActive(v){active=!!v;refresh()},
   dispose(){stopMusic();for(const v of voices)try{v.stop()}catch{};voices.clear();buffers.clear();recorded.clear();songsLoaded.clear();const old=ctx;ctx=null;if(old)void old.close().catch(()=>{})}
  };

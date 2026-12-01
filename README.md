@@ -1,6 +1,6 @@
 # Motion Games
 
-An offline Android motion-gaming platform with Smash Tennis and Little Knights. One Flutter controller, native CameraX/MediaPipe pose tracking, and a shared TV browser display.
+An offline Android motion-gaming platform with Smash Tennis, Little Knights and KayKit Brawl. One Flutter controller, native CameraX/MediaPipe pose tracking, and a shared TV browser display.
 
 ## Setup
 
@@ -15,7 +15,7 @@ Optional integrity check: run python tools/restore_assets.py --check. No separat
 
 ## Play
 
-Install the locally signed APK, start the display server, open its local address on the TV/computer on the same private, trusted Wi-Fi network; it connects automatically, with no pairing code, and shows a waiting screen until you pick a game on the phone. Enable the camera, place the phone on a stand and step back. Smash Tennis defaults to Family play: your player runs to the ball and you swing when the ring closes on it; switch to Advanced on the motion page for manual movement ([details](docs/FAMILY-TENNIS.md)). Both games support solo against CPU; Little Knights also supports a second keyboard-controlled opponent.
+Install the locally signed APK, start the display server, open its local address on the TV/computer on the same private, trusted Wi-Fi network; it connects automatically, with no pairing code, and shows a waiting screen until you pick a game on the phone. Enable the camera, place the phone on a stand and step back. Smash Tennis defaults to Family play: your player runs to the ball and you swing when the ring closes on it; switch to Advanced on the motion page for manual movement ([details](docs/FAMILY-TENNIS.md)). All three games support solo against CPU; Little Knights and KayKit Brawl also support a second keyboard-controlled opponent. Brawl supports selectable fighters, camera-based punching and guarding, and dedicated touch punch/uppercut/kick/dodge controls. Camera kicks are not implemented.
 
 ## Development
 
@@ -37,4 +37,4 @@ Use Cast to TV to discover a compatible receiver and launch DashCast, which open
 
 ## Game audio
 
-Both games and the TV home screen have original offline background music and event-driven sound effects. Use Enable sound on the TV if autoplay is blocked. Music and effects can be adjusted independently. See [audio design](docs/AUDIO.md).
+All games and the TV home screen have offline background music and event-driven sound effects; Brawl uses sampled audio and battle tracks. Use Enable sound on the TV if autoplay is blocked. Music and effects can be adjusted independently. See [audio design](docs/AUDIO.md).

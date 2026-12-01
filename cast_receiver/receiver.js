@@ -30,7 +30,7 @@
         // A receiver is controlled by one phone; the selected sender must first
         // send its game selection. Other senders cannot inject motion packets.
         if (!owner) {
-          if (p.type !== 'game' || ![null,'tennis','fight'].includes(p.game) || !Number.isInteger(p.revision)) return;
+          if (p.type !== 'game' || ![null,'tennis','fight','brawl'].includes(p.game) || !Number.isInteger(p.revision)) return;
           owner = event.senderId;
           clearTimeout(idleTimer);
           on.connected();

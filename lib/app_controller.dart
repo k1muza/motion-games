@@ -62,6 +62,16 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   // or 'advanced' (manual movement and racket timing). Level is the CPU difficulty: easy/normal/hard.
   String tennisStyle = 'family', tennisLevel = 'easy';
   static const tennisLevels = ['easy', 'normal', 'hard'];
+  static const brawlFighters = {'Barbarian':'Barbarian','Knight':'Knight','Mage':'Mage','Rogue':'Rogue','Rogue_Hooded':'Hooded Rogue'};
+  String brawlP1 = 'Barbarian', brawlP2 = 'Rogue';
+  bool brawlCpu = true;
+  void setBrawlOptions({String? player1, String? player2, bool? cpu}) {
+    if (player1 != null && brawlFighters.containsKey(player1)) brawlP1 = player1;
+    if (player2 != null && brawlFighters.containsKey(player2)) brawlP2 = player2;
+    if (cpu != null) brawlCpu = cpu;
+    server.setOptions('brawl', {'player1':brawlP1,'player2':brawlP2,'cpu':brawlCpu});
+    notifyListeners();
+  }
 
   /// True when the current game is played in its assisted Family style.
   bool get assisted => game.hasPlayStyles && tennisStyle == 'family';
@@ -92,6 +102,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     });
     _configureEngine();
     server.setOptions('tennis', _tennisOptions);
+    setBrawlOptions();
     startServer();
   }
 
@@ -100,7 +111,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   // Family play needs only the upper body and accepts either arm; Advanced keeps full-body position play.
   // Little Knights accepts sword slashes in any direction and repeated swings without a pause.
   void _configureEngine() {
-    final fight = server.game == 'fight';
+    final fight = game.hasGuard;
     engine.requirePosition = !assisted;
     engine.anyHand = assisted;
     engine.fastConfirm = assisted || fight;
@@ -230,7 +241,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
           lastSwingDetect = motion.swingDetectMs;
           swingDetectAvg = swingDetectAvg == 0 ? lastSwingDetect.toDouble() : swingDetectAvg * .8 + lastSwingDetect * .2;
         }
-        final guard = server.game == 'fight' &&
+        final guard = game.hasGuard &&
             guardEngine.update(f, rightHand: engine.rightHand, tracked: motion.tracked && motion.calibrated);
         server.motion(
             tracked: motion.tracked,
@@ -431,10 +442,10 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     _sendTouch();
   }
 
-  void touchAction({double power = .7}) {
+  void touchAction({double power = .7, String stroke = 'auto'}) {
     if (mode != ControlMode.touch) return;
     swings++;
-    server.motion(tracked: true, calibrated: true, x: touchX, z: _touchDepth, swing: power, guard: touchGuard);
+    server.motion(tracked: true, calibrated: true, x: touchX, z: _touchDepth, swing: power, stroke: stroke, guard: touchGuard);
     notifyListeners();
   }
 
