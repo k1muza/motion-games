@@ -26,6 +26,7 @@ import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.core.Delegate
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker
+import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarkerResult
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -47,6 +48,8 @@ class MainActivity : FlutterFragmentActivity() {
     private var pendingPermission: MethodChannel.Result? = null
     private var pendingFront = true
     private var pendingGpu = true
+    private data class CameraExperiment(val width: Int = 480, val preview: Boolean = true, val video: Boolean = false, val fixedFps: Boolean = true)
+    private var pendingExperiment = CameraExperiment()
     private var wifiLock: WifiManager.WifiLock? = null
 
     // Wi-Fi power saving batches packets and causes latency spikes on the display link.
@@ -100,11 +103,13 @@ class MainActivity : FlutterFragmentActivity() {
                 "start" -> {
                     val front = call.argument<Boolean>("front") ?: true
                     val gpu = call.argument<Boolean>("gpu") ?: true
+                    val width = call.argument<Int>("width") ?: 480
+                    val experiment = CameraExperiment(if (width in listOf(320, 480, 640)) width else 480, call.argument<Boolean>("preview") ?: true, call.argument<Boolean>("video") ?: false, call.argument<Boolean>("fixedFps") ?: true)
                     if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
                         if (pendingPermission != null) { result.error("busy", "Permission pending", null); return@setMethodCallHandler }
-                        pendingPermission = result; pendingFront = front; pendingGpu = gpu
+                        pendingPermission = result; pendingFront = front; pendingGpu = gpu; pendingExperiment = experiment
                         requestPermissions(arrayOf(Manifest.permission.CAMERA), 42)
-                    } else startCamera(front, gpu, result)
+                    } else startCamera(front, gpu, experiment, result)
                 }
                 "stop" -> { stopCamera(); result.success(null) }
                 else -> result.notImplemented()
@@ -117,40 +122,97 @@ class MainActivity : FlutterFragmentActivity() {
         if (requestCode == 42) {
             val result = pendingPermission ?: return
             pendingPermission = null
-            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startCamera(pendingFront, pendingGpu, result)
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startCamera(pendingFront, pendingGpu, pendingExperiment, result)
             else result.error("permission", "Camera permission denied", null)
         }
     }
 
     private fun emit(value: Map<String, Any>) { runOnUiThread { sink?.success(value) } }
 
+    // Windowed instrumentation. Analyzer delivery rate is not the sensor's raw FPS:
+    // CameraX can drop frames before the analyzer. In-flight drops are counted separately.
+    private class PoseStats {
+        private var start = 0L
+        private var frames = 0
+        private var drops = 0
+        private var submitted = 0
+        private var completed = 0
+        private var valid = 0
+        private var errors = 0
+        private var width = 0
+        private var height = 0
+        private var prepSum = 0.0
+        private val inference = mutableListOf<Double>()
+        @Synchronized fun frame(w: Int, h: Int) {
+            if (start == 0L) start = SystemClock.elapsedRealtime()
+            frames++; width = w; height = h
+        }
+        @Synchronized fun drop() { drops++ }
+        @Synchronized fun submit(prepMs: Double) { submitted++; prepSum += prepMs }
+        @Synchronized fun result(ms: Double, hasPose: Boolean) {
+            completed++; if (hasPose) valid++; inference.add(ms)
+        }
+        @Synchronized fun error() { errors++ }
+        @Synchronized fun snapshot(): Map<String, Any>? {
+            val now = SystemClock.elapsedRealtime()
+            if (start == 0L || now - start < 5000) return null
+            val elapsed = (now - start) / 1000.0
+            val ordered = inference.sorted()
+            val p95 = if (ordered.isEmpty()) 0.0 else ordered[(kotlin.math.ceil(ordered.size * .95).toInt() - 1).coerceIn(0, ordered.lastIndex)]
+            val report = mapOf<String, Any>(
+                "type" to "perf", "windowSeconds" to elapsed, "cameraFps" to frames / elapsed,
+                "submittedFps" to submitted / elapsed, "nativePoseFps" to completed / elapsed,
+                "validPoseFps" to valid / elapsed, "busyDrops" to drops, "errors" to errors,
+                "width" to width, "height" to height,
+                "prepMs" to (if (submitted == 0) 0.0 else prepSum / submitted),
+                "inferenceMs" to (if (ordered.isEmpty()) 0.0 else ordered.average()), "p95Ms" to p95)
+            start = now; frames = 0; drops = 0; submitted = 0; completed = 0; valid = 0; errors = 0
+            prepSum = 0.0; inference.clear()
+            return report
+        }
+    }
+
     @androidx.annotation.OptIn(markerClass = [ExperimentalCamera2Interop::class])
-    private fun startCamera(front: Boolean, gpu: Boolean, result: MethodChannel.Result) {
+    private fun startCamera(front: Boolean, gpu: Boolean, experiment: CameraExperiment, result: MethodChannel.Result) {
         val view = previewView ?: run { result.error("preview", "Camera preview not ready", null); return }
         stopCamera()
         val id = ++generation
         val inFlight = AtomicBoolean(false)
+        val stats = PoseStats()
+        fun deliverPose(pose: PoseLandmarkerResult, width: Int, height: Int) {
+            val now = SystemClock.uptimeMillis()
+            val landmarks = pose.landmarks().firstOrNull()
+            val duration = (now - pose.timestampMs()).coerceAtLeast(0L)
+            stats.result(duration.toDouble(), !landmarks.isNullOrEmpty())
+            if (id != generation || !running) return
+            val points = landmarks?.map { listOf(it.x().toDouble(), it.y().toDouble(), it.z().toDouble(), it.visibility().orElse(0f).toDouble()) } ?: emptyList()
+            emit(mapOf("type" to "pose", "timestamp" to pose.timestampMs(), "latency" to duration,
+                "width" to width, "height" to height, "points" to points))
+        }
+        fun reportStats() {
+            if (id == generation && running) stats.snapshot()?.let { emit(it) }
+        }
         executor.execute {
             if (id != generation) { runOnUiThread { result.error("cancelled", "Camera start cancelled", null) }; return@execute }
             try {
                 fun create(useGpu: Boolean): PoseLandmarker {
                     val base = BaseOptions.builder().setModelAssetPath("pose_landmarker_lite.task")
                         .setDelegate(if (useGpu) Delegate.GPU else Delegate.CPU).build()
-                    val options = PoseLandmarker.PoseLandmarkerOptions.builder().setBaseOptions(base)
-                        .setRunningMode(RunningMode.LIVE_STREAM).setNumPoses(1)
+                    val builder = PoseLandmarker.PoseLandmarkerOptions.builder().setBaseOptions(base)
+                        .setRunningMode(if (experiment.video) RunningMode.VIDEO else RunningMode.LIVE_STREAM).setNumPoses(1)
                         .setMinPoseDetectionConfidence(0.5f).setMinPosePresenceConfidence(0.5f)
                         .setMinTrackingConfidence(0.45f)
-                        .setResultListener { pose, image ->
-                            inFlight.set(false)
-                            if (id == generation && running) {
-                                val points = pose.landmarks().firstOrNull()?.map { listOf(it.x().toDouble(), it.y().toDouble(), it.z().toDouble(), it.visibility().orElse(0f).toDouble()) } ?: emptyList()
-                                val now = SystemClock.uptimeMillis()
-                                emit(mapOf("type" to "pose", "timestamp" to pose.timestampMs(), "latency" to (now - pose.timestampMs()),
-                                    "width" to image.width, "height" to image.height, "points" to points))
-                            }
+                    if (!experiment.video) {
+                        builder.setResultListener { pose, image ->
+                            try { deliverPose(pose, image.width, image.height) }
+                            finally { inFlight.set(false) }
                         }
-                        .setErrorListener { error -> inFlight.set(false); if (id == generation) emit(mapOf("type" to "error", "message" to (error.message ?: "Pose inference error"))) }
-                        .build()
+                        builder.setErrorListener { error ->
+                            stats.error(); inFlight.set(false)
+                            if (id == generation) emit(mapOf("type" to "error", "message" to (error.message ?: "Pose inference error")))
+                        }
+                    }
+                    val options = builder.build()
                     return PoseLandmarker.createFromOptions(this, options)
                 }
                 var delegate = if (gpu) "GPU" else "CPU"
@@ -168,12 +230,12 @@ class MainActivity : FlutterFragmentActivity() {
                         // doubling frame interval and adding motion blur to fast swings.
                         val fps = Range(30, 30)
                         val previewBuilder = Preview.Builder()
-                        Camera2Interop.Extender(previewBuilder).setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fps)
-                        val preview = previewBuilder.build().also { it.setSurfaceProvider(view.surfaceProvider) }
-                        val analysisBuilder = ImageAnalysis.Builder().setTargetResolution(Size(480, 360))
+                        if (experiment.fixedFps) Camera2Interop.Extender(previewBuilder).setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fps)
+                        val preview = if (experiment.preview) previewBuilder.build().also { it.setSurfaceProvider(view.surfaceProvider) } else null
+                        val analysisBuilder = ImageAnalysis.Builder().setTargetResolution(Size(experiment.width, experiment.width * 3 / 4))
                             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                             .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
-                        Camera2Interop.Extender(analysisBuilder).setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fps)
+                        if (experiment.fixedFps) Camera2Interop.Extender(analysisBuilder).setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fps)
                         val analysis = analysisBuilder.build()
                         var lastTimestamp = 0L
                         // Reused frame buffers. Safe because inFlight allows only one frame in MediaPipe at a time.
@@ -181,7 +243,12 @@ class MainActivity : FlutterFragmentActivity() {
                         var upright: Bitmap? = null
                         val rotation = Matrix()
                         analysis.setAnalyzer(executor) { frame ->
-                            if (!running || id != generation || !inFlight.compareAndSet(false, true)) { frame.close(); return@setAnalyzer }
+                            if (!running || id != generation) { frame.close(); return@setAnalyzer }
+                            stats.frame(frame.width, frame.height)
+                            if (!inFlight.compareAndSet(false, true)) {
+                                stats.drop(); frame.close(); reportStats(); return@setAnalyzer
+                            }
+                            val prepStart = SystemClock.elapsedRealtimeNanos()
                             try {
                                 val plane = frame.planes[0]
                                 val bitmap = if (plane.pixelStride == 4 && plane.rowStride == frame.width * 4) {
@@ -201,15 +268,29 @@ class MainActivity : FlutterFragmentActivity() {
                                     Canvas(out).drawBitmap(bitmap, rotation, null)
                                     out
                                 }
+                                val input = BitmapImageBuilder(rotated).build()
                                 val stamp = maxOf(lastTimestamp + 1, SystemClock.uptimeMillis())
                                 lastTimestamp = stamp
-                                task?.detectAsync(BitmapImageBuilder(rotated).build(), stamp) ?: inFlight.set(false)
+                                stats.submit((SystemClock.elapsedRealtimeNanos() - prepStart) / 1_000_000.0)
+                                val landmarker = task
+                                if (landmarker == null) {
+                                    inFlight.set(false)
+                                } else if (experiment.video) {
+                                    // CameraX KEEP_ONLY_LATEST alone schedules the next frame; no async flow limiter.
+                                    val pose = landmarker.detectForVideo(input, stamp)
+                                    deliverPose(pose, rotated.width, rotated.height)
+                                    inFlight.set(false)
+                                } else {
+                                    landmarker.detectAsync(input, stamp)
+                                }
                             } catch (e: Exception) {
-                                inFlight.set(false); emit(mapOf("type" to "error", "message" to (e.message ?: "Frame error")))
-                            } finally { frame.close() }
+                                stats.error(); inFlight.set(false); emit(mapOf("type" to "error", "message" to (e.message ?: "Frame error")))
+                            } finally { frame.close(); reportStats() }
                         }
                         cp.unbindAll()
-                        cp.bindToLifecycle(this, if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                        val selector = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+                        if (preview == null) cp.bindToLifecycle(this, selector, analysis)
+                        else cp.bindToLifecycle(this, selector, preview, analysis)
                         running = true
                         holdWifi(true)
                         emit(mapOf("type" to "status", "delegate" to delegate))

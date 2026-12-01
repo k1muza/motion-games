@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../app_controller.dart';
 import '../pose_engine.dart';
 import 'restart_button.dart';
@@ -78,6 +79,9 @@ class MotionPage extends StatelessWidget {
                     ),
                   ]),
                   const SizedBox(height: 24),
+                  const SectionLabel('Pose performance lab'),
+                  _PerformanceLab(c: c),
+                  const SizedBox(height: 24),
                   const SectionLabel('Gesture settings'),
                   _Settings(c: c),
                 ],
@@ -106,6 +110,8 @@ class _CameraPanel extends StatelessWidget {
         child: Stack(fit: StackFit.expand, children: [
           const ColoredBox(color: Color(0xff0a2530)),
           AndroidView(viewType: 'smash/preview', onPlatformViewCreated: (_) => c.previewCreated()),
+          if (c.running && !c.cameraPreview)
+            const ColoredBox(color: Color(0xff0a2530), child: Center(child: Text('Preview off · pose tracking active'))),
           if (c.running && c.frame != null) IgnorePointer(child: CustomPaint(painter: SkeletonPainter(c.frame!, c.front))),
           if (!c.running)
             ColoredBox(
@@ -187,6 +193,49 @@ class _Metric extends StatelessWidget {
         ]),
       ),
     );
+  }
+}
+
+class _PerformanceLab extends StatelessWidget {
+  final AppController c;
+  const _PerformanceLab({required this.c});
+  @override
+  Widget build(BuildContext context) {
+    final p = c.perf;
+    String n(String key) => (p[key] as num?)?.toStringAsFixed(1) ?? '—';
+    return GlassCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Using ${c.delegate} · ${c.videoMode ? 'VIDEO' : 'LIVE_STREAM'}',
+          style: const TextStyle(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 8),
+      Text(p.isEmpty ? 'Wait for a five-second measurement window.' :
+          'Analyzer: ${n('cameraFps')} FPS · submitted: ${n('submittedFps')} FPS\n'
+          'Native results: ${n('nativePoseFps')} FPS · with landmarks: ${n('validPoseFps')} FPS\n'
+          'Actual frame: ${p['width']} × ${p['height']}\n'
+          'Preparation: ${n('prepMs')} ms · inference mean: ${n('inferenceMs')} ms · p95: ${n('p95Ms')} ms\n'
+          'Busy drops: ${p['busyDrops']} · errors: ${p['errors']}'),
+      const Divider(height: 24),
+      _Row(icon: Icons.memory_rounded, title: 'GPU delegate',
+          child: Switch(value: c.gpu, onChanged: c.starting ? null : c.setGpu)),
+      _Row(icon: Icons.aspect_ratio, title: 'Requested input',
+          child: DropdownButton<int>(value: c.cameraWidth,
+              items: [320, 480, 640].map((w) => DropdownMenuItem(value: w, child: Text('${w}×${w * 3 ~/ 4}'))).toList(),
+              onChanged: c.starting ? null : (v) { if (v != null) c.setCameraWidth(v); })),
+      _Row(icon: Icons.videocam_outlined, title: 'Bind live preview',
+          subtitle: 'Off removes the camera preview stream; landmarks remain visible.',
+          child: Switch(value: c.cameraPreview, onChanged: c.starting ? null : c.setCameraPreview)),
+      _Row(icon: Icons.speed, title: 'Synchronous VIDEO mode',
+          subtitle: 'Compare CameraX-only scheduling against LIVE_STREAM.',
+          child: Switch(value: c.videoMode, onChanged: c.starting ? null : c.setVideoMode)),
+      _Row(icon: Icons.timer_outlined, title: 'Request fixed 30 FPS',
+          child: Switch(value: c.fixedFps, onChanged: c.starting ? null : c.setFixedFps)),
+      const SizedBox(height: 8),
+      const Text('Changing a setting restarts tracking and calibration. Compare one variable at a time.',
+          style: TextStyle(fontSize: 12, color: Palette.muted)),
+      TextButton.icon(onPressed: p.isEmpty ? null : () async {
+        await Clipboard.setData(ClipboardData(text: c.perfSummary));
+        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Performance sample copied')));
+      }, icon: const Icon(Icons.copy), label: const Text('Copy benchmark sample')),
+    ]));
   }
 }
 

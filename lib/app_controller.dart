@@ -29,6 +29,15 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   String delegate = '—', error = '';
   int calibrationAt = 0, _lastFrame = 0, _lastUi = 0, _fpsCount = 0, _fpsStart = 0;
   double fps = 0, latency = 0;
+  int cameraWidth = 480;
+  bool cameraPreview = true, videoMode = false, fixedFps = true;
+  Map<String, dynamic> perf = {};
+  String get perfSummary {
+    String v(String key) => (perf[key] as num?)?.toStringAsFixed(1) ?? '—';
+    return 'Delegate: $delegate | ${front ? 'front' : 'rear'} | requested ${cameraWidth}x${cameraWidth * 3 ~/ 4} | actual ${perf['width'] ?? '—'}x${perf['height'] ?? '—'} | preview $cameraPreview | VIDEO $videoMode | fixed 30 FPS $fixedFps\n'
+        'Window ${v('windowSeconds')} s | analyzer ${v('cameraFps')} FPS | submitted ${v('submittedFps')} FPS | native ${v('nativePoseFps')} FPS | valid ${v('validPoseFps')} FPS | Dart ${fps.toStringAsFixed(1)} FPS\n'
+        'Prep ${v('prepMs')} ms | inference ${v('inferenceMs')} ms | p95 ${v('p95Ms')} ms | busy drops ${perf['busyDrops'] ?? '—'} | errors ${perf['errors'] ?? '—'} | TV RTT ${server.displayRtt ?? '—'} ms';
+  }
   Motion motion = const Motion();
   PoseFrame? frame;
 
@@ -192,6 +201,12 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
           notifyListeners();
         }
         break;
+      case 'perf':
+        if (running && mode == ControlMode.motion) {
+          perf = Map<String, dynamic>.from(raw);
+          notifyListeners();
+        }
+        break;
       case 'status':
         delegate = raw['delegate'].toString();
         notifyListeners();
@@ -216,7 +231,8 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     error = '';
     notifyListeners();
     try {
-      delegate = await _camera.invokeMethod<String>('start', {'front': front, 'gpu': gpu}) ?? 'CPU';
+      perf = {};
+      delegate = await _camera.invokeMethod<String>('start', {'front': front, 'gpu': gpu, 'width': cameraWidth, 'preview': cameraPreview, 'video': videoMode, 'fixedFps': fixedFps}) ?? 'CPU';
       running = true;
       _fpsStart = _clock.elapsedMilliseconds;
       _fpsCount = 0;
@@ -277,6 +293,27 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     if (value == gpu) return;
     gpu = value;
     notifyListeners();
+    await _restartCamera();
+  }
+
+  Future<void> setCameraWidth(int value) async {
+    if (starting || value == cameraWidth || ![320, 480, 640].contains(value)) return;
+    cameraWidth = value; perf = {}; notifyListeners();
+    await _restartCamera();
+  }
+  Future<void> setCameraPreview(bool value) async {
+    if (starting || value == cameraPreview) return;
+    cameraPreview = value; perf = {}; notifyListeners();
+    await _restartCamera();
+  }
+  Future<void> setVideoMode(bool value) async {
+    if (starting || value == videoMode) return;
+    videoMode = value; perf = {}; notifyListeners();
+    await _restartCamera();
+  }
+  Future<void> setFixedFps(bool value) async {
+    if (starting || value == fixedFps) return;
+    fixedFps = value; perf = {}; notifyListeners();
     await _restartCamera();
   }
 
