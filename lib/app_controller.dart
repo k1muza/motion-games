@@ -34,7 +34,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   Map<String, dynamic> perf = {};
   String get perfSummary {
     String v(String key) => (perf[key] as num?)?.toStringAsFixed(1) ?? '—';
-    return 'Delegate: $delegate | ${front ? 'front' : 'rear'} | requested ${cameraWidth}x${cameraWidth * 3 ~/ 4} | actual ${perf['width'] ?? '—'}x${perf['height'] ?? '—'} | preview $cameraPreview | VIDEO $videoMode | fixed 30 FPS $fixedFps\n'
+    return 'Delegate: $delegate | ${front ? 'front' : 'rear'} | requested ${cameraWidth}x${cameraWidth * 3 ~/ 4} | actual ${perf['width'] ?? '—'}x${perf['height'] ?? '—'} | model input ${perf['inputWidth'] ?? '—'}x${perf['inputHeight'] ?? '—'} | preview $cameraPreview | VIDEO $videoMode | fixed 30 FPS $fixedFps\n'
         'Window ${v('windowSeconds')} s | analyzer ${v('cameraFps')} FPS | submitted ${v('submittedFps')} FPS | native ${v('nativePoseFps')} FPS | valid ${v('validPoseFps')} FPS | Dart ${fps.toStringAsFixed(1)} FPS\n'
         'Prep ${v('prepMs')} ms | inference ${v('inferenceMs')} ms | p95 ${v('p95Ms')} ms | busy drops ${perf['busyDrops'] ?? '—'} | errors ${perf['errors'] ?? '—'} | TV RTT ${server.displayRtt ?? '—'} ms';
   }

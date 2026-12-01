@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
+import android.graphics.Paint
 import android.hardware.camera2.CaptureRequest
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -18,6 +19,9 @@ import android.view.WindowManager
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
@@ -141,6 +145,8 @@ class MainActivity : FlutterFragmentActivity() {
         private var errors = 0
         private var width = 0
         private var height = 0
+        private var inputWidth = 0
+        private var inputHeight = 0
         private var prepSum = 0.0
         private val inference = mutableListOf<Double>()
         @Synchronized fun frame(w: Int, h: Int) {
@@ -148,7 +154,7 @@ class MainActivity : FlutterFragmentActivity() {
             frames++; width = w; height = h
         }
         @Synchronized fun drop() { drops++ }
-        @Synchronized fun submit(prepMs: Double) { submitted++; prepSum += prepMs }
+        @Synchronized fun submit(prepMs: Double, w: Int, h: Int) { submitted++; prepSum += prepMs; inputWidth = w; inputHeight = h }
         @Synchronized fun result(ms: Double, hasPose: Boolean) {
             completed++; if (hasPose) valid++; inference.add(ms)
         }
@@ -163,7 +169,7 @@ class MainActivity : FlutterFragmentActivity() {
                 "type" to "perf", "windowSeconds" to elapsed, "cameraFps" to frames / elapsed,
                 "submittedFps" to submitted / elapsed, "nativePoseFps" to completed / elapsed,
                 "validPoseFps" to valid / elapsed, "busyDrops" to drops, "errors" to errors,
-                "width" to width, "height" to height,
+                "width" to width, "height" to height, "inputWidth" to inputWidth, "inputHeight" to inputHeight,
                 "prepMs" to (if (submitted == 0) 0.0 else prepSum / submitted),
                 "inferenceMs" to (if (ordered.isEmpty()) 0.0 else ordered.average()), "p95Ms" to p95)
             start = now; frames = 0; drops = 0; submitted = 0; completed = 0; valid = 0; errors = 0
@@ -232,7 +238,13 @@ class MainActivity : FlutterFragmentActivity() {
                         val previewBuilder = Preview.Builder()
                         if (experiment.fixedFps) Camera2Interop.Extender(previewBuilder).setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fps)
                         val preview = if (experiment.preview) previewBuilder.build().also { it.setSurfaceProvider(view.surfaceProvider) } else null
-                        val analysisBuilder = ImageAnalysis.Builder().setTargetResolution(Size(experiment.width, experiment.width * 3 / 4))
+                        // Prefer small 4:3 analysis streams rather than the deprecated target-resolution hint.
+                        val resolutionSelector = ResolutionSelector.Builder()
+                            .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                            .setResolutionStrategy(ResolutionStrategy(Size(experiment.width, experiment.width * 3 / 4),
+                                ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
+                            .build()
+                        val analysisBuilder = ImageAnalysis.Builder().setResolutionSelector(resolutionSelector)
                             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                             .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                         if (experiment.fixedFps) Camera2Interop.Extender(analysisBuilder).setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fps)
@@ -242,6 +254,7 @@ class MainActivity : FlutterFragmentActivity() {
                         var source: Bitmap? = null
                         var upright: Bitmap? = null
                         val rotation = Matrix()
+                        val resizePaint = Paint(Paint.FILTER_BITMAP_FLAG)
                         analysis.setAnalyzer(executor) { frame ->
                             if (!running || id != generation) { frame.close(); return@setAnalyzer }
                             stats.frame(frame.width, frame.height)
@@ -257,21 +270,28 @@ class MainActivity : FlutterFragmentActivity() {
                                     plane.buffer.rewind(); b.copyPixelsFromBuffer(plane.buffer); b
                                 } else frame.toBitmap()
                                 val degrees = frame.imageInfo.rotationDegrees
-                                val rotated = if (degrees == 0) bitmap else {
-                                    val w = if (degrees % 180 == 0) bitmap.width else bitmap.height
-                                    val h = if (degrees % 180 == 0) bitmap.height else bitmap.width
-                                    val out = upright?.takeIf { it.width == w && it.height == h }
-                                        ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { upright = it }
+                                // CameraX can still choose a larger stream. Bound the actual MediaPipe input
+                                // by long-edge length, preserving field of view and aspect ratio. Combine
+                                // rotation and scaling in one draw into a reused output bitmap.
+                                val w = if (degrees % 180 == 0) bitmap.width else bitmap.height
+                                val h = if (degrees % 180 == 0) bitmap.height else bitmap.width
+                                val scale = minOf(1f, experiment.width.toFloat() / maxOf(w, h))
+                                val outW = maxOf(1, kotlin.math.round(w * scale).toInt())
+                                val outH = maxOf(1, kotlin.math.round(h * scale).toInt())
+                                val rotated = if (degrees == 0 && outW == w && outH == h) bitmap else {
+                                    val out = upright?.takeIf { it.width == outW && it.height == outH }
+                                        ?: Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888).also { upright = it }
                                     rotation.reset()
                                     rotation.postRotate(degrees.toFloat(), bitmap.width / 2f, bitmap.height / 2f)
                                     rotation.postTranslate((w - bitmap.width) / 2f, (h - bitmap.height) / 2f)
-                                    Canvas(out).drawBitmap(bitmap, rotation, null)
+                                    rotation.postScale(outW.toFloat() / w, outH.toFloat() / h)
+                                    Canvas(out).drawBitmap(bitmap, rotation, resizePaint)
                                     out
                                 }
                                 val input = BitmapImageBuilder(rotated).build()
                                 val stamp = maxOf(lastTimestamp + 1, SystemClock.uptimeMillis())
                                 lastTimestamp = stamp
-                                stats.submit((SystemClock.elapsedRealtimeNanos() - prepStart) / 1_000_000.0)
+                                stats.submit((SystemClock.elapsedRealtimeNanos() - prepStart) / 1_000_000.0, rotated.width, rotated.height)
                                 val landmarker = task
                                 if (landmarker == null) {
                                     inFlight.set(false)

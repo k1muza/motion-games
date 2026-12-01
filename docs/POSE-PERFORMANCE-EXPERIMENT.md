@@ -36,3 +36,11 @@ Target at least 20 valid pose FPS sustained with accurate tracking, preferably 2
 ## Build / validation
 
 From repository root: flutter pub get; flutter analyze; flutter test; flutter build apk --release --target-platform android-arm64. Install on Pixel and run the matrix. No hardware benchmark or Android build is claimed by the source-only branch. MoveNet is deferred until these controlled results identify MediaPipe as the limiting factor.
+
+## Follow-up: oversized camera stream
+
+Device sample from original diagnostic commit: requested 480×360, delivered 1080×1080, analyzer 26.2 FPS, submitted/native/landmark-bearing 9.1 FPS, preparation 21.8 ms, mean inference 48.9 ms, p95 69 ms, busy drops 87, errors 0. Battery 4%, no TV RTT shown. This is not a controlled warmed-up test.
+
+Replace deprecated target resolution with a 4:3 ResolutionSelector preferring the closest lower resolution before higher fallback. Independently cap the long edge of the bitmap submitted to MediaPipe at the selected width (320, 480 or 640); rotation and resize use a single reused output bitmap. The camera frame may still be larger and upstream RGBA conversion/copy remain costs. Record both actual camera frame and actual MediaPipe bitmap dimensions. A square camera frame will stay square; it must not be stretched into 4:3. Compare the new default to the original sample, then run the preview-off and CPU/VIDEO comparisons. Confirm shoulder/hip/wrist visibility and preview landmark alignment before using any selected resolution for gameplay.
+
+The new code has not been compiled or benchmarked on a device. No FPS improvement is claimed yet.

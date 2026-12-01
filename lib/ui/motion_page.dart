@@ -210,13 +210,15 @@ class _PerformanceLab extends StatelessWidget {
       Text(p.isEmpty ? 'Wait for a five-second measurement window.' :
           'Analyzer: ${n('cameraFps')} FPS · submitted: ${n('submittedFps')} FPS\n'
           'Native results: ${n('nativePoseFps')} FPS · with landmarks: ${n('validPoseFps')} FPS\n'
-          'Actual frame: ${p['width']} × ${p['height']}\n'
+          'Camera frame: ${p['width']} × ${p['height']}\n'
+          'MediaPipe input: ${p['inputWidth']} × ${p['inputHeight']}\n'
           'Preparation: ${n('prepMs')} ms · inference mean: ${n('inferenceMs')} ms · p95: ${n('p95Ms')} ms\n'
           'Busy drops: ${p['busyDrops']} · errors: ${p['errors']}'),
       const Divider(height: 24),
       _Row(icon: Icons.memory_rounded, title: 'GPU delegate',
           child: Switch(value: c.gpu, onChanged: c.starting ? null : c.setGpu)),
-      _Row(icon: Icons.aspect_ratio, title: 'Requested input',
+      _Row(icon: Icons.aspect_ratio, title: 'Analysis size cap',
+          subtitle: 'Requested camera size; longest model input edge capped.',
           child: DropdownButton<int>(value: c.cameraWidth,
               items: [320, 480, 640].map((w) => DropdownMenuItem(value: w, child: Text('${w}×${w * 3 ~/ 4}'))).toList(),
               onChanged: c.starting ? null : (v) { if (v != null) c.setCameraWidth(v); })),
