@@ -86,10 +86,14 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   Map<String, Object> get _tennisOptions => {'style': tennisStyle, 'level': tennisLevel};
 
   // Family play needs only the upper body and accepts either arm; Advanced keeps full-body position play.
+  // Little Knights accepts sword slashes in any direction and repeated swings without a pause.
   void _configureEngine() {
+    final fight = server.game == 'fight';
     engine.requirePosition = !assisted;
     engine.anyHand = assisted;
-    engine.fastConfirm = assisted;
+    engine.fastConfirm = assisted || fight;
+    engine.anyDirection = fight;
+    engine.rearmMs = assisted ? 900 : fight ? 600 : null;
   }
 
   void setTennisStyle(String style) {

@@ -46,6 +46,8 @@ class _Arm {
   int? t, rest;
   int count = 0, start = 0, startPrev = 0;
   double travel = 0, peak = 0;
+  /// Unit direction of the swing being tracked (any-direction mode).
+  double dirX = 1, dirY = 0;
   bool overhead = false;
   void clear() {
     x = y = ex = ey = null;
@@ -82,6 +84,13 @@ class PoseEngine {
   /// Confirm a swing from a single frame when it is large, fast and the elbow moves with the wrist.
   /// Saves one pose frame (about 110 ms at 9 FPS) of confirmation delay.
   bool fastConfirm = false;
+
+  /// Accept swings in any direction (sword slashes, diagonal and downward chops), not only
+  /// horizontal swings and overhead smashes.
+  bool anyDirection = false;
+
+  /// Re-arm this long (ms) after a swing even if the arm never comes to rest. Null waits for a rest.
+  int? rearmMs;
 
   bool get calibrated => _baseX != null;
   void reset() {
@@ -152,8 +161,8 @@ class PoseEngine {
     _z += (rawZ-_z)*(1-math.exp(-dt/.08));
     if (rawZ == 0 && _z.abs() < .03) _z = 0;
 
-    // Family play re-arms after a pause even if the arm never fully rests (children rarely stop still).
-    if (anyHand && !_armed && f.timestamp - _lastShot > 900) { _armed = true; _fired = null; }
+    // Re-arm after a pause even if the arm never fully rests (children rarely stop still).
+    if (rearmMs != null && !_armed && f.timestamp - _lastShot > rearmMs!) { _armed = true; _fired = null; }
     final arms = anyHand ? [rightHand ? _right : _left, rightHand ? _left : _right] : [rightHand ? _right : _left];
     if (!anyHand) (rightHand ? _left : _right).clear();
     if (!requirePosition) {
@@ -192,19 +201,20 @@ class PoseEngine {
         // Begin tracking on the slower wind-up frame (75% of threshold) so confirmation
         // lands one pose frame earlier; firing still requires a full-threshold peak.
         final start=threshold*.75;
-        final starting=speed>start && (vx.abs()>speed*.55 || (vy>start && a.y!<-.9));
+        final starting=speed>start && (anyDirection || vx.abs()>speed*.55 || (vy>start && a.y!<-.9));
         if (a.count==0 && starting) {
           a.overhead=vy>start && a.y!<-.9; a.start=f.timestamp; a.startPrev=a.t!; a.travel=0; a.peak=0;
+          if (anyDirection) { a.dirX=vx/speed; a.dirY=vy/speed; }
           // Fast path: one large, fast, coherent frame. The elbow must move the same way, which
           // rejects single-landmark glitches where only the wrist jumps.
-          final axis=a.overhead?ddy:ddx, elbowAxis=a.ex==null||ex==null ? null : (a.overhead ? ey!-a.ey! : ex-a.ex!);
+          final axis=_axis(a,ddx,ddy), elbowAxis=a.ex==null||ex==null ? null : _axis(a,ex-a.ex!,ey!-a.ey!);
           if (fastConfirm && speed>=threshold*1.5 && axis.abs()>=.30/swingSensitivity && dt<=.2 &&
               elbowAxis != null && elbowAxis.sign==axis.sign && elbowAxis.abs()>=axis.abs()*.25) {
             shot = _fire(a, f, speed);
           }
         }
         if (shot == null && (a.count>0 || starting)) {
-          final axis=a.overhead?ddy:ddx;
+          final axis=_axis(a,ddx,ddy);
           if (a.count>0 && (f.timestamp-a.start>360 || (axis.sign!=a.travel.sign && axis.abs()>.10))) {
             a.count=0; a.travel=0;
           } else {
@@ -220,6 +230,10 @@ class PoseEngine {
     a.x=wx; a.y=wy; a.ex=ex; a.ey=ey; a.t=f.timestamp;
     return shot;
   }
+
+  /// Movement along the tracked swing: its start direction in any-direction mode, otherwise
+  /// vertical for overhead swings and horizontal for the rest.
+  double _axis(_Arm a, double dx, double dy) => anyDirection ? dx*a.dirX+dy*a.dirY : a.overhead ? dy : dx;
 
   /// Typical time from a swing's onset (wrist first moving at wind-up speed) to its fastest point, which
   /// is where a real racket would meet the ball. Anchoring on the onset keeps the estimate independent

@@ -20,5 +20,18 @@ void main(){
  test('fast coherent wrist gesture detected at 8fps',(){final e=calibrated();e.update(frame(1100));expect(e.update(frame(1225,wrist:-.10)).swing,isNull);expect(e.update(frame(1350,wrist:-.21)).swing,isNotNull);});
  test('wind-up frame counts so swing fires one frame earlier',(){final e=calibrated();e.update(frame(1100));expect(e.update(frame(1225,wrist:-.05)).swing,isNull);expect(e.update(frame(1350,wrist:-.20)).swing,isNotNull);});
  test('slow sustained arm movement below threshold does not fire',(){final e=calibrated();e.update(frame(1100));for(int i=1;i<=4;i++){expect(e.update(frame(1100+125*i,wrist:-.05*i)).swing,isNull);}});
+ PoseFrame chop(int t,double dx,double dy)=>PoseFrame.fromMap({...{'timestamp':t,'latency':20,'width':480,'height':360},'points':[for(final (i,p) in frame(t).points.indexed) i==16||i==14?[p[0]+dx*(i==16?1:.6),p[1]+dy*(i==16?1:.6),0,.95]:p]});
+ test('diagonal sword chop is ignored by default but detected in any-direction mode',(){
+  // Wrist moves down and across, starting below shoulder height: neither horizontal enough nor overhead.
+  bool fires(PoseEngine e){e.update(chop(1100,0,0));var hit=false;for(final (i,t) in [1210,1320,1430].indexed){hit|=e.update(chop(t,-.04*(i+1),.10*(i+1))).swing!=null;}return hit;}
+  expect(fires(calibrated()),false);
+  expect(fires(calibrated()..anyDirection=true),true);
+ });
+ test('re-arm timeout allows repeated swings without resting',(){
+  // Swing back and forth continuously: without rearmMs the arm never rests so only one swing counts.
+  int count(PoseEngine e){var n=0;for(int t=1100,i=0;t<3500;t+=110,i++){final phase=(i~/4)%2==0?i%4:4-i%4;if(e.update(frame(t,wrist:-.07*phase)).swing!=null)n++;}return n;}
+  expect(count(calibrated()),1);
+  expect(count(calibrated()..rearmMs=600),greaterThan(1));
+ });
  test('one frame wrist spike and reversal rejected',(){final e=calibrated();e.update(frame(1100));expect(e.update(frame(1200,wrist:-.30)).swing,isNull);expect(e.update(frame(1300)).swing,isNull);});
 }

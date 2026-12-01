@@ -15,7 +15,7 @@ PoseFrame body(int t, {double rw = 0, double rwy = 0, double re = 0, double lw =
   return PoseFrame.fromMap({'timestamp': t, 'latency': 40, 'age': age, 'sensorAge': true, 'width': 480, 'height': 360, 'points': points});
 }
 
-PoseEngine family() => PoseEngine()..requirePosition = false..anyHand = true..fastConfirm = true;
+PoseEngine family() => PoseEngine()..requirePosition = false..anyHand = true..fastConfirm = true..rearmMs = 900;
 
 /// Smooth horizontal swing of amplitude [amp] (normalised x) over [duration] ms starting at [start].
 double swingAt(int t, int start, int duration, double amp) {

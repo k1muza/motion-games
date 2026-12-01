@@ -50,7 +50,10 @@ function inputs(i){
  const keyboard=Object.fromEntries(Object.keys(k).map(a=>[a,keys.has(k[a])||!!x[a]]));
  if(i===0&&cameraLive){
   const target=THREE.MathUtils.clamp(-1.8+cameraX*4.0,-2.75,2.75),delta=target-p.x;
-  const shot=attackPending;attackPending=null;
+  // A swing made while the knight is still finishing an attack or reaction is queued briefly instead of lost.
+  const free=!['attack','dodge','hit_reaction','defeat'].includes(p.state);
+  if(attackPending&&performance.now()-attackPending.at>400)attackPending=null;
+  const shot=free?attackPending:null;if(shot)attackPending=null;
   return {...keyboard,left:delta<-.10,right:delta>.10,target,attack:!!shot||keyboard.attack,guard:cameraGuard&&!shot||keyboard.guard,power:shot?.power??.65};
  }
  if(i===1&&cpu){
@@ -69,13 +72,12 @@ addEventListener('message',e=>{
  if(d?.type!=='motion')return;
  cameraLive=d.tracked===true&&d.calibrated===true;cameraX=Number(d.x)||0;cameraGuard=cameraLive&&d.guard===true;
  if(!cameraLive){attackPending=null;ext[0]={}}
- else if(d.shot&&d.shot.id>lastShot){lastShot=d.shot.id;attackPending={power:THREE.MathUtils.clamp(Number(d.shot.power)||.65,.15,1)}}
+ else if(d.shot&&d.shot.id>lastShot){lastShot=d.shot.id;attackPending={power:THREE.MathUtils.clamp(Number(d.shot.power)||.65,.15,1),at:performance.now()}}
  $('motionStatus').textContent=cameraLive?'LIVE · '+(cameraGuard?'Shield raised':'Camera controls'):'Tracking paused · return to frame';
 });
 
-function resetRound(){remaining=60;players.forEach((p,i)=>{p.hp=100;p.x=i===0?-1.8:1.8;p.face=i===0?1:-1;p.guard=false;p.held={};p.shake=0;p.blockRecoil=0;setState(p,'idle');p.root.position.set(p.x,0,0);p.model.rotation.y=p.face*Math.PI/2});phase='countdown';phaseTime=3;$('round').textContent='ROUND '+round;updateHUD()}
+function resetRound(){remaining=60;players.forEach((p,i)=>{p.hp=100;p.x=i===0?-1.8:1.8;p.face=i===0?1:-1;p.guard=false;p.held={};p.shake=0;p.blockRecoil=0;setState(p,'idle');p.root.position.set(p.x,0,0);p.model.rotation.y=p.face*Math.PI/2});phase='countdown';phaseTime=3;attackPending=null;$('notice').textContent='3';$('round').textContent='ROUND '+round;updateHUD()}
 function resetMatch(){wins=[0,0];round=1;resetRound()}
-$('restart').onclick=()=>{unlock();if(ready)resetMatch()};
 function updateHUD(){players.forEach((p,i)=>{$('hp'+i).style.width=p.hp+'%';$('wins'+i).textContent=wins[i];$('state'+i).textContent=p.state==='guard'?'SHIELD READY':p.state.replace('_',' ').toUpperCase()});$('clock').textContent=Math.ceil(remaining)}
 function spark(x,blocked){const group=new THREE.Group();group.position.set(x,1.05,.25);for(let i=0;i<9;i++){const m=new THREE.Mesh(new THREE.SphereGeometry(.055,6,5),new THREE.MeshBasicMaterial({color:blocked?0x81d7ff:0xffe295}));m.userData.v=new THREE.Vector3(Math.cos(i*2.4)*2,Math.sin(i*2.4)*2,.3);group.add(m)}scene.add(group);effects.push({group,t:.28})}
 function endRound(winner){phase='end';phaseTime=3; if(winner!==null){wins[winner]++;if(players[1-winner].hp<=0)setState(players[1-winner],'defeat',3);setState(players[winner],'idle');tone(650,.24)}$('notice').textContent=winner===null?'DRAW':config[winner].name.toUpperCase()+' WINS!';updateHUD()}
@@ -91,8 +93,10 @@ function strikeReach(p,t){
  }
  return 0;
 }
-function update(dt){if(!ready||!cameraLive)return;
- if(phase==='countdown'){phaseTime-=dt;$('notice').textContent=phaseTime>0?Math.ceil(phaseTime):'GO!';if(phaseTime<=0){phase='fight';phaseTime=.65}}
+function update(dt){if(!ready)return;
+ // Without live tracking the match waits, but the scene keeps animating so a restart shows at once.
+ if(!cameraLive){}
+ else if(phase==='countdown'){phaseTime-=dt;$('notice').textContent=phaseTime>0?Math.ceil(phaseTime):'GO!';if(phaseTime<=0){phase='fight';phaseTime=.65}}
  else if(phase==='fight'){phaseTime-=dt;if(phaseTime<=0)$('notice').textContent='';remaining=Math.max(0,remaining-dt);
  aiClock-=dt;if(cpu&&aiClock<=0){const p=players[1],o=players[0],gap=Math.abs(p.x-o.x);aiClock=.25+Math.random()*.3;aiAction={guard:o.state==='attack'&&gap<2.2&&Math.random()<.65,attack:gap<1.9&&p.state!=='attack'&&Math.random()<.65}}const commands=players.map(p=>inputs(p.i));const hits=[];
  players.forEach((p,i)=>{const a=commands[i],other=players[1-i];p.face=other.x>=p.x?1:-1;const locked=['attack','dodge','hit_reaction','defeat'].includes(p.state);p.guard=false;

@@ -75,7 +75,11 @@ void main() {
     expect(c.assisted, false);
     expect(c.engine.requirePosition, true);
     expect(c.engine.anyHand, false);
-    expect(c.engine.fastConfirm, false);
+    expect(c.engine.fastConfirm, true);
+    expect(c.engine.anyDirection, true);
+    expect(c.engine.rearmMs, 600);
+    c.selectGame('tennis');
+    expect(c.engine.anyDirection, false);
     c.dispose();
   });
 
