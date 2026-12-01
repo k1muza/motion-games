@@ -23,3 +23,23 @@ Source of reused Cast protocol/discovery code: k1muza/game-night, commit ee9e5a9
 ## Tests
 
 Run `node --test tools/cast_receiver_test.mjs` for simulated Cast receiver lifecycle and sender isolation. Run `flutter test test/display_server_test.dart` for the shared transport contract, then `flutter analyze` and the full existing test suite. Simulations do not validate actual Cast SDK compatibility or on-device performance.
+
+## Secure TV browser and screen wake lock
+
+The ordinary browser display continues to work on HTTP port 8787. The Android phone also starts a local HTTPS/WSS listener on port 8788 when it has a private IPv4 address. The ports share the same assets, game state and single-display policy. No internet connection is needed.
+
+1. On the phone open **Cast to TV → Secure TV · Keep screen awake**.
+2. On the TV open the displayed HTTP setup address (`http://PHONE_IP:8787/setup`). Download the public `motion-games-ca.crt` certificate. If the TV cannot save it, transfer it with a USB drive or another method supported by the TV.
+3. Verify the downloaded certificate's SHA-256 fingerprint against the value shown on the phone (for example, `openssl x509 -inform DER -in motion-games-ca.crt -noout -fingerprint -sha256` on a trusted computer). Install it as a **CA certificate** in the TV's security/credential settings. Do not trust an unknown certificate or ignore TLS warnings. Trusting a CA has security implications beyond this app; only install on your own trusted devices.
+4. Close the old HTTP gameplay tab (only one display can control the live session), then open the displayed HTTPS address (`https://PHONE_IP:8788/`). A valid, trusted certificate is required.
+5. Check **Screen wake lock active** on the TV waiting screen or phone connection sheet. The top-level display requests the lock while connected and visible, releases it on disconnect/visibility loss, and retries at five-second intervals or when returning to visibility.
+
+The CA key is generated in Android Keystore and is non-exportable. The public root certificate is persisted in the app's no-backup directory; leaf keys are generated in memory, include the private IPv4 SANs, and expire after at most 30 days. The leaf renews on app/server startup or address change detected on app resume; **Refresh secure address** allows manual renewal. The CA remains stable across leaf renewals. Reinstallation, clearing app data, key loss or CA expiry can require removing the old CA and installing a new one. Nothing secret is included in the repo or served by HTTP. This is a trusted-LAN setup, not internet-facing access control.
+
+The browser's wake lock is independent of Google Cast's idle-timeout setting. Neither can override all TV firmware power-saving policies. Some Android TV browsers do not trust user-installed CAs or implement Screen Wake Lock; the sheet reports these limitations where detectable. Disable the TV's own sleep timer/idle standby if necessary. Remove the CA when retiring this phone or app.
+
+### Validation
+
+`node --test tools/wake_lock_test.mjs` exercises six simulated wake-lock scenarios. `flutter test test/secure_display_test.dart` uses OpenSSL-generated temporary test certificates to exercise HTTPS, certificate download, strict origin checking, WSS command delivery and single-display isolation. OpenSSL must be installed to run this integration test; it is not required at runtime on Android.
+
+Before release, build and install the APK, verify the CA survives app restart, inspect its SANs and expiry, test wrong/untrusted certificates, install the CA on the actual Sinotec TV, verify wake lock status and observe the TV beyond its normal idle timeout. Native certificate generation and actual TV behavior remain to be tested on hardware.

@@ -150,7 +150,7 @@ class DisplayServer extends ChangeNotifier {
     }
     if(b['type']=='wakeLock' && browserConnected &&
         ['active','inactive','pending','insecure','unsupported','denied','released'].contains(b['status'])) {
-      final status = b['status'] as String;
+      final status = displaySecure == true ? b['status'] as String : 'insecure';
       if (wakeLockStatus != status) { wakeLockStatus = status; notifyListeners(); }
     }
     if(b['type']=='telemetry' && b['data'] is Map) {telemetry=Map<String,dynamic>.from(b['data'] as Map);notifyListeners();}
