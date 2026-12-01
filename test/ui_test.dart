@@ -34,6 +34,28 @@ void main() {
     c.dispose();
   });
 
+  for (final size in [const Size(2340, 1080), const Size(1920, 1080), const Size(1600, 720)]) {
+    testWidgets('home page fits a landscape phone (${size.width.round()}x${size.height.round()})', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = size.height > 1000 ? 3 : 2;
+      addTearDown(tester.view.reset);
+      final c = AppController();
+      await tester.pumpWidget(MotionGamesApp(controller: c));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.takeException(), isNull);
+      for (final label in ['Play Game', 'How to Play', 'Multiplayer', 'Settings', 'Smash Tennis']) {
+        expect(find.bySemanticsLabel(label), findsOneWidget);
+      }
+      await tester.tap(find.bySemanticsLabel('Play Game'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(tester.takeException(), isNull);
+      expect(find.text('Motion'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      c.dispose();
+    });
+  }
+
   testWidgets('Play sheet offers Family and Advanced tennis; Little Knights has no style choice', (tester) async {
     tester.view.physicalSize = const Size(1080, 2340);
     tester.view.devicePixelRatio = 3;

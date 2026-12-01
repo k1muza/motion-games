@@ -166,53 +166,87 @@ class _HomePageState extends State<HomePage> {
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-              child: Column(children: [
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: GestureDetector(
-                    onTap: _showSettings,
-                    child: StatusPill(
-                      label: c.server.connected ? 'TV on' : 'No TV',
-                      color: c.server.connected ? Palette.accent : Palette.warm,
-                      icon: c.server.connected ? Icons.tv_rounded : Icons.tv_off_rounded,
-                    ),
-                  ),
-                ),
-                Semantics(
-                  header: true,
-                  label: 'Motion Games',
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 130),
-                    child: AspectRatio(
-                      aspectRatio: 3,
-                      child: Image.asset('assets/images/logo.png', fit: BoxFit.contain, excludeFromSemantics: true),
-                    ),
-                  ),
-                ),
-                Expanded(child: _carousel()),
-                const SizedBox(height: 6),
-                _PageDots(count: games.length, index: _indexOf(c.game.id)),
-                const SizedBox(height: 6),
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 200),
-                  child: Text(c.game.tagline,
-                      key: ValueKey(c.game.id),
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        shadows: [Shadow(color: Colors.black87, blurRadius: 8)],
-                      )),
-                ),
-                if (!c.server.connected) _TvHint(c: c, onTap: _showSettings),
-                const SizedBox(height: 4),
-                _buttons(),
-              ]),
+              child: OrientationBuilder(
+                builder: (context, orientation) => orientation == Orientation.landscape ? _landscape() : _portrait(),
+              ),
             ),
           ),
         ]),
       ),
     );
   }
+
+  Widget _portrait() => Column(children: [
+        Align(alignment: Alignment.centerRight, child: _tvPill()),
+        _logo(130),
+        Expanded(child: _carousel()),
+        const SizedBox(height: 6),
+        _PageDots(count: games.length, index: _indexOf(c.game.id)),
+        const SizedBox(height: 6),
+        _tagline(),
+        if (!c.server.connected) _TvHint(c: c, onTap: _showSettings),
+        const SizedBox(height: 4),
+        _buttons(),
+      ]);
+
+  // A landscape phone is too short for the stacked layout: games on the left, menu on the right.
+  Widget _landscape() => Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(
+          flex: 11,
+          child: Column(children: [
+            Expanded(child: _carousel()),
+            const SizedBox(height: 4),
+            _PageDots(count: games.length, index: _indexOf(c.game.id)),
+            const SizedBox(height: 4),
+            _tagline(),
+          ]),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          flex: 9,
+          child: Column(children: [
+            Row(children: [
+              Expanded(child: _logo(80)),
+              const SizedBox(width: 8),
+              _tvPill(),
+            ]),
+            if (!c.server.connected) _TvHint(c: c, onTap: _showSettings),
+            Expanded(child: _buttons()),
+          ]),
+        ),
+      ]);
+
+  Widget _tvPill() => GestureDetector(
+        onTap: _showSettings,
+        child: StatusPill(
+          label: c.server.connected ? 'TV on' : 'No TV',
+          color: c.server.connected ? Palette.accent : Palette.warm,
+          icon: c.server.connected ? Icons.tv_rounded : Icons.tv_off_rounded,
+        ),
+      );
+
+  Widget _logo(double maxHeight) => Semantics(
+        header: true,
+        label: 'Motion Games',
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: AspectRatio(
+            aspectRatio: 3,
+            child: Image.asset('assets/images/logo.png', fit: BoxFit.contain, excludeFromSemantics: true),
+          ),
+        ),
+      );
+
+  Widget _tagline() => AnimatedSwitcher(
+        duration: const Duration(milliseconds: 200),
+        child: Text(c.game.tagline,
+            key: ValueKey(c.game.id),
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              shadows: [Shadow(color: Colors.black87, blurRadius: 8)],
+            )),
+      );
 
   Widget _carousel() => PageView.builder(
         controller: _pages,
@@ -239,11 +273,13 @@ class _HomePageState extends State<HomePage> {
       );
 
   Widget _buttons() => LayoutBuilder(builder: (context, box) {
-        final w = box.maxWidth.clamp(0.0, 440.0);
+        // The stack is about .52 × its width tall (plus padding); shrink it to fit a short landscape screen.
+        final fitHeight = box.maxHeight.isFinite ? (box.maxHeight - 16) / .52 : double.infinity;
+        final w = box.maxWidth.clamp(0.0, 440.0).clamp(0.0, fitHeight.clamp(0.0, double.infinity)).toDouble();
         final small = w * .44;
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Column(children: [
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
             MenuButton.primary(
               label: 'Play Game',
               icon: const Icon(Icons.play_arrow_rounded),
