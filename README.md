@@ -34,3 +34,7 @@ Browser tests use simulated pose messages. Actual phone latency and TV compatibi
 ## Cast to TV
 
 Use the Cast to TV sheet to choose Google Cast or the offline browser display. Google Cast needs a separate registered Custom Web Receiver and build-time application ID. See [Cast setup](docs/CAST.md).
+
+## Game audio
+
+Both games and the TV home screen have original offline background music and event-driven sound effects. Use Enable sound on the TV if autoplay is blocked. Music and effects can be adjusted independently. See [audio design](docs/AUDIO.md).

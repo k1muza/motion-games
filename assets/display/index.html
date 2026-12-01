@@ -49,6 +49,8 @@
 @keyframes drift{from{transform:scale(1.02)}to{transform:scale(1.1) translateX(-1.5%)}}
 @media (prefers-reduced-motion:reduce){.dots i,.cards img,#wait .bg{animation:none}.dots i{opacity:.6}.mg-btn{transition:none}}
 @media (max-aspect-ratio:1/1){.cards{flex-direction:column}.cards img{width:min(70vw,30vh)}#howto .games{grid-template-columns:1fr}}
+#audioControls{position:fixed;z-index:30;right:12px;bottom:12px;display:flex;gap:6px;padding:5px;background:#0a1f3de8;border:1px solid #38bdf866;border-radius:12px;box-shadow:0 2px 9px #0005}
+#audioControls[hidden]{display:none}#audioControls button{font:700 13px Nunito,system-ui,sans-serif;padding:7px 10px;border:1px solid #668fb3;border-radius:8px;background:#183c63;color:white;cursor:pointer}#audioControls button:focus-visible{outline:3px solid #ffce4a;outline-offset:1px}#audioToggle{color:#ffdf75!important}
 #wakeStatus{margin:0;color:#bfe3f7;font-size:max(12px,1.5vh);font-weight:600;text-align:center}#wakeStatus[data-status="active"]{color:#86efac}#wakeStatus[data-status="denied"],#wakeStatus[data-status="insecure"]{color:#ffd487}
 #gameName{position:fixed;left:50%;bottom:38px;transform:translateX(-50%);z-index:5;background:#0a1f3dda;border:1px solid #38bdf888;padding:8px 18px;border-radius:999px;pointer-events:none;transition:opacity .2s}#gameName[hidden]{display:none}
 </style></head><body><iframe id="game" title="Selected motion game" allow="autoplay; fullscreen"></iframe><div id="gameName" hidden></div>
@@ -73,4 +75,5 @@
  <div class="foot"><span>Pick a game on your phone, then choose Motion or Touch. Keep clear of furniture and use gentle movements.</span>
   <button class="mg-btn mg-btn--primary" id="howtoClose" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.6v12.8c0 .9 1 1.4 1.7.9l9.4-6.4a1.1 1.1 0 0 0 0-1.8L9.7 4.7C9 4.2 8 4.7 8 5.6Z"/></svg>Got it</button></div>
 </div></section>
+<nav id="audioControls" aria-label="TV audio"><button id="audioToggle" type="button">Enable sound</button><button id="musicToggle" type="button">Music on</button><button id="effectsToggle" type="button">Effects on</button></nav>
 <script type="module" src="/shell.js"></script></body></html>
