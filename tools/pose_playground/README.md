@@ -12,11 +12,11 @@ The launcher compiles the actual Dart pose/guard recognizers, downloads pinned M
 2. Make ten distinct sword-arm swings. Compare attack count to your attempts. Check the decision, candidate samples, wrist speed, cooldown and visibility if a swing is missed.
 3. Raise the free hand near your chest to guard; verify the shield indicator, then lower it.
 4. Side-step in both directions; verify the left/right indicators. Move toward/away from the camera to observe estimated depth (diagnostic only, not currently a Little Knights control).
-5. Choose Upper-body swing experiment and sit closer, with shoulders and arms visible but hips out of view. Compare swing detection. Guard still uses the unmodified production hip-dependent recognizer.
+5. Choose Upper-body swing experiment and sit closer, with shoulders and arms visible but hips out of view. Compare swing detection. The default experimental shield mode uses shoulder scale and the free hand without requiring hip visibility. Select Original hip-dependent shield for comparison.
 6. Repeat with a 10 FPS cap and compare. The cap is frame sampling, not a simulation of Android inference/transport latency.
 7. Stop the webcam and verify the camera light turns off. Closing the page also stops the stream.
 
-The browser uses the same production Dart swing engine and guard engine; diagnostic instrumentation is opt-in and disabled in the Android game. The upper-body experiment is an existing alternate configuration, not a new production feature. The wrist speed, threshold, candidate state and re-arm timer are internal recognizer values. Elbow angle is an observational 2D measurement, not a production detection criterion. Movement arrows use a display-only 0.12 deadzone. Attack indicator stays lit 350 ms so it is visible to a tester. No webcam data is stored or uploaded by the playground.
+The browser uses the same production Dart swing engine and guard engine; diagnostic instrumentation is opt-in and disabled in the Android game. The upper-body swing experiment is an existing alternate configuration. The default experimental recovery and upper-body shield modes are opt-in engine settings, enabled in the playground only. The game retains its previous defaults. The wrist speed, threshold, candidate state and re-arm timer are internal recognizer values. Elbow angle is an observational 2D measurement, not a production detection criterion. Movement arrows use a display-only 0.12 deadzone. Attack indicator stays lit 350 ms. Independent attack and shield toasts stay visible for 1.8 seconds. Each shield raise counts once until lowered; both counters can be cleared without recalibration. No webcam data is stored or uploaded by the playground.
 
 Browser MediaPipe and native Android CameraX/MediaPipe differ, so webcam results do not establish phone performance. No combat simulation, animation, recording or TV networking is included.
 
@@ -26,3 +26,9 @@ Browser MediaPipe and native Android CameraX/MediaPipe differ, so webcam results
     python tools/pose_playground.py
 
 The first launch needs internet access for npm dependencies. Browser build and real-webcam validation are required on the target computer.
+
+## Recovery and shield experiments (UI v4)
+
+A confirmed swing locks the experimental recognizer until at least 250 ms have elapsed since the attack and the observed wrist speed remains below 1.0 normalized torso lengths/sec for 110 ms. No automatic 600 ms re-arm occurs in this mode. This is a deliberate conservative baseline: fast uninterrupted combinations may be missed. Compare against Original timeout (600 ms). Try ten single swings including follow-through, then ten distinct swings with a brief pause, and compare counts.
+
+For the shield, raise the non-sword hand toward the chest or shoulder with wrist above elbow and hold for 100 ms; lower it to release. The blue toast and count are separate from the attack feedback. Try holding for several seconds, lowering and raising again, then guarding while swinging. Expected: one count per held guard, and independent attack events. Shield visibility loss clears guard. Browser and physical validation are still required.
