@@ -5,13 +5,16 @@
 <title>Little Knights · Pose Playground</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#10151e;color:#e7edf5;font:15px system-ui,sans-serif}main{max-width:1320px;margin:auto;padding:24px}h1{font-size:26px;margin:0 0 6px}h2{font-size:16px;margin:0 0 12px}p{color:#a7b4c6;margin:5px 0 16px}button,select{background:#293646;color:#eef4fc;border:1px solid #415268;border-radius:8px;padding:10px 13px;font:inherit}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}button.primary{background:#11795d;border-color:#2eae87}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #67dbb4}header,.controls,.metrics,.actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}header{justify-content:space-between;margin-bottom:18px}.layout{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(310px,1fr);gap:16px}.panel{background:#19222e;border:1px solid #303d4c;border-radius:12px;padding:15px;margin-bottom:15px}.stage{position:relative;background:#080b10;border-radius:8px;overflow:hidden;aspect-ratio:4/3;display:grid;place-items:center}.stage video,.stage canvas{position:absolute;width:100%;height:100%;object-fit:contain;transform:scaleX(-1)}.stage canvas{pointer-events:none}.stage #placeholder{color:#9baac0;z-index:1}.pill{position:absolute;z-index:2;top:10px;left:10px;background:#10151edc;padding:7px 10px;border-radius:6px}.actions{margin-top:12px;display:grid;grid-template-columns:repeat(4,1fr)}.action{min-height:72px;padding:12px 8px;text-align:center;border:1px solid #37495c;border-radius:9px;background:#202d3b;color:#9eafc2;font-weight:700}.action.on{background:#164b3a;color:#9ff6c9;border-color:#4cd7a2}.action strong{display:block;font-size:22px;color:inherit}.metrics{display:grid;grid-template-columns:repeat(3,1fr);margin-top:12px}.metric{background:#101923;border-radius:8px;padding:10px;color:#9eafc2;font-size:12px}.metric strong{display:block;color:#f4f7fb;font-size:22px;font-variant-numeric:tabular-nums}.decision{font-size:18px;font-weight:650;min-height:48px;color:#f2c77a}.decision.good{color:#7ae4b1}.row{display:flex;justify-content:space-between;gap:10px;margin:8px 0;color:#bac7d8}.row b{color:#e7edf5;font-variant-numeric:tabular-nums}.landmarks{display:grid;grid-template-columns:1fr 1fr;gap:5px 10px}.landmarks span{background:#111a25;padding:7px;border-radius:5px;font-size:12px}.landmarks .ok{color:#7ae4b1}.landmarks .bad{color:#ff9292}label{display:flex;align-items:center;gap:8px;margin:10px 0}input[type=range]{min-width:80px;flex:1;accent-color:#4cd7a2}#events{list-style:none;margin:0;padding:0;height:180px;overflow:auto;font-size:13px}#events li{padding:7px 0;border-bottom:1px solid #303d4c;color:#c6d3e2}#events time{color:#8293a7;margin-right:8px;font-variant-numeric:tabular-nums}#error{color:#ffb4b4;white-space:pre-wrap}.small{font-size:12px;color:#9baac0}#status{font-weight:600} @media(max-width:850px){main{padding:12px}.layout{grid-template-columns:1fr}.actions{grid-template-columns:repeat(2,1fr)}}
+
+.attack-total{display:flex;align-items:center;gap:12px;padding:10px 18px;background:#142d25;border:1px solid #347b64;border-radius:10px;color:#a4e9cd}.attack-total span{font-size:12px;letter-spacing:.07em;text-transform:uppercase;font-weight:700}.attack-total strong{font-size:36px;line-height:1;font-variant-numeric:tabular-nums;color:#b2ffda;min-width:2ch;text-align:right}.attack-total.pop{animation:count-pop .24s ease-out}.attack-toast{position:fixed;z-index:20;top:22px;left:50%;width:min(420px,calc(100% - 28px));transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:17px 20px;background:#143e30;border:2px solid #6cf2b6;border-radius:12px;color:#e2fff1;box-shadow:0 10px 35px #0008;pointer-events:none}.attack-toast[hidden]{display:none}.attack-toast.show{animation:toast-in .18s ease-out}.toast-check{font-size:32px;color:#7ef8bc}.toast-copy{flex:1}.toast-copy strong{display:block;font-size:22px;letter-spacing:.025em}.toast-copy span{display:block;font-size:14px;color:#b1e8cf;margin-top:4px}.toast-number{font-size:26px;font-weight:750;font-variant-numeric:tabular-nums}@keyframes toast-in{from{opacity:0;transform:translate(-50%,-12px)}to{opacity:1;transform:translate(-50%,0)}}@keyframes count-pop{50%{background:#235b43;transform:scale(1.04)}}@media(prefers-reduced-motion:reduce){.attack-toast.show,.attack-total.pop{animation:none}}
 </style>
 <script defer src="./bridge.js"></script>
 </head>
 <body><main>
 <header><div><h1>Little Knights · Pose Playground</h1><p>Webcam movement debugger — no game, TV or phone required.</p></div>
-<div class="controls"><button id="start" class="primary">Start webcam</button><button id="stop" disabled>Stop</button><button id="reset">Reset / recalibrate</button></div></header>
+<div class="controls"><div class="attack-total" id="attackTotal"><span>Attacks detected</span><strong id="totalAttacks">0</strong></div><button id="clearAttacks">Clear count</button><button id="start" class="primary">Start webcam</button><button id="stop" disabled>Stop</button><button id="reset">Reset / recalibrate</button></div></header>
 <p id="error" role="alert" hidden></p>
+<div id="attackToast" class="attack-toast" role="status" aria-live="polite" aria-atomic="true" hidden><span class="toast-check" aria-hidden="true">✓</span><div class="toast-copy"><strong>ATTACK DETECTED</strong><span id="toastDetail"></span></div><span id="toastNumber" class="toast-number"></span></div>
 <div class="layout"><section>
 <div class="panel">
 <div class="stage" id="stage"><video id="video" autoplay muted playsinline></video><canvas id="overlay"></canvas><div id="placeholder">Start webcam to begin</div><div class="pill" id="status">Camera off</div></div>
@@ -43,7 +46,18 @@ const edges=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24]];
 let stream=null,model=null,loop=0,running=false,starting=false,epoch=0,lastVideo=-1,lastFrame=-1e9,lastTimestamp=-1,frames=[],attacks=0,guards=0,wasGuard=false,attackUntil=0,lastDecision='',lastLog=-1e9,lastTracked=false,calibrated=false;
 function event(message){const li=document.createElement('li'),t=document.createElement('time');t.textContent=new Date().toLocaleTimeString();li.append(t,document.createTextNode(message));$('events').prepend(li);while($('events').children.length>80)$('events').lastChild.remove();}
 function settings(){if(!window.knightsPoseConfigure)return;window.knightsPoseConfigure(JSON.stringify({upperBody:$('mode').value==='upper',rightHand:$('hand').value==='right',swingSensitivity:+$('swing').value,movementSensitivity:+$('movement').value}));$('swingValue').value=(+$('swing').value).toFixed(2);$('movementValue').value=(+$('movement').value).toFixed(2);}
-function reset(){window.knightsPoseReset?.();attacks=guards=0;attackUntil=0;lastDecision='';lastTracked=false;calibrated=false;wasGuard=false;frames=[];$('attacks').textContent='0';$('guards').textContent='0';$('power').textContent='—';$('events').replaceChildren();['attack','guard','left','right'].forEach(id=>$(id).classList.remove('on'));event('Reset — hold neutral for calibration');}
+let toastTimer;
+function hideAttackToast(){clearTimeout(toastTimer);$('attackToast').hidden=true;$('attackToast').classList.remove('show');}
+function clearAttackCount(){attacks=0;attackUntil=0;$('attacks').textContent='0';$('totalAttacks').textContent='0';$('power').textContent='—';$('attack').classList.remove('on');hideAttackToast();}
+function showAttack(power){
+ attacks++;$('attacks').textContent=attacks;$('totalAttacks').textContent=attacks;
+ const toast=$('attackToast'),total=$('attackTotal');
+ $('toastDetail').textContent=($('hand').value==='right'?'Right':'Left')+' hand · Power '+Math.round(power*100)+'%';
+ $('toastNumber').textContent='#'+attacks;
+ clearTimeout(toastTimer);toast.hidden=false;toast.classList.remove('show');total.classList.remove('pop');void toast.offsetWidth;toast.classList.add('show');total.classList.add('pop');
+ toastTimer=setTimeout(hideAttackToast,1200);
+}
+function reset(){window.knightsPoseReset?.();clearAttackCount();guards=0;attackUntil=0;lastDecision='';lastTracked=false;calibrated=false;wasGuard=false;frames=[];$('attacks').textContent='0';$('guards').textContent='0';$('power').textContent='—';$('events').replaceChildren();['attack','guard','left','right'].forEach(id=>$(id).classList.remove('on'));event('Reset — hold neutral for calibration');}
 function error(e){$('error').hidden=false;$('error').textContent=String(e?.message||e);}
 async function createModel(){
  const {FilesetResolver,PoseLandmarker}=await import('./node_modules/@mediapipe/tasks-vision/vision_bundle.mjs');
@@ -68,7 +82,7 @@ async function start(){
  }catch(e){if(token===epoch){stop();error(e);}}finally{starting=false;if(!running){$('start').disabled=false;$('stop').disabled=true;}}
 }
 function stop(){
- epoch++;running=false;cancelAnimationFrame(loop);stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;ctx.clearRect(0,0,canvas.width,canvas.height);$('placeholder').hidden=false;$('status').textContent='Camera off';$('decision').textContent='Camera off';$('decision').classList.remove('good');$('start').disabled=starting;$('stop').disabled=true;['attack','guard','left','right'].forEach(id=>$(id).classList.remove('on'));$('fps').textContent='—';$('latency').textContent='—';
+ epoch++;running=false;hideAttackToast();cancelAnimationFrame(loop);stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;ctx.clearRect(0,0,canvas.width,canvas.height);$('placeholder').hidden=false;$('status').textContent='Camera off';$('decision').textContent='Camera off';$('decision').classList.remove('good');$('start').disabled=starting;$('stop').disabled=true;['attack','guard','left','right'].forEach(id=>$(id).classList.remove('on'));$('fps').textContent='—';$('latency').textContent='—';
 }
 function draw(points){
  const w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);
@@ -94,7 +108,7 @@ function tick(now){
    $('status').textContent=!m.tracked?'Tracking lost':!m.calibrated?'Calibrating '+Math.round(m.progress*100)+'%':'Tracking active';
    if(m.tracked!==lastTracked){event(m.tracked?'Body tracked':'Body tracking lost');lastTracked=m.tracked;}
    if(m.calibrated&&!calibrated)event('Calibration complete');calibrated=m.calibrated;
-   if(m.swing!==null){attacks++;$('attacks').textContent=attacks;$('power').textContent=Math.round(m.swing*100)+'%';attackUntil=now+350;event('ATTACK · power '+Math.round(m.swing*100)+'% · confirm '+m.swingDetectMs+' ms');}
+   if(m.swing!==null){showAttack(m.swing);$('power').textContent=Math.round(m.swing*100)+'%';attackUntil=now+350;event('ATTACK · power '+Math.round(m.swing*100)+'% · confirm '+m.swingDetectMs+' ms');}
    if(m.guard!==wasGuard){if(m.guard){guards++;$('guards').textContent=guards;event('SHIELD raised');}else event('Shield lowered');wasGuard=m.guard;}
    $('guard').classList.toggle('on',m.guard);$('left').classList.toggle('on',m.tracked&&m.calibrated&&m.x<-.12);$('right').classList.toggle('on',m.tracked&&m.calibrated&&m.x>.12);
    $('decision').textContent=m.decision;$('decision').classList.toggle('good',m.swing!==null);
@@ -104,7 +118,7 @@ function tick(now){
  }
  $('attack').classList.toggle('on',now<attackUntil);loop=requestAnimationFrame(tick);
 }
-$('start').onclick=start;$('stop').onclick=stop;$('reset').onclick=reset;
+$('start').onclick=start;$('stop').onclick=stop;$('reset').onclick=reset;$('clearAttacks').onclick=()=>{clearAttackCount();event('Attack counter cleared');};
 for(const id of ['mode','hand'])$(id).onchange=()=>{settings();reset();};
 for(const id of ['swing','movement'])$(id).oninput=settings;
 window.addEventListener('pagehide',()=>{stop();model?.close();model=null;});
