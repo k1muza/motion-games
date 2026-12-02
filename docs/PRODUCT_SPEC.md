@@ -24,6 +24,7 @@ The aim is not to reproduce a specific commercial console, but to make shared pl
 - A single, ungrouped game library for now. Do not introduce categories, collections or sub-apps on the home screen prematurely.
 - Family-friendly, approachable content for children, teenagers and adults; preserve Zimbabwean/African relevance while welcoming international audiences.
 - Reuse existing working games, assets, recognizers, tests and platform code. Incremental evolution, not a rewrite.
+- Each game defines zero, one or multiple optional phone controller pages. When several are available, each phone independently chooses its preferred compatible page for the active game; no session-wide requirement to use the same control method.
 - Hardware capability and game compatibility determine the available configurations. Do not promise every input method for every game.
 
 ### 1.2 Scope boundaries
@@ -59,7 +60,7 @@ Keep connection status visible without allowing device configuration to dominate
 
 1. Choose a game from the library.
 2. Choose opponent mode, player count and game-specific options.
-3. Select each human player's available input method.
+3. Select each human player's input arrangement. On each paired phone, let that user independently choose from the active game's available controller pages, if any; do not force all players to use the same page.
 4. Choose where to play (PC, TV, or independent displays for supported games).
 5. Connect any required phones/TV and assign roles.
 6. Calibrate relevant input devices; show a short interactive tutorial or practice check.
@@ -72,13 +73,13 @@ For laptop-only single player, skip network setup and pairing entirely. Do not a
 | Configuration | Player 1 | Player 2 | Gameplay display |
 | --- | --- | --- | --- |
 | Solo hands-free | Laptop webcam | CPU | PC or optional TV |
-| Solo phone | One phone browser motion controller | CPU | PC or optional TV |
-| Human vs human tennis | Phone 1 | Phone 2 | PC for P1, TV for P2 |
-| Human vs human combat | Two phone controllers where supported | Human | Shared PC or TV view |
+| Solo phone | One phone, any compatible controller page offered by the game | CPU | PC or optional TV |
+| Human vs human tennis | Phone 1, independently selected controller page | Phone 2, independently selected controller page | PC for P1, TV for P2 |
+| Human vs human combat | Phone 1 or existing supported input | Phone 2 or existing supported input | Shared PC or TV view |
 | Existing combat duel | Existing supported camera/keyboard configuration | Human | Existing supported display |
 | Party game (future) | One or more phones with game-specific UI | Players/teams | Shared PC or TV view |
 
-The first three configurations are key product requirements. Existing solo and combat modes must not regress. Hybrid webcam + phone and two-person camera extensions can be evaluated game by game; they are not required to make two-phone tennis work. A game-specific fallback such as keyboard or touch can be offered when suitable. Never silently replace a disconnected human player with a CPU.
+The first three configurations are key product requirements. Existing solo and combat modes must not regress. Hybrid webcam + phone and two-person camera extensions can be evaluated game by game; they are not required to make two-phone tennis work. Touch, pose and inertial phone controllers are distinct first-class controller choices wherever a game offers them; keyboard and other local inputs may also be offered. Mixed phone controller types are a supported product requirement, subject to game and device capability, not a future hybrid-mode experiment. Never silently replace a disconnected human player with a CPU.
 
 In single player there is one human perspective; a TV can be the gameplay display with the PC available for setup/control. A duplicate or spectator view is optional rather than mandatory. In two-human tennis, independent player perspectives are the intended experience, not a shared single camera or a split-screen substitute.
 
@@ -94,7 +95,7 @@ For two-player tennis with a TV, there are three external browser instances:
 - Phone B: controller for player 2.
 - TV: player 2 game view and primary audio renderer.
 
-The PC also renders player 1's view using the existing embedded renderer or an equivalent approach. The two phones should use the same controller implementation, parameterised by authenticated role and game. This is three browser instances, not a requirement for three separate codebases. Example conceptual routes are /controller and /display; exact paths and protocol choices are implementation decisions.
+The PC also renders player 1's view using the existing embedded renderer or an equivalent approach. The two phones enter a shared pairing/launcher experience but may load different game-specific controller pages. If both choose the same page, reuse its implementation with distinct authenticated player roles. Three external browser instances describe this tennis configuration, not the number of controller implementations or a platform-wide limit. Example conceptual routes are /controller and /display; exact paths and protocol choices are implementation decisions.
 
 ```mermaid
 flowchart TD
@@ -118,27 +119,52 @@ Existing single-renderer games need not be migrated all at once. Introduce a hos
 
 The console should provide reusable game registration, session lifecycle, player/team assignment, device discovery/pairing, input routing, display role assignment, asset delivery, audio routing, diagnostics and persistence of settings.
 
-A game supplies its metadata, supported control and display modes, game-specific setup, controller interface, simulation and render views, tutorial and assets. Games should not need their own network server or independent device-pairing implementation. Shared platform services should not contain tennis/combat rules. Avoid speculative plugin frameworks or an exhaustive game-engine rewrite; introduce abstractions at demonstrated integration boundaries.
+A game supplies its metadata, supported control and display modes, game-specific setup, a catalogue of zero or more phone controller pages, simulation and render views, tutorial and assets. Games should not need their own network server or independent device-pairing implementation. Shared platform services should not contain tennis/combat rules. Avoid speculative plugin frameworks or an exhaustive game-engine rewrite; introduce abstractions at demonstrated integration boundaries.
 
 ### 4.4 Device and player model
 
 Separate player identity, physical device, connection, capability and role. A player may use zero external controllers (webcam/keyboard), one controller or several complementary sensors. A shared camera may track multiple players where validated. A TV is a display/audio endpoint, not necessarily a player-owned controller. A future party game may use teams, private clue screens and referee devices.
 
-Device records should support negotiated capabilities (motion sensors, camera, touch, display, audio, haptics), connection readiness, ownership/assignment, calibration and connection health. Reconnecting restores the correct role through a scoped session credential. Phone screens should indicate player identity and connection/calibration status.
+Controller page selection is per device connection and per active game, separate from player identity and role. Device records should support negotiated capabilities (motion sensors, camera, touch, display, audio, haptics), connection readiness, ownership/assignment, calibration and connection health. Reconnecting restores the correct role through a scoped session credential. Phone screens should indicate player identity and connection/calibration status.
 
-## 5. Phone motion controllers
+## 5. Game-specific phone controller pages
 
-The browser controller must be usable as a full-screen or low-distraction motion interface. Provide QR-based pairing, sensor permission and readiness checks, handedness/calibration where relevant, and clear start/pause/reconnect states. Do not require players to stare at or repeatedly touch a moving phone during gameplay.
+### 5.1 Controller catalogue and independent selection
 
-Acquire accelerometer and gyroscope/orientation data, normalise units and coordinate frames, use monotonic timestamps, filter noise with minimal lag, recognise game-relevant gestures locally, and send compact player input events to the host promptly. Stream continuous values only when a game needs them. Debug mode may expose raw traces locally for calibration and diagnostics.
+A game may provide **zero, one or many** phone controller pages. A controller page is a game-specific web interface for a particular input method, gameplay role or interaction model. The console provides common pairing, role assignment, lifecycle and transport; it does not impose a universal controller UI, a fixed set of controller modes, or a single controller implementation per game.
+
+- Zero pages: the game may run entirely on the PC (e.g. webcam, keyboard or mouse); no phone setup is required or shown for a mode that does not use phones.
+- One page: a paired phone can enter the game's compatible page directly, with readiness checks as required.
+- Multiple pages: each phone user can independently choose among the pages the game offers for their role and device. Different phones may select the same or different pages in the same match. A choice on one phone must never change the other phone's selection.
+- Offer a clear return-to-controller-selection action. Switching is permitted before play and at a safe paused/setup boundary when supported; release old input state, stop old sensor/camera acquisition, discard stale actions, initialise and calibrate the new page, and retain player identity, pairing and match state. Do not silently switch control types.
+- When changing games, reuse the connection and role where applicable, show the new game's controller choices (or no controller required), and do not retain incompatible input handlers. Remember preferences per game/device where practical; always allow the user to override them.
+- Games declare their pages' identity, label, purpose, required capabilities and compatible roles/modes. The launcher explains unavailable permissions or capabilities and offers another compatible page when available. Only request the sensors or permissions a selected page needs.
+
+#### Example: Smash Tennis
+
+| Controller page | Input source | Typical experience |
+| --- | --- | --- |
+| Touch | On-screen buttons, swipes or other touch controls | Play without a camera or motion sensors; explicit swing/movement input as appropriate to the game style |
+| Pose | Phone camera and pose estimation | Place the phone on a stand and play hands-free; interpret body/arm motion locally |
+| Inertial motion | Phone gyroscope and accelerometer | Hold the phone like a racket and recognise physical swing, direction and power locally |
+
+These are distinct intended tennis controller choices, not three mandatory pages for every game. Player 1 may choose touch while player 2 chooses inertial motion, or player 1 may choose pose while player 2 chooses touch. Either may choose the same method as the other. All three should be independently selectable in tennis as they become implemented and validated. No player should need to run all three pages or use all sensors simultaneously. The local laptop webcam remains a separate, phone-free option. Party games may instead provide clue, answer, referee or other role-specific pages.
+
+Each controller translates its own input into the game's common action/state contract (e.g. swing, movement intent and power), with an explicit source type, timing and calibration where relevant. The match authority enforces the same gameplay rules regardless of input source. Validate the fairness and responsiveness of mixed-controller matches; disclose any mode-specific limitations rather than assuming equal latency or identical physical actions.
+
+### 5.2 Motion and pose implementation considerations
+
+Motion-oriented pages should be usable as full-screen or low-distraction interfaces. Provide QR-based pairing, appropriate permission and readiness checks, handedness/calibration where relevant, and clear start/pause/reconnect states. Do not require players to stare at or repeatedly touch a moving phone during gameplay. Pose pages should use the phone camera and local inference where feasible, with framing and tracking-loss guidance. Touch-only pages must not require camera or inertial sensor permission.
+
+For inertial pages, acquire accelerometer and gyroscope/orientation data, normalise units and coordinate frames, use monotonic timestamps, filter noise with minimal lag, recognise game-relevant gestures locally, and send compact player input events to the host promptly. Stream continuous values only when a game needs them. Debug mode may expose raw traces locally for calibration and diagnostics.
 
 Support both discrete actions (swing, attack, release) and continuous state (guard, movement intent, orientation). Gesture onset, update, commit and end are possible stages; recognise intention early when safe, use later samples to refine direction and power, and ensure one committed action per physical gesture. Avoid speculative actions that can score before confirmation. Use hysteresis and game-appropriate rearming, not a blanket long cooldown that suppresses valid combos. A held block must not repeatedly fire or remain stuck after connection loss.
 
-For phone controllers, avoid requiring camera pose inference when inertial sensors suffice. Retain existing webcam recognition for hands-free modes. Motion power is a calibrated gameplay estimate, not a physical force measurement.
+Keep inertial and pose pages independent; do not require camera pose inference for inertial or touch pages. Retain existing webcam recognition for hands-free modes. Motion power is a calibrated gameplay estimate, not a physical force measurement.
 
-### 5.1 Browser feasibility gate
+### 5.3 Browser feasibility gate
 
-Mobile motion APIs, permission prompts, sampling rates, background throttling and haptic support vary by OS/browser. Test real target phones early. Browser sensor access generally needs a trusted secure context; a LAN HTTP page or untrusted self-signed HTTPS certificate must not be assumed to work. The Windows virtual WebView origin does not solve external phone TLS.
+Mobile motion and camera APIs, pose inference performance, permission prompts, sampling rates, background throttling and haptic support vary by OS/browser. Test real target phones early. Browser sensor access generally needs a trusted secure context; a LAN HTTP page or untrusted self-signed HTTPS certificate must not be assumed to work. The Windows virtual WebView origin does not solve external phone TLS.
 
 Design a secure local onboarding solution with minimal friction, document certificate trust and expiry if applicable, and avoid asking users to bypass warnings or install broad-trust roots casually. If browser controllers cannot deliver adequate sensor access or responsiveness, offer a native controller fallback while retaining the same device/input protocol. Keep offline requirements explicit. Do not make unvalidated 100–200 Hz browser sampling a requirement for all devices.
 
@@ -154,7 +180,7 @@ Preload game resources before readiness; avoid asset fetches at gameplay-critica
 
 ### 6.2 Two-player Smash Tennis
 
-- Both human players control their own character through independent phones for the target configuration. PC and TV show opposite behind-player views of the same court.
+- Both human players control their own character through independent phones for the target configuration. Each independently selects a compatible tennis controller page (touch, pose or inertial motion); mixed choices and matching choices are supported. PC and TV show opposite behind-player views of the same court.
 - Both players see themselves near the camera and the opponent across the net; screen-relative left/right and shot intent must transform correctly into shared world coordinates.
 - Ball trajectory, contact, score, service, point resets and match result are authoritative and consistent. View-specific overlays, cue timing and camera placement may differ.
 - Preserve Family-assisted play and Advanced manual movement. Extend assisted movement/timing to each player independently rather than applying CPU logic to a human. CPU is absent in human-vs-human mode.
@@ -258,15 +284,15 @@ Exit: existing modes exercised; external browser sensor and TV feasibility demon
 
 ### P1 — Windows console foundation and solo configurations
 
-Evolve the current Flutter shell and flat game library under provisional branding. Extend local session/device pairing, role and input routing. Implement one browser phone controller and retain webcam solo. Support PC-only play, optional TV and TV-first audio, connection status and recovery.
+Evolve the current Flutter shell and flat game library under provisional branding. Extend local session/device pairing, role and input routing. Implement the game-specific controller catalogue/launcher with independent per-phone selection and one initial working browser controller page; retain webcam solo. Make additional tennis controller pages incremental deliverables without redesigning the launcher. Support PC-only play, optional TV and TV-first audio, connection status and recovery.
 
 Exit: a player can start a CPU match using only laptop/webcam or laptop plus phone; neither mode requires TV; optional TV works and audio has one owner; existing Android and Windows modes pass regression tests.
 
 ### P2 — Two-human tennis with dual views
 
-Implement two independent browser controllers, host-authoritative tennis, PC player 1 and remote TV player 2 views. Keep Family and Advanced semantics, role-relative controls and correct score/contact behavior. Add diagnostics, fair timing and reconnection.
+Implement two independently selectable browser controller instances, host-authoritative tennis, PC player 1 and remote TV player 2 views. Deliver and validate touch, phone-camera pose and inertial tennis pages incrementally; support mixed controller types in the same match. Keep Family and Advanced semantics, role-relative controls and correct score/contact behavior. Add diagnostics, fair timing and reconnection.
 
-Exit: two real players play the same match from opposite perspectives; no CPU, divergent scores or duplicate collisions; both controllers work concurrently; TV plays audio exclusively with fallback; measure end-to-end latency and verify sustained stability on physical hardware.
+Exit: two real players play the same match from opposite perspectives; no CPU, divergent scores or duplicate collisions; both controllers work concurrently with independently chosen pages, including mixed and matching types; TV plays audio exclusively with fallback; measure end-to-end latency and verify sustained stability on physical hardware.
 
 ### P3 — Motion catalogue and platform hardening
 
@@ -288,7 +314,7 @@ Exit: measurable improvement in gesture recognition or player experience over ex
 
 ## 13. Test and release approach
 
-Use existing Flutter, Node and browser smoke tests, recorded motion fixtures and deterministic simulations where applicable. Add protocol tests for concurrent clients, role isolation, duplicate/stale events, snapshot recovery, display divergence, authority invariants, orientation transforms, audio ownership and reconnect. Test controller permission denial, backgrounding, rotation, screen sleep, Wi-Fi interruptions, browser incompatibility, TV casting failure, pause/restart and switching games. Verify offline play with WAN unavailable and local network functioning; document any receiver launch dependency.
+Use existing Flutter, Node and browser smoke tests, recorded motion fixtures and deterministic simulations where applicable. Add protocol tests for concurrent clients, role isolation, duplicate/stale events, snapshot recovery, display divergence, authority invariants, orientation transforms, audio ownership and reconnect. Test zero/one/many controller page catalogues, independent selection on each phone, mixed and matching controller types, game switching, safe page switching with clean sensor teardown, permission denial, backgrounding, rotation, screen sleep, Wi-Fi interruptions, browser incompatibility, TV casting failure, pause/restart and switching games. Verify offline play with WAN unavailable and local network functioning; document any receiver launch dependency.
 
 Physical acceptance includes a solo webcam session, solo phone session, PC/TV dual-human tennis, game switches, audio transfer, and extended play by representative adults and children with suitable supervision. Evaluate comfort, learning time, false gestures, missed valid gestures, rally success, perceived responsiveness and fairness. A benchmark or headless browser test does not establish playability. Record tested hardware and software versions and explicitly label untested configurations.
 
