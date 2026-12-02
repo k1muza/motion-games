@@ -36,10 +36,10 @@ class GuardEngine {
     final height=(p[wrist][1]-shoulderY)/scale;
     final reach=(p[wrist][0]-center).abs()*aspect/scale;
     final lift=(p[elbow][1]-p[wrist][1])/scale;
-    final maxHeight=upperBody?(active?.70:.55):(active?.47:.29);
-    final minHeight=upperBody?-1.1:-.9;
-    final maxReach=upperBody?(active?1.75:1.50):(active?1.4:1.15);
-    final minLift=upperBody?(active?.02:.10):(active?.05:.15);
+    final maxHeight=upperBody ? (active ? .70 : .55) : (active ? .47 : .29);
+    final minHeight=upperBody ? -1.1 : -.9;
+    final maxReach=upperBody ? (active ? 1.75 : 1.50) : (active ? 1.4 : 1.15);
+    final minLift=upperBody ? (active ? .02 : .10) : (active ? .05 : .15);
     if(height>=maxHeight||height<=minHeight){
       reset();decision='Raise free hand to chest or shoulder height';return false;
     }
