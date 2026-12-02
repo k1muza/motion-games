@@ -1,0 +1,2 @@
+# Vendored third-party runtime: keep byte-identical (checksums in its README).
+desktop_web/vendor/** -text
