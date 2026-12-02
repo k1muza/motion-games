@@ -53,3 +53,11 @@ app.*.map.json
 
 # Personal webcam recordings used for local recognizer calibration. Never commit.
 /training_videos/
+# Any recorded video, wherever it is saved (fake-camera clips, calibration recordings).
+*.mp4
+*.webm
+*.mov
+*.mkv
+*.avi
+*.y4m
+*.mjpeg
