@@ -32,3 +32,11 @@
 /* Player 2's Family cue when both players share one screen: at the top, near Player 2's end of the court. */
 .shotcue.top,.shotcue.family.top{top:140px;bottom:auto}
 @media(max-width:850px){.shotcue.top,.shotcue.family.top{top:118px}}
+
+/* Audio-led punctuation. These overlays are brief and do not intercept input. */
+.audio-moment[hidden]{display:none}.audio-moment{position:absolute;z-index:8;top:29%;left:50%;transform:translate(-50%,-50%);padding:13px 27px;border-radius:100px;background:#103e4eea;border:2px solid #fff1b7;color:#fff4ba;box-shadow:0 7px 35px #053f50b0;font-size:clamp(21px,3.7vw,52px);font-weight:950;letter-spacing:.08em;text-align:center;white-space:nowrap;pointer-events:none;text-shadow:0 2px 4px #0008}
+.audio-moment[data-kind=matchPoint]{background:#9b4a2aeb;border-color:#ffe8a4}.audio-moment[data-kind=victory]{top:17%;background:#21826deb}
+.audio-moment.show{animation:tennisMoment 1.45s both}@keyframes tennisMoment{0%{opacity:0;transform:translate(-50%,-45%) scale(.6)}16%,64%{opacity:1;transform:translate(-50%,-50%) scale(1)}100%{opacity:0;transform:translate(-50%,-60%) scale(1.06)}}
+.audio-moment[data-kind=victory].show{animation-duration:2.3s}
+.tennis-confetti{position:absolute;inset:0;z-index:7;overflow:hidden;pointer-events:none}.tennis-confetti i{position:absolute;top:-20px;width:9px;height:17px;animation:tennisFall 1.8s ease-in both}@keyframes tennisFall{to{transform:translateY(105vh) rotate(600deg);opacity:0}}
+@media(prefers-reduced-motion:reduce){.audio-moment.show,.tennis-confetti i{animation:none}.tennis-confetti{display:none}}

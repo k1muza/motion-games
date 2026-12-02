@@ -16,5 +16,9 @@ tennis-hit.wav is "Tennis Ball Hit" by soundreality (Pixabay, item 151257), unde
 | tennis-point/great/win/miss.ogg | Music Jingles | Kenney | jingles_STEEL10, 08, 02, 09 |
 | music-fight.mp3 | [Heavy Battle Music](https://opengameart.org/content/heavy-battle-music) | Davieplier | battle1.mp3 |
 | music-tennis.ogg | [Beach Sports Theme (Loop)](https://opengameart.org/content/beach-sports-theme-loop) | Trex0n | ogg_beachtheme_3.ogg |
+| tennis-host-ready/go/congratulations.ogg | [Voiceover Pack](https://kenney.nl/assets/voiceover-pack) | Kenney | Female/ready, go, congratulations.ogg |
+| tennis-crowd-cheers.ogg | [Cheers](https://opengameart.org/content/cheers-0) | AuraVoice / Nocturnal_Vanguard | cheers_1.ogg |
+| tennis-crowd-applause.ogg | [Well Done](https://opengameart.org/content/well-done) | qubodup | Well Done CCBY3.ogg; author changed the license to CC0 in 2024 despite the old filename |
 
 Licences were checked on each source page and in the Kenney packs' License.txt on 2026-12-01.
+The new voice and crowd sources were checked on 2026-12-02. Details and alternatives: [audio asset register](../../../docs/audio/ASSET_REGISTER.md).

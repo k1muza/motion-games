@@ -119,3 +119,29 @@ test('recorded effects and loops replace procedural ones once decoded, with fall
   played.length=0;a.effect('fight','count');assert.equal(played.at(-1).buffer.procedural,true,'countdown stays procedural');
  }finally{a.dispose()}
 });
+
+test('tennis host and crowd cues respect game, cooldown and effects setting',async()=>{
+ const played=[];const param=()=>({value:0,cancelScheduledValues(){},setTargetAtTime(v){this.value=v},setValueAtTime(v){this.value=v},exponentialRampToValueAtTime(v){this.value=v}});
+ const node=()=>({frequency:param(),gain:param(),playbackRate:param(),connect(){},disconnect(){},start(){if(this.buffer?.name)played.push(this.buffer.name)},stop(){this.onended?.()}});
+ class FakeContext{
+  constructor(){this.state='running';this.currentTime=5;this.destination={};FakeContext.instance=this}
+  createGain(){return node()}createOscillator(){return node()}createBufferSource(){return node()}
+  createDynamicsCompressor(){return {...node(),threshold:param(),knee:param(),ratio:param(),attack:param(),release:param()}}
+  createBuffer(){return {copyToChannel(){}}}
+  decodeAudioData(data){return Promise.resolve({name:data.file,sampleRate:1000,getChannelData:()=>{const a=new Float32Array(300);a.fill(.15,20,240);return a}})}
+  addEventListener(){}async close(){}
+ }
+ const a=createGameAudio({AudioContextClass:FakeContext,load:async file=>({file})});
+ try{
+  a.setTheme('tennis');a.cue('tennis','intro');
+  await a.unlock();await new Promise(r=>setTimeout(r,10));
+  assert.equal(played.filter(s=>s==='tennis-host-ready.ogg').length,1,'locked introduction plays after unlock and preload');
+  a.cue('fight','intro');assert.equal(played.filter(s=>s==='tennis-host-ready.ogg').length,1);
+  a.cue('tennis','intro');a.cue('tennis','intro');
+  assert.equal(played.filter(s=>s==='tennis-host-ready.ogg').length,1);
+  FakeContext.instance.currentTime=7;a.cue('tennis','victory');
+  assert.ok(played.includes('tennis-crowd-applause.ogg'));
+  assert.ok(played.includes('tennis-host-congratulations.ogg'));
+  a.setEffects(false);const before=played.length;a.cue('tennis','greatPoint');assert.equal(played.length,before);
+ }finally{a.dispose()}
+});

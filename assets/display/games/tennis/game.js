@@ -39,6 +39,20 @@ function settings(){if(state.mode==='demo')return {speed:7.3,delay:0,error:0};co
 const gameSound=gameAudio('tennis',{test:testMode});
 function unlockAudio(){gameSound.unlock()}
 function sound(kind,power=.6){gameSound.effect(kind,power);if(mirrorSend)mirrorFx.push([kind,power])}
+let momentTimer=null;
+function visualCue(kind){
+ const labels={longRally:'WHAT A RALLY!',greatPoint:'INCREDIBLE POINT!',matchPoint:'MATCH POINT',victory:'CHAMPION!'};
+ if(!labels[kind])return;
+ let el=$('audioMoment');if(!el){el=document.createElement('div');el.id='audioMoment';el.className='audio-moment';$('game').appendChild(el)}
+ clearTimeout(momentTimer);el.textContent=labels[kind];el.dataset.kind=kind;el.hidden=false;el.classList.remove('show');void el.offsetWidth;el.classList.add('show');
+ momentTimer=setTimeout(()=>{el.hidden=true},kind==='victory'?2300:1450);
+ if(kind==='victory'&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+  const layer=document.createElement('div');layer.className='tennis-confetti';$('game').appendChild(layer);
+  for(let i=0;i<28;i++){const p=document.createElement('i');p.style.left=(7+(i*37)%86)+'%';p.style.background=['#fff0a9','#9df3d0','#ffaf91'][i%3];p.style.animationDelay=((i%7)*.075)+'s';layer.appendChild(p)}
+  setTimeout(()=>layer.remove(),2400);
+ }
+}
+function audioCue(kind){gameSound.cue(kind);visualCue(kind);if(mirrorSend)mirrorFx.push(['cue',kind])}
 function impact(pos,power){
  if(mirrorSend)mirrorFx.push(['impact',pos.x,pos.y,pos.z,power]);
  for(let i=0;i<9;i++){
@@ -248,9 +262,9 @@ const embedded=parent!==window;let overTimer=0;if(embedded)$('again').hidden=tru
 const post=m=>{if(embedded&&!mirrorView)parent.postMessage({channel:'motion-games',game:'tennis',...m},location.origin)};
 function matchOver(winner){clearTimeout(overTimer);overTimer=setTimeout(()=>{if(state.phase==='over')post({type:'match-over',winner})},3000)}
 function matchReset(){clearTimeout(overTimer);post({type:'match-reset'})}
-function resetMatch(){matchReset();const intro=$('intro');intro.hidden=true;if(!testMode&&!mirrorView){void intro.offsetWidth;intro.hidden=false}state.scores=[0,0];state.server=0;state.winner=null;state.events=[];state.hits=0;state.misses=0;state.shotId=0;state.lastPoint=null;ready()}
+function resetMatch(){matchReset();const intro=$('intro');intro.hidden=true;if(!testMode&&!mirrorView){void intro.offsetWidth;intro.hidden=false;audioCue('intro')}state.scores=[0,0];state.server=0;state.winner=null;state.events=[];state.hits=0;state.misses=0;state.shotId=0;state.lastPoint=null;ready()}
 function ready(){state.pressure=false;ball.visible=true;shadow.visible=true;clearFX();winClock=0;$('winner').hidden=true;players.forEach(resetPlayer);state.phase='ready';state.rally=0;state.bounces=0;state.owner=state.server;serving=false;shotServe=false;state.pointDelay=0;vel.set(0,0,0);const p=players[state.server];ball.position.copy(p.group.position).add(V(0,1.05,p.i?-.65:.65));msg((ai(state.server)?'CPU':('Player '+(state.server+1)))+' to serve · '+(ai(state.server)?'Preparing serve':isFamily(players[state.server])?(remote[state.server].control==='touch'?'Tap SWING on your phone to serve':'Swing your arm to serve'):(state.mode==='local'?(state.server===0?'Press H or tap Serve':'Press P or tap Serve'):'Press L or tap Serve')));scoreUI()}
-function award(i,why){if(state.phase==='point'||state.phase==='over')return;for(const p of players)if(isFamily(p)&&p.auto&&!p.auto.swung&&i!==p.i)feedback(p,'hint');state.scores[i]++;state.lastPoint={winner:i,reason:why};report('point',{winner:i,reason:why,rally:state.rally});state.server=1-state.server;state.pointDelay=1.8;vel.set(0,0,0);if(state.scores[i]>=7){state.phase='over';state.winner=i;if(state.mode==='local'&&localStarted)lobbyCommand('finish');ball.visible=false;shadow.visible=false;msg('Match complete');$('winner').hidden=false;$('winnerText').textContent=(state.mode==='demo'?'CPU '+(i+1):ai(i)?'CPU':('Player '+(i+1)))+' wins!';$('winnerScore').textContent=state.scores.join(' — ');sound('win');clip(players[i],'victory',.12,true);clip(players[1-i],'defeat',.12,true);matchOver($('winnerText').textContent)}else{state.phase='point';sound('point');msg('Point · '+why+' · Player '+(i+1))}scoreUI()}
+function award(i,why){if(state.phase==='point'||state.phase==='over')return;for(const p of players)if(isFamily(p)&&p.auto&&!p.auto.swung&&i!==p.i)feedback(p,'hint');state.scores[i]++;state.lastPoint={winner:i,reason:why};report('point',{winner:i,reason:why,rally:state.rally});state.server=1-state.server;state.pointDelay=1.8;vel.set(0,0,0);if(state.scores[i]>=7){state.phase='over';state.winner=i;if(state.mode==='local'&&localStarted)lobbyCommand('finish');ball.visible=false;shadow.visible=false;msg('Match complete');$('winner').hidden=false;$('winnerText').textContent=(state.mode==='demo'?'CPU '+(i+1):ai(i)?'CPU':('Player '+(i+1)))+' wins!';$('winnerScore').textContent=state.scores.join(' — ');sound('win');audioCue('victory');clip(players[i],'victory',.12,true);clip(players[1-i],'defeat',.12,true);matchOver($('winnerText').textContent)}else{state.phase='point';sound('point');audioCue(state.rally>=6?'greatPoint':'point');msg('Point · '+why+' · Player '+(i+1));if(Math.max(...state.scores)>=6)audioCue('matchPoint')}scoreUI()}
 // Phone players (camera or touch) cannot position a racket to the centimetre or time a swing to
 // ±85 ms through input latency. When a feasible contact (the cue ring) is within reach, the swing
 // steers the player onto it and is timed so the contact frame meets the ball; early swings are held.
@@ -284,6 +298,7 @@ function begin(p,kind,power,skip,cameraInput){
  clip(p,kind,cameraInput?.035:.065,true);if(skip>0){p.strike.t=skip;p.actions[kind].time=skip}report('stroke',{player:p.i,kind,power});
  if(kind==='serve'){
   $('intro').hidden=true;state.phase='live';serving=true;shotServe=true;state.owner=p.i;state.bounces=0;
+  if(state.hits===0)audioCue('serve');
   const c=meta[p.label].contacts.serve,t=c.time_s-skip;
   const target=p.group.position.clone().add(hitOffset(p,'serve'));
   ball.position.set(target.x,1.02,target.z);
@@ -417,6 +432,7 @@ function doHit(p){
  if(clearNet&&nt>0&&nt<t){const h=ball.position.y+vel.y*nt-.5*G*nt*nt;if(h<1.27+radius+.1)vel.y+=(1.27+radius+.1-h)/nt}
  if(p.strike.scale&&p.strike.scale!==1){p.strike.scale=1;p.actions[k].setEffectiveTimeScale(1)}
  sound('hit',power);impact(ball.position,power);report('hit',{player:p.i,kind:k,timing:p.strike.t,power,position:ball.position.toArray()});
+ if(state.rally===6)audioCue('longRally');
  msg(wasServe?'Serve in play':'Rally · '+state.rally);scoreUI();
 }
 function remotePoll(){if(!hostKey)return;fetch('/api/state',{headers:{Authorization:'Bearer '+hostKey},cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Host disconnected');return r.json()}).then(s=>{
@@ -629,7 +645,7 @@ function mirrorFrame(dt){
  let a=snaps[0],b=null;for(const s of snaps){if(s.t<=mirrorClock)a=s;else{b=s;break}}
  const k=b&&b.t>a.t?clamp((mirrorClock-a.t)/(b.t-a.t),0,1):0;
  for(const s of snaps){if(s.t>mirrorClock)break;if(s.fired)continue;s.fired=true;
-  for(const f of s.fx||[]){if(f[0]==='impact')impact(V(f[1],f[2],f[3]),f[4]);else gameSound.effect(f[0],f[1])}}
+  for(const f of s.fx||[]){if(f[0]==='impact')impact(V(f[1],f[2],f[3]),f[4]);else if(f[0]==='cue'){gameSound.cue(f[1]);visualCue(f[1])}else gameSound.effect(f[0],f[1])}}
  while(snaps.length>2&&snaps[1].t<=mirrorClock)snaps.shift();
  state.clock=mirrorClock;state.phase=a.phase;serving=!!a.serving;state.winner=a.over?a.over.winner:null;
  for(let i=0;i<2;i++){

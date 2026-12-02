@@ -66,6 +66,11 @@ export const recordings=Object.freeze({
  'tennis.miss':{files:['tennis-miss.ogg'],gain:.6}
 });
 export const tracks=Object.freeze({fight:'music-fight.mp3',tennis:'music-tennis.ogg'});
+// Small CC0 prototype atmosphere and host calls. Provenance: sounds/CREDITS.md.
+const tennisCues=Object.freeze({
+ cheer:'tennis-crowd-cheers.ogg',applause:'tennis-crowd-applause.ogg',
+ ready:'tennis-host-ready.ogg',go:'tennis-host-go.ogg',congratulations:'tennis-host-congratulations.ogg'
+});
 const soundBase=(()=>{try{return new URL('./sounds/',import.meta.url)}catch{return null}})();
 const fetchSound=soundBase&&globalThis.fetch?file=>fetch(new URL(file,soundBase)).then(r=>r.ok?r.arrayBuffer():Promise.reject(new Error(r.status))):null;
 // Skip a recording's leading silence (so it sounds at the event, not after it) and level its loudness.
@@ -79,9 +84,9 @@ export function prepareRecording(channel,rate,{loop=false}={}){
  return {offset:start/rate,end:(last+1)/rate,norm:loop?clamp(.08/Math.max(rms,1e-4),.2,2):clamp(.9/peak,.25,4)};
 }
 export function createGameAudio({AudioContextClass=globalThis.AudioContext||globalThis.webkitAudioContext,onChange=()=>{},enabled=true,load=fetchSound}={}){
- let ctx=null,master=null,musicBus=null,fxBus=null,theme='home',music=true,effects=true,muted=false,active=true,timer=null,next=0,step=0,sequence=0,loop=null,loading=null;
+ let ctx=null,master=null,musicBus=null,fxBus=null,crowdBus=null,voiceBus=null,theme='home',music=true,effects=true,muted=false,active=true,timer=null,next=0,step=0,sequence=0,loop=null,loading=null,cueTimer=null,lastCue=-100,lastVoice=-100,voiceEnd=0,pendingIntro=false;
  const failed=new Set();
- const buffers=new Map(),voices=new Set(),musicVoices=new Set(),recorded=new Map(),songsLoaded=new Map();
+ const buffers=new Map(),voices=new Set(),musicVoices=new Set(),recorded=new Map(),songsLoaded=new Map(),cueBuffers=new Map();
  const status=()=>({state:!enabled?'disabled':!AudioContextClass?'unsupported':ctx?.state==='running'?'running':'locked',music,effects,muted,theme,recorded:recorded.size});
  const report=()=>onChange(status());
  function gain(node,v){if(node&&ctx){node.gain.cancelScheduledValues(ctx.currentTime);node.gain.setTargetAtTime(v,ctx.currentTime,.025)}}
@@ -96,6 +101,8 @@ export function createGameAudio({AudioContextClass=globalThis.AudioContext||glob
   if(!load||!ctx.decodeAudioData)return;
   for(const [name,{files,gain:level}] of Object.entries(recordings))
    Promise.all(files.map(f=>loadRecording(f).catch(()=>null))).then(list=>{list=list.filter(Boolean);if(list.length&&ctx)recorded.set(name,list.map(v=>({...v,level})))});
+  for(const [name,file] of Object.entries(tennisCues))
+   loadRecording(file).then(v=>{if(v&&ctx){cueBuffers.set(name,v);if(name==='ready'&&pendingIntro&&ctx.state==='running'&&theme==='tennis'){pendingIntro=false;cue('tennis','intro')}}}).catch(()=>{});
  }
  // Only the current theme's loop is kept decoded: a few MB each instead of all of them at once.
  function loadSong(v){
@@ -119,9 +126,38 @@ export function createGameAudio({AudioContextClass=globalThis.AudioContext||glob
   if(!b){const pcm=renderEffect(name,24000,variant);if(!pcm)return;b=ctx.createBuffer(1,pcm.length,24000);b.copyToChannel(pcm,0);buffers.set(key,b)}
   const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=b;s.playbackRate.value=rate;g.gain.value=amp;s.connect(g);g.connect(bus);track(s,g,bus);s.start(at);
  }
- function playRecorded(v,amp,rate){
+ function playRecorded(v,amp,rate,bus=fxBus,maxDuration=null){
   if(voices.size>=64)return;const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=v.buffer;s.playbackRate.value=rate;
-  g.gain.value=amp*v.norm*v.level;s.connect(g);g.connect(fxBus);track(s,g,fxBus);s.start(ctx.currentTime,v.offset);
+  g.gain.value=amp*v.norm*(v.level??1);s.connect(g);g.connect(bus);track(s,g,bus);s.start(ctx.currentTime,v.offset);
+  if(maxDuration&&v.buffer.duration-v.offset>maxDuration){g.gain.setTargetAtTime(.0001,ctx.currentTime+maxDuration-.24,.065);s.stop(ctx.currentTime+maxDuration)}
+ }
+ function cueClip(name,bus,level,maxDuration=null){const v=cueBuffers.get(name);if(v)playRecorded(v,level,1,bus,maxDuration)}
+ function duckMusic(level,seconds){
+  if(!musicBus||!ctx)return;
+  if(cueTimer)clearTimeout(cueTimer);
+  gain(musicBus,music?.35*level:0);
+  cueTimer=setTimeout(()=>{cueTimer=null;gain(musicBus,music?.35:0)},seconds*1000);
+ }
+ function cue(game,kind,data={}){
+  if(game!=='tennis'||!enabled||!active||muted||!effects)return;
+  if(ctx?.state!=='running'){if(kind==='intro')pendingIntro=true;return}
+  const now=ctx.currentTime;
+  if(kind==='intro'){
+   if(now-lastVoice>4){cueClip('ready',voiceBus,.48);lastVoice=now;voiceEnd=now+1.1;duckMusic(.45,1.5)}
+  }else if(kind==='serve'){
+   if(now-lastVoice>12&&voiceEnd<now){cueClip('go',voiceBus,.4);lastVoice=now;voiceEnd=now+.8;duckMusic(.6,.8)}
+  }else if(kind==='longRally'){
+   if(now-lastCue>7){cueClip('cheer',crowdBus,.18);lastCue=now}
+  }else if(kind==='point'){
+   if(now-lastCue>.65){cueClip('applause',crowdBus,.48,1.5);lastCue=now;duckMusic(.72,.8)}
+  }else if(kind==='greatPoint'){
+   cueClip('cheer',crowdBus,.42);lastCue=now;duckMusic(.52,1.1);
+  }else if(kind==='matchPoint'){
+   duckMusic(.16,2.6);
+  }else if(kind==='victory'){
+   cueClip('applause',crowdBus,.9);duckMusic(.3,3.5);
+   if(voiceEnd<now){cueClip('congratulations',voiceBus,.43);lastVoice=now;voiceEnd=now+1.6}
+  }
  }
  function schedule(){
   if(ctx?.state!=='running'||!active||muted||!music||theme==='brawl')return;
@@ -137,7 +173,7 @@ export function createGameAudio({AudioContextClass=globalThis.AudioContext||glob
   }
  }
  function refresh(){
-  gain(master,muted||!active?0:.8);gain(musicBus,music?.35:0);gain(fxBus,effects?.95:0);
+  gain(master,muted||!active?0:.8);gain(musicBus,music?.35:0);gain(fxBus,effects?.95:0);gain(crowdBus,effects?.7:0);gain(voiceBus,effects?.8:0);
   // Brawl plays its own soundtrack in the game page, so the shell stays silent for it.
   if(active&&!muted&&music&&theme!=='brawl'&&ctx?.state==='running'){
    const song=songsLoaded.get(theme);
@@ -147,13 +183,13 @@ export function createGameAudio({AudioContextClass=globalThis.AudioContext||glob
   report();
  }
  function build(){
-  ctx=new AudioContextClass();master=ctx.createGain();musicBus=ctx.createGain();fxBus=ctx.createGain();const limiter=ctx.createDynamicsCompressor();
+  ctx=new AudioContextClass();master=ctx.createGain();musicBus=ctx.createGain();fxBus=ctx.createGain();crowdBus=ctx.createGain();voiceBus=ctx.createGain();const limiter=ctx.createDynamicsCompressor();
   limiter.threshold.value=-10;limiter.knee.value=18;limiter.ratio.value=4;limiter.attack.value=.003;limiter.release.value=.15;
-  musicBus.connect(master);fxBus.connect(master);master.connect(limiter);limiter.connect(ctx.destination);ctx.addEventListener?.('statechange',refresh);loadEffects();refresh();
+  musicBus.connect(master);fxBus.connect(master);crowdBus.connect(master);voiceBus.connect(master);master.connect(limiter);limiter.connect(ctx.destination);ctx.addEventListener?.('statechange',refresh);loadEffects();refresh();
  }
  async function unlock(){
   if(!enabled||!AudioContextClass)return false;
-  try{if(!ctx)build();if(ctx.state!=='running')await Promise.race([ctx.resume(),new Promise(r=>setTimeout(r,800))]);refresh();return ctx.state==='running'}catch{report();return false}
+  try{if(!ctx)build();if(ctx.state!=='running')await Promise.race([ctx.resume(),new Promise(r=>setTimeout(r,800))]);refresh();if(ctx.state==='running'&&pendingIntro&&theme==='tennis'&&cueBuffers.has('ready')){pendingIntro=false;cue('tennis','intro')}return ctx.state==='running'}catch{report();return false}
  }
  function effect(game,kind,power=.65){
   const name=game+'.'+kind;if(!enabled||ctx?.state!=='running'||!active||muted||!effects||!effectNames.includes(name))return;
@@ -161,10 +197,10 @@ export function createGameAudio({AudioContextClass=globalThis.AudioContext||glob
   if(list)playRecorded(list[n%list.length],.72+p*.3,.97+p*.06);
   else sample(name,ctx.currentTime,.72+p*.3,.93+p*.14,fxBus,n%3);
  }
- return {status,unlock,effect,
-  setTheme(v){if((songs[v]||v==='brawl')&&v!==theme){stopMusic();theme=v;step=0;refresh()}},
+ return {status,unlock,effect,cue,
+  setTheme(v){if((songs[v]||v==='brawl')&&v!==theme){stopMusic();theme=v;if(v!=='tennis')pendingIntro=false;step=0;refresh()}},
   setMusic(v){music=!!v;refresh()},setEffects(v){effects=!!v;refresh()},setMuted(v){muted=!!v;refresh()},setActive(v){active=!!v;refresh()},
-  dispose(){stopMusic();for(const v of voices)try{v.stop()}catch{};voices.clear();buffers.clear();recorded.clear();songsLoaded.clear();const old=ctx;ctx=null;if(old)void old.close().catch(()=>{})}
+  dispose(){stopMusic();if(cueTimer)clearTimeout(cueTimer);for(const v of voices)try{v.stop()}catch{};voices.clear();buffers.clear();recorded.clear();cueBuffers.clear();songsLoaded.clear();const old=ctx;ctx=null;if(old)void old.close().catch(()=>{})}
  };
 }
 // Embedded games route audio events to the shell. Standalone previews have
@@ -175,5 +211,5 @@ export function gameAudio(game,{test=false}={}){
  const post=(type,extra={})=>{try{parent.postMessage({channel:'motion-games',game,type,...extra},location.origin)}catch{}};
  const unlock=()=>{if(test)return;if(local)void local.unlock();else try{parent.motionAudioUnlock?.()}catch{}};
  if(!test){addEventListener('pointerdown',unlock);addEventListener('keydown',unlock);if(local){void local.unlock();document.addEventListener('visibilitychange',()=>local.setActive(!document.hidden));addEventListener('pagehide',()=>local.setActive(false));addEventListener('pageshow',()=>local.setActive(!document.hidden))}}
- return {unlock,effect(kind,power=.65){if(test)return;if(local)local.effect(game,kind,power);else post('sound',{kind,power})},setEffects(value){if(local)local.setEffects(value);else post('audio-effects',{enabled:!!value})}};
+ return {unlock,effect(kind,power=.65){if(test)return;if(local)local.effect(game,kind,power);else post('sound',{kind,power})},cue(kind,data={}){if(test)return;if(local)local.cue(game,kind,data);else post('tennis-cue',{kind,data})},setEffects(value){if(local)local.setEffects(value);else post('audio-effects',{enabled:!!value})}};
 }

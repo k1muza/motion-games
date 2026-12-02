@@ -53,3 +53,5 @@ Use Cast to TV to discover a compatible receiver and launch DashCast, which open
 ## Game audio
 
 All games and the TV home screen have offline background music and event-driven sound effects; Brawl uses sampled audio and battle tracks. Use Enable sound on the TV if autoplay is blocked. Music and effects can be adjusted independently. See [audio design](docs/AUDIO.md).
+
+Smash Tennis has an experimental crowd, host and celebration pass. Compare two complete audio treatments in the standalone [Tennis Audio Lab](tools/audio_lab/README.md); read the [research and quality assessment](docs/audio/RESEARCH_AND_DIRECTION.md) before treating the prototype sounds as final.
