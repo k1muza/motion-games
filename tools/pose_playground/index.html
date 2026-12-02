@@ -11,8 +11,8 @@
 <script defer src="./bridge.js"></script>
 </head>
 <body><main>
-<header><div><h1>Little Knights · Pose Playground</h1><p>Webcam movement debugger — no game, TV or phone required.</p></div>
-<div class="controls"><div class="attack-total" id="attackTotal"><span>Attacks detected</span><strong id="totalAttacks">0</strong></div><button id="clearAttacks">Clear count</button><button id="start" class="primary">Start webcam</button><button id="stop" disabled>Stop</button><button id="reset">Reset / recalibrate</button></div></header>
+<header><div><h1>Little Knights · Pose Playground</h1><p>Webcam movement debugger — no game, TV or phone required. <span id="buildVersion" style="color:#7ae4b1">UI v3 · Toast check</span></p></div>
+<div class="controls"><div class="attack-total" id="attackTotal"><span>Attacks detected</span><strong id="totalAttacks">0</strong></div><button id="clearAttacks">Clear count</button><button id="testToast">Test notification</button><button id="start" class="primary">Start webcam</button><button id="stop" disabled>Stop</button><button id="reset">Reset / recalibrate</button></div></header>
 <p id="error" role="alert" hidden></p>
 <div id="attackToast" class="attack-toast" role="status" aria-live="polite" aria-atomic="true" hidden><span class="toast-check" aria-hidden="true">✓</span><div class="toast-copy"><strong>ATTACK DETECTED</strong><span id="toastDetail"></span></div><span id="toastNumber" class="toast-number"></span></div>
 <div class="layout"><section>
@@ -51,11 +51,15 @@ function hideAttackToast(){clearTimeout(toastTimer);$('attackToast').hidden=true
 function clearAttackCount(){attacks=0;attackUntil=0;$('attacks').textContent='0';$('totalAttacks').textContent='0';$('power').textContent='—';$('attack').classList.remove('on');hideAttackToast();}
 function showAttack(power){
  attacks++;$('attacks').textContent=attacks;$('totalAttacks').textContent=attacks;
+ flashAttackToast(power,false);
+}
+function flashAttackToast(power,test){
  const toast=$('attackToast'),total=$('attackTotal');
- $('toastDetail').textContent=($('hand').value==='right'?'Right':'Left')+' hand · Power '+Math.round(power*100)+'%';
- $('toastNumber').textContent='#'+attacks;
+ toast.querySelector('.toast-copy strong').textContent=test?'TEST NOTIFICATION':'ATTACK DETECTED';
+ $('toastDetail').textContent=test?'UI test only · no attack counted':($('hand').value==='right'?'Right':'Left')+' hand · Power '+Math.round(power*100)+'%';
+ $('toastNumber').textContent=test?'TEST':'#'+attacks;
  clearTimeout(toastTimer);toast.hidden=false;toast.classList.remove('show');total.classList.remove('pop');void toast.offsetWidth;toast.classList.add('show');total.classList.add('pop');
- toastTimer=setTimeout(hideAttackToast,1200);
+ toastTimer=setTimeout(hideAttackToast,1800);
 }
 function reset(){window.knightsPoseReset?.();clearAttackCount();guards=0;attackUntil=0;lastDecision='';lastTracked=false;calibrated=false;wasGuard=false;frames=[];$('attacks').textContent='0';$('guards').textContent='0';$('power').textContent='—';$('events').replaceChildren();['attack','guard','left','right'].forEach(id=>$(id).classList.remove('on'));event('Reset — hold neutral for calibration');}
 function error(e){$('error').hidden=false;$('error').textContent=String(e?.message||e);}
@@ -118,7 +122,7 @@ function tick(now){
  }
  $('attack').classList.toggle('on',now<attackUntil);loop=requestAnimationFrame(tick);
 }
-$('start').onclick=start;$('stop').onclick=stop;$('reset').onclick=reset;$('clearAttacks').onclick=()=>{clearAttackCount();event('Attack counter cleared');};
+$('start').onclick=start;$('stop').onclick=stop;$('reset').onclick=reset;$('clearAttacks').onclick=()=>{clearAttackCount();event('Attack counter cleared');};$('testToast').onclick=()=>flashAttackToast(0,true);
 for(const id of ['mode','hand'])$(id).onchange=()=>{settings();reset();};
 for(const id of ['swing','movement'])$(id).oninput=settings;
 window.addEventListener('pagehide',()=>{stop();model?.close();model=null;});
