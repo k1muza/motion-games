@@ -92,6 +92,14 @@ class PoseEngine {
   /// Re-arm this long (ms) after a swing even if the arm never comes to rest. Null waits for a rest.
   int? rearmMs;
 
+  /// Experimental: require a visible quiet phase after a swing before accepting
+  /// another one. A timeout alone must not turn follow-through into a new attack.
+  /// Off by default so existing games retain their original behavior.
+  bool requireSwingRecovery = false;
+  static const recoverySpeed = 1.0;
+  static const recoveryHoldMs = 110;
+  static const recoveryMinimumMs = 250;
+
   /// Optional developer-only diagnostics. Disabled for normal gameplay.
   bool debugEnabled = false;
   String debugDecision = 'Waiting for pose';
@@ -102,7 +110,8 @@ class PoseEngine {
       'decision': debugDecision, 'speed': debugSpeed,
       'threshold': 2.4 / swingSensitivity, 'armed': _armed,
       'samples': a.count, 'travel': a.travel.abs(), 'peak': a.peak,
-      'rearmRemaining': rearmMs == null || _armed || _last == null
+      'recoveryRequired': requireSwingRecovery,
+      'rearmRemaining': requireSwingRecovery || rearmMs == null || _armed || _last == null
           ? 0 : math.max(0, rearmMs! - (_last! - _lastShot)),
     };
   }
@@ -124,6 +133,7 @@ class PoseEngine {
   void lost() {
     _x = 0; _z = 0; _last = null; _refX = _refY = null;
     _right.clear(); _left.clear();
+    if (requireSwingRecovery) _right.rest = _left.rest = null;
   }
 
   Motion update(PoseFrame f, {bool allowCalibration = true}) {
@@ -187,7 +197,7 @@ class PoseEngine {
     if (rawZ == 0 && _z.abs() < .03) _z = 0;
 
     // Re-arm after a pause even if the arm never fully rests (children rarely stop still).
-    if (rearmMs != null && !_armed && f.timestamp - _lastShot > rearmMs!) { _armed = true; _fired = null; }
+    if (!requireSwingRecovery && rearmMs != null && !_armed && f.timestamp - _lastShot > rearmMs!) { _armed = true; _fired = null; }
     final arms = anyHand ? [rightHand ? _right : _left, rightHand ? _left : _right] : [rightHand ? _right : _left];
     if (!anyHand) (rightHand ? _left : _right).clear();
     if (!requirePosition) {
@@ -209,7 +219,7 @@ class PoseEngine {
 
   Motion? _swing(_Arm a, PoseFrame f, bool Function(int, [double]) visible, double aspect, double refX, double refY, double scale) {
     final p = f.points, w = a.wrist;
-    if (!visible(w,.45)) { _debug('Sword wrist not visible'); a.clear(); return null; }
+    if (!visible(w,.45)) { _debug('Sword wrist not visible'); a.clear(); if (requireSwingRecovery) a.rest = null; return null; }
     final wx = (p[w][0]*aspect-refX)/scale, wy = (p[w][1]-refY)/scale;
     final elbow = visible(a.elbow,.45);
     final ex = elbow ? (p[a.elbow][0]*aspect-refX)/scale : null, ey = elbow ? (p[a.elbow][1]-refY)/scale : null;
@@ -219,11 +229,28 @@ class PoseEngine {
       final ddx=wx-a.x!, ddy=wy-a.y!, vx=ddx/dt, vy=ddy/dt;
       final speed=math.sqrt(vx*vx+vy*vy), threshold=2.4/swingSensitivity;
       _debug('Below movement threshold', speed);
-      if (speed < 1.5) {
+      if (requireSwingRecovery) {
+        if (!_armed && (_fired == null || _fired == a)) {
+          if (speed < recoverySpeed) {
+            a.rest ??= f.timestamp;
+            if (f.timestamp-a.rest! >= recoveryHoldMs &&
+                f.timestamp-_lastShot >= recoveryMinimumMs) {
+              _armed = true;
+              _fired = null;
+              a.rest = null;
+              a.count = 0;
+              a.travel = 0;
+              a.peak = 0;
+            }
+          } else {
+            a.rest = null;
+          }
+        }
+      } else if (speed < 1.5) {
         a.rest ??= f.timestamp;
         if (f.timestamp-a.rest!>90 && f.timestamp-_lastShot>380 && (_fired == null || _fired == a)) _armed=true;
       } else { a.rest=null; }
-      if (!_armed) _debug('Waiting to re-arm', speed);
+      if (!_armed) _debug(requireSwingRecovery ? (a.rest == null ? 'Recovery — wait for wrist to settle' : 'Recovery — confirming quiet wrist') : 'Waiting to re-arm', speed);
       if (_armed) {
         // Begin tracking on the slower wind-up frame (75% of threshold) so confirmation
         // lands one pose frame earlier; firing still requires a full-threshold peak.
@@ -256,7 +283,7 @@ class PoseEngine {
           }
         }
       }
-    } else { _debug('Waiting for previous wrist sample'); a.count=0; }
+    } else { _debug('Waiting for previous wrist sample'); a.count=0; if (requireSwingRecovery) a.rest=null; }
     a.x=wx; a.y=wy; a.ex=ex; a.ey=ey; a.t=f.timestamp;
     return shot;
   }
