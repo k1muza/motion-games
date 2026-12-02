@@ -14,6 +14,19 @@ MODEL = ROOT / "android" / "app" / "src" / "main" / "assets" / "pose_landmarker_
 VERSION = "0.10.21"
 
 
+class PlaygroundHandler(SimpleHTTPRequestHandler):
+    def end_headers(self):
+        # Never let a cached interface or compiled recognizer hide local edits.
+        self.send_header("Cache-Control", "no-store, max-age=0")
+        super().end_headers()
+
+    def send_head(self):
+        # Ignore conditional requests so a rebuilt page always returns its body.
+        if "If-Modified-Since" in self.headers:
+            del self.headers["If-Modified-Since"]
+        return super().send_head()
+
+
 def executable(name):
     path = shutil.which(name)
     if not path:
@@ -41,10 +54,11 @@ def main():
         marker.write_text(VERSION)
     shutil.copy2(SOURCE / "index.html", OUT / "index.html")
     shutil.copy2(MODEL, OUT / MODEL.name)
-    handler = functools.partial(SimpleHTTPRequestHandler, directory=str(OUT))
+    handler = functools.partial(PlaygroundHandler, directory=str(OUT))
     with ThreadingHTTPServer(("127.0.0.1", args.port), handler) as server:
         url = f"http://127.0.0.1:{server.server_port}/"
         print(f"Pose playground: {url} (Ctrl+C to stop)", flush=True)
+        print(f"Serving freshly copied HTML from {OUT / 'index.html'}", flush=True)
         if not args.no_open:
             webbrowser.open(url)
         try:
