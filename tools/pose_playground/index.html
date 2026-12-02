@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8"><meta name="playground-revision" content="development"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Little Knights · Pose Playground</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#10151e;color:#e7edf5;font:15px system-ui,sans-serif}main{max-width:1320px;margin:auto;padding:24px}h1{font-size:26px;margin:0 0 6px}h2{font-size:16px;margin:0 0 12px}p{color:#a7b4c6;margin:5px 0 16px}button,select{background:#293646;color:#eef4fc;border:1px solid #415268;border-radius:8px;padding:10px 13px;font:inherit}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}button.primary{background:#11795d;border-color:#2eae87}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #67dbb4}header,.controls,.metrics,.actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}header{justify-content:space-between;margin-bottom:18px}.layout{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(310px,1fr);gap:16px}.panel{background:#19222e;border:1px solid #303d4c;border-radius:12px;padding:15px;margin-bottom:15px}.stage{position:relative;background:#080b10;border-radius:8px;overflow:hidden;aspect-ratio:4/3;display:grid;place-items:center}.stage video,.stage canvas{position:absolute;width:100%;height:100%;object-fit:contain;transform:scaleX(-1)}.stage canvas{pointer-events:none}.stage #placeholder{color:#9baac0;z-index:1}.pill{position:absolute;z-index:2;top:10px;left:10px;background:#10151edc;padding:7px 10px;border-radius:6px}.actions{margin-top:12px;display:grid;grid-template-columns:repeat(4,1fr)}.action{min-height:72px;padding:12px 8px;text-align:center;border:1px solid #37495c;border-radius:9px;background:#202d3b;color:#9eafc2;font-weight:700}.action.on{background:#164b3a;color:#9ff6c9;border-color:#4cd7a2}.action strong{display:block;font-size:22px;color:inherit}.metrics{display:grid;grid-template-columns:repeat(3,1fr);margin-top:12px}.metric{background:#101923;border-radius:8px;padding:10px;color:#9eafc2;font-size:12px}.metric strong{display:block;color:#f4f7fb;font-size:22px;font-variant-numeric:tabular-nums}.decision{font-size:18px;font-weight:650;min-height:48px;color:#f2c77a}.decision.good{color:#7ae4b1}.row{display:flex;justify-content:space-between;gap:10px;margin:8px 0;color:#bac7d8}.row b{color:#e7edf5;font-variant-numeric:tabular-nums}.landmarks{display:grid;grid-template-columns:1fr 1fr;gap:5px 10px}.landmarks span{background:#111a25;padding:7px;border-radius:5px;font-size:12px}.landmarks .ok{color:#7ae4b1}.landmarks .bad{color:#ff9292}label{display:flex;align-items:center;gap:8px;margin:10px 0}input[type=range]{min-width:80px;flex:1;accent-color:#4cd7a2}#events{list-style:none;margin:0;padding:0;height:180px;overflow:auto;font-size:13px}#events li{padding:7px 0;border-bottom:1px solid #303d4c;color:#c6d3e2}#events time{color:#8293a7;margin-right:8px;font-variant-numeric:tabular-nums}#error{color:#ffb4b4;white-space:pre-wrap}.small{font-size:12px;color:#9baac0}#status{font-weight:600} @media(max-width:850px){main{padding:12px}.layout{grid-template-columns:1fr}.actions{grid-template-columns:repeat(2,1fr)}}
@@ -13,7 +13,7 @@
 <script defer src="./bridge.js"></script>
 </head>
 <body><main>
-<header><div><h1>Little Knights · Pose Playground</h1><p>Webcam movement debugger — no game, TV or phone required. <span id="buildVersion" style="color:#7ae4b1">UI v5 · Performance + combat rules</span></p></div>
+<header><div><h1>Little Knights · Pose Playground</h1><p>Webcam movement debugger — no game, TV or phone required. <span id="buildVersion" style="color:#7ae4b1">UI v6 · Live reload</span> · <span id="reloadStatus" class="small">Checking live reload…</span></p></div>
 <div class="controls"><div class="attack-total" id="attackTotal"><span>Attacks allowed</span><strong id="totalAttacks">0</strong></div><div class="attack-total shield-total"><span>Shields raised</span><strong id="totalGuards">0</strong></div><div class="attack-total blocked-total"><span>Blocked attacks</span><strong id="blockedCount">0</strong></div><button id="clearAttacks">Clear counts</button><button id="testToast">Test notification</button><button id="start" class="primary">Start webcam</button><button id="stop" disabled>Stop</button><button id="reset">Reset / recalibrate</button></div></header>
 <p id="error" role="alert" hidden></p>
 <div id="attackToast" class="attack-toast" role="status" aria-live="polite" aria-atomic="true" hidden><span class="toast-check" aria-hidden="true">✓</span><div class="toast-copy"><strong>ATTACK DETECTED</strong><span id="toastDetail"></span></div><span id="toastNumber" class="toast-number"></span></div>
@@ -188,5 +188,43 @@ $('start').onclick=start;$('stop').onclick=stop;$('reset').onclick=reset;$('clea
 for(const id of ['mode','hand','recovery','shieldMode'])$(id).onchange=()=>{settings();reset();};
 for(const id of ['swing','movement'])$(id).oninput=settings;
 $('cap').onchange=()=>{if(running)resetPerformance();};$('overlayEnabled').onchange=()=>{ctx.clearRect(0,0,canvas.width,canvas.height);if(running)resetPerformance();};
-window.addEventListener('pagehide',()=>stop());
+// Reload only after a successful build. Resume the webcam if it was running.
+const revision=document.querySelector('meta[name="playground-revision"]').content;
+const reloadKey='little-knights-playground-reload';
+const reloadSettings=['mode','hand','recovery','shieldMode','swing','movement','combatRule','cap','overlayEnabled'];
+let reloadTimer=0,unloading=false;
+try{
+ const saved=sessionStorage.getItem(reloadKey);
+ if(saved){
+  sessionStorage.removeItem(reloadKey);
+  const state=JSON.parse(saved);
+  for(const id of reloadSettings){
+   if(!(id in state.settings))continue;
+   const el=$(id);if(el.type==='checkbox')el.checked=state.settings[id];else el.value=state.settings[id];
+  }
+  settings();
+  if(state.resume)start();
+ }
+}catch(e){console.warn('Could not restore playground settings',e);}
+async function checkReload(){
+ if(unloading)return;
+ try{
+  const response=await fetch('/__reload',{cache:'no-store',signal:AbortSignal.timeout(3000)});
+  if(!response.ok)throw Error('Reload endpoint unavailable');
+  const state=await response.json();
+  if(unloading)return;
+  if(!state.enabled){put('reloadStatus','Live reload off');return;}
+  if(state.status==='ready'&&state.revision!==revision){
+   put('reloadStatus','Reloading…');
+   try{
+    sessionStorage.setItem(reloadKey,JSON.stringify({resume:running,settings:Object.fromEntries(reloadSettings.map(id=>{const el=$(id);return [id,el.type==='checkbox'?el.checked:el.value];}))}));
+   }catch(e){console.warn('Could not save playground settings',e);}
+   unloading=true;stop();location.reload();return;
+  }
+  put('reloadStatus',state.status==='building'?'Rebuilding…':state.status==='error'?'Build failed — see terminal':'Live reload on');
+ }catch(e){if(!unloading)put('reloadStatus','Waiting for reload server…');}
+ finally{if(!unloading&&$('reloadStatus').textContent!=='Live reload off')reloadTimer=setTimeout(checkReload,1000);}
+}
+checkReload();
+window.addEventListener('pagehide',()=>{unloading=true;clearTimeout(reloadTimer);stop();});
 </script></body></html>
