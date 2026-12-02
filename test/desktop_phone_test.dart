@@ -192,6 +192,40 @@ void main() {
     expect(options.containsKey('mirror'), false, reason: "Player 2's cue returns to this screen");
   });
 
+  test('casting with a phone Player 1 and a computer Player 2: no webcam, phone input kept fresh on the TV', () async {
+    c.update((s) => s.p1Control = 'phone');
+    c.select(desktopGameById('tennis'));
+    final (p1, _) = await phone(0);
+    final (_, tv) = await open(c.phoneUrl(0)!, '/stream');
+    await until(() => c.tvReady);
+
+    platform.posted.clear();
+    await c.play(desktopGameById('tennis'));
+    expect(c.castPlaying, true);
+    expect(c.p1Camera, false);
+    expect(posted('camera').where((m) => m['action'] == 'start'), isEmpty, reason: 'the webcam stays off');
+    expect(posted('camera').where((m) => m['action'] == 'stop'), isNotEmpty);
+    expect(platform.visible, false, reason: 'no camera preview to show');
+    expect(posted('play').single['pads'], [true, false]);
+
+    // This app re-sends the phone's state while the host page is hidden.
+    final before = posted('pad').length;
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    expect(posted('pad').length, greaterThan(before + 1));
+    p1.add(jsonEncode({'type': 'action', 'action': 'swing'}));
+    await until(() => posted('pad').any((m) => m['player'] == 0 && m['shot'] != null));
+
+    // Minimising does not pause: the phones do not need this window.
+    platform.emit(MinimizedChanged(true));
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(c.paused, false);
+    await c.exitGame();
+    final after = posted('pad').length;
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(posted('pad').length, after, reason: 'the beat stops with the game');
+    expect(tv, isNotNull);
+  });
+
   test('settings from before phone controllers keep their opponent', () {
     final s = DesktopSettings.fromJson({'fightCpu': false, 'brawlCpu': true});
     expect(s.fightOpponent, 'keyboard');

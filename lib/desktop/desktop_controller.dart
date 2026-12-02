@@ -255,7 +255,8 @@ class DesktopController extends ChangeNotifier {
         this.fullscreen = fullscreen;
         notifyListeners();
       case MinimizedChanged(:final minimized):
-        if (minimized && playing != null && playingOn == null) {
+        // Phones keep working with the window minimised; only the webcam needs it open.
+        if (minimized && playing != null && playingOn == null && (p1Camera || !castPlaying)) {
           // Casting too: a minimised window stops the camera page, so tracking would stop anyway.
           setPaused(true,
               reason: castPlaying
@@ -577,10 +578,22 @@ class DesktopController extends ChangeNotifier {
       _checkTv();
     }
     _pushPadState();
+    _padBeat?.cancel();
     if (castPlaying) {
-      // The TV renders the game; this window keeps the controls and a live camera preview.
+      // The TV renders the game; this window keeps the controls, and a live camera preview when
+      // Player 1 uses the webcam. Without the camera the host page is not shown at all.
       playingOn = null;
-      _setPlacement(ViewPlacement.slot, view: 'play');
+      _setPlacement(p1Camera ? ViewPlacement.slot : ViewPlacement.hidden, view: 'play');
+      if (phonesWanted) {
+        // A hidden page's timers are throttled, so this app keeps the phones' input fresh on the TV.
+        _padBeat = Timer.periodic(const Duration(milliseconds: 250), (_) {
+          final g = playing;
+          if (g == null || !castPlaying) return;
+          for (final i in [0, 1]) {
+            if (usesPhone(g, i)) _sendPad(i);
+          }
+        });
+      }
       _log('Playing ${g.title} on $tvName');
       notifyListeners();
       return;
@@ -618,6 +631,8 @@ class DesktopController extends ChangeNotifier {
     paused = false;
     gameReady = false;
     if (castPlaying || mirrorPlaying) _tv?.clearGame(); // The TV returns to its waiting screen.
+    _padBeat?.cancel();
+    _padBeat = null;
     castPlaying = false;
     mirrorPlaying = false;
     _tvLost = false;
@@ -840,6 +855,11 @@ class DesktopController extends ChangeNotifier {
   bool usesPhone(DesktopGame g, int player) =>
       player == 0 ? settings.p1Control == 'phone' : settings.opponent(g.id) == 'phone';
 
+  /// Player 1 plays the current (or selected) game with the webcam.
+  bool get p1Camera => !usesPhone(playing ?? selected, 0);
+
+  Timer? _padBeat;
+
   bool get phonesWanted {
     final g = playing ?? selected;
     return usesPhone(g, 0) || usesPhone(g, 1);
@@ -1005,6 +1025,7 @@ class DesktopController extends ChangeNotifier {
     _pads.dispose();
     unawaited(_tv?.stop());
     _saveTimer?.cancel();
+    _padBeat?.cancel();
     store.save(settings);
     _sub?.cancel();
     _perfLog?.close();

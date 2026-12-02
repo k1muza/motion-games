@@ -346,7 +346,8 @@ function onKey(e) {
 }
 addEventListener('keydown', onKey, true);
 // Losing window focus (Alt+Tab, another monitor) pauses the match so nobody is hit while away.
-addEventListener('blur', () => { setTimeout(() => { if (view === 'play' && !document.hasFocus() && settings.pauseOnBlur) setPaused(true, 'Paused while the window was in the background.'); }, 50); });
+// Not while the game is on a TV: this page is then only a preview beside the app's own controls.
+addEventListener('blur', () => { setTimeout(() => { if (view === 'play' && !remote && !document.hasFocus() && settings.pauseOnBlur) setPaused(true, 'Paused while the window was in the background.'); }, 50); });
 
 // ---------------------------------------------------------------- Performance
 let posePerf = null, renderPerf = {fps: 0, longFrames: 0, worstMs: 0}, frames = 0, longFrames = 0, worst = 0, lastRaf = 0, perfStart = performance.now();
@@ -416,6 +417,7 @@ function play(g, options, opts = {}) {
   if (remote) toShell({type: 'gameReady', game: g});
   gameHasDepth = !!opts.depth;
   padPlayers = Array.isArray(opts.pads) ? [opts.pads[0] === true, opts.pads[1] === true] : [false, false];
+  $('recalibrate').hidden = padPlayers[0]; // Nothing to calibrate without the webcam.
   pose1 = {tracked: false, calibrated: false, x: 0};
   revision++; deliverGame();
   // After the game packet: a new host session makes display-core drop options stored before it.

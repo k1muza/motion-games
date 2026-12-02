@@ -469,10 +469,12 @@ class SessionPanel extends StatelessWidget {
           'phone': 'Phone',
         }, (v) => c.update((s) => s.p1Control = v)),
       ),
-      if (p1Phone) Transform.translate(offset: const Offset(0, -8), child: _PhoneStatus(c: c, player: 0)),
+      Transform.translate(
+        offset: const Offset(0, -8),
+        child: p1Phone ? _PhoneStatus(c: c, player: 0) : const _ControlHint('Play by moving in front of the webcam'),
+      ),
     ];
     Widget opponent(Map<String, String> labels) {
-      final phone = c.settings.opponent(g.id) == 'phone';
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -480,7 +482,16 @@ class SessionPanel extends StatelessWidget {
             'Player 2',
             choice(c.settings.opponent(g.id), labels, (v) => c.update((s) => s.setOpponent(g.id, v))),
           ),
-          if (phone) Transform.translate(offset: const Offset(0, -8), child: _PhoneStatus(c: c, player: 1)),
+          Transform.translate(
+            offset: const Offset(0, -8),
+            child: switch (c.settings.opponent(g.id)) {
+              'phone' => _PhoneStatus(c: c, player: 1),
+              // Key presses reach the game only in this window; a TV has no keyboard of its own.
+              'keyboard' when c.tvReady => const _ControlHint('The keyboard works only when the game is on this computer. Choose Phone to play on the TV.', warn: true),
+              'keyboard' => _ControlHint(g.id == 'brawl' ? 'Arrow keys move · J K L attack · ↓ guards' : 'Arrow keys move · ↑ attacks · ↓ shields'),
+              _ => const _ControlHint('The computer plays Player 2'),
+            },
+          ),
         ],
       );
     }
@@ -813,6 +824,18 @@ class _JoinTile extends StatelessWidget {
       ],
     );
   }
+}
+
+/// One line under a player's choice in the setup panel saying what that choice means.
+class _ControlHint extends StatelessWidget {
+  final String text;
+  final bool warn;
+  const _ControlHint(this.text, {this.warn = false});
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(text, style: TextStyle(color: warn ? Ui.warn : Ui.muted, fontWeight: FontWeight.w700, fontSize: 13)),
+      );
 }
 
 /// One line under a player's choice in the setup panel: where that player's phone stands.

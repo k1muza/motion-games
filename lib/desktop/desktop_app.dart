@@ -372,6 +372,7 @@ class _PlayingElsewhere extends StatelessWidget {
     final s = c.status;
     final name = tv ? c.tvName : (d!.name.isNotEmpty ? d.name : 'Display ${d.index}');
     final reconnecting = c.castPlaying && c.cast?.status == CastStatus.reconnecting;
+    final camera = c.p1Camera;
     final controls = Panel(
           border: Ui.line,
           padding: const EdgeInsets.all(32),
@@ -386,14 +387,24 @@ class _PlayingElsewhere extends StatelessWidget {
             const SizedBox(height: 6),
             Text(g.title, style: const TextStyle(color: Ui.soft, fontSize: 18, fontWeight: FontWeight.w700)),
             const SizedBox(height: 20),
-            StatusLine(
-              color: !c.cameraReady ? Ui.bad : s.tracked && s.calibrated ? Ui.good : Ui.warn,
-              label: !c.cameraReady
-                  ? (c.cameraError.isEmpty ? 'Camera starting…' : c.cameraError)
-                  : s.tracked
-                      ? (s.calibrated ? 'Tracking you' : 'Calibrating…')
-                      : 'Step into the camera’s view',
-            ),
+            // One line per player, for the control each one chose.
+            if (camera)
+              StatusLine(
+                color: !c.cameraReady ? Ui.bad : s.tracked && s.calibrated ? Ui.good : Ui.warn,
+                label: !c.cameraReady
+                    ? (c.cameraError.isEmpty ? 'Camera starting…' : c.cameraError)
+                    : s.tracked
+                        ? (s.calibrated ? 'Tracking you' : 'Calibrating…')
+                        : 'Step into the camera’s view',
+              )
+            else
+              _PhoneLine(c: c, player: 0),
+            const SizedBox(height: 8),
+            switch (c.settings.opponent(g.id)) {
+              'phone' => _PhoneLine(c: c, player: 1),
+              'keyboard' => const StatusLine(color: Ui.cyan, label: 'Player 2 · keyboard'),
+              _ => const StatusLine(color: Ui.cyan, label: 'Player 2 · computer'),
+            },
             if (reconnecting) ...[const SizedBox(height: 8), const StatusLine(color: Ui.warn, label: 'Reconnecting to the TV…')],
             if (c.paused) ...[const SizedBox(height: 8), const StatusLine(color: Ui.gold, label: 'Paused')],
             const SizedBox(height: 24),
@@ -405,19 +416,22 @@ class _PlayingElsewhere extends StatelessWidget {
                 autofocus: true,
                 onPressed: () => c.setPaused(!c.paused),
               ),
-              GlowButton(label: 'Recalibrate', icon: Icons.my_location_rounded, onPressed: () => c.calibrate(delayMs: 3000)),
+              if (camera) GlowButton(label: 'Recalibrate', icon: Icons.my_location_rounded, onPressed: () => c.calibrate(delayMs: 3000)),
               GlowButton(label: 'Restart match', icon: Icons.replay_rounded, onPressed: c.restartMatch),
               GlowButton(label: 'Exit game', icon: Icons.logout_rounded, onPressed: c.exitGame),
             ]),
             const SizedBox(height: 18),
             Text(
-                tv
+                tv && camera
                     ? 'Esc pauses · Stay where the camera can see you; the game plays on the TV.'
+                    : tv
+                    ? 'Esc pauses · Play with the phone; the game plays on the TV. Keep this app running.'
                     : 'Esc pauses · Alt+F4 on the game screen returns the game to this window.',
                 style: const TextStyle(color: Ui.muted, fontWeight: FontWeight.w700)),
           ]),
         );
-    if (!tv) {
+    // The camera preview is only shown while the webcam plays.
+    if (!tv || !camera) {
       return Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640), child: controls));
     }
     // Casting: the camera page must stay on screen to keep tracking, so it is shown as a preview.
@@ -438,6 +452,22 @@ class _PlayingElsewhere extends StatelessWidget {
         const SizedBox(width: 28),
         SizedBox(width: 520, child: controls),
       ]),
+    );
+  }
+}
+
+/// Where a phone player's controller stands during a game.
+class _PhoneLine extends StatelessWidget {
+  final DesktopController c;
+  final int player;
+  const _PhoneLine({required this.c, required this.player});
+  @override
+  Widget build(BuildContext context) {
+    final ok = c.phoneConnected(player);
+    return StatusLine(
+      color: ok ? Ui.good : Ui.bad,
+      label: ok ? 'Player ${player + 1} · phone connected' : 'Player ${player + 1} · phone disconnected',
+      detail: ok ? null : 'reopen the page on the phone',
     );
   }
 }
