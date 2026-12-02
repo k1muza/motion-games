@@ -79,4 +79,46 @@ void main(){
   e.update(frame(2500,wrist:-.21));e.update(frame(2625,wrist:-.10));
   expect(e.debugSnapshot['armed'],false);
  });
+ test('adaptive recovery accepts a renewed coherent stroke after one slow frame',(){
+  PoseFrame sample(int t,double wrist){
+    final f=frame(t,wrist:wrist);
+    f.points[14]=[.62+wrist*.6,.35,0,.95];
+    return f;
+  }
+  int count(bool adaptive){
+    final e=calibrated()..anyDirection=true..requireSwingRecovery=true..adaptiveSwingRecovery=adaptive;
+    var hits=0;
+    for(final (t,w) in [(1100,0.0),(1225,-.10),(1350,-.21),(1475,-.21),(1600,-.11),(1725,0.0)]){
+      if(e.update(sample(t,w)).swing!=null)hits++;
+    }
+    return hits;
+  }
+  expect(count(false),1);
+  expect(count(true),2);
+ });
+ test('adaptive recovery does not re-arm on uninterrupted fast follow-through',(){
+  final e=calibrated()..anyDirection=true..requireSwingRecovery=true..adaptiveSwingRecovery=true;
+  var hits=0;
+  for(final (t,w) in [(1100,0.0),(1225,-.10),(1350,-.21),(1475,-.30),(1600,-.40),(1725,-.31),(1850,-.20),(1975,-.10),(2100,0.0)]){
+    final f=frame(t,wrist:w);
+    f.points[14]=[.62+w*.6,.35,0,.95];
+    if(e.update(f).swing!=null)hits++;
+  }
+  expect(hits,1);
+ });
+ test('adaptive recovery rejects early rearm from wrist-only jump after slowdown',(){
+  final e=calibrated()..anyDirection=true..requireSwingRecovery=true..adaptiveSwingRecovery=true..debugEnabled=true;
+  e.update(frame(1100));e.update(frame(1225,wrist:-.10));
+  expect(e.update(frame(1350,wrist:-.21)).swing,isNotNull);
+  e.update(frame(1475,wrist:-.21));
+  expect(e.update(frame(1600,wrist:-.05)).swing,isNull);
+  expect(e.debugSnapshot['armed'],false);
+ });
+ test('adaptive recovery permits a short observed quiet phase',(){
+  final e=calibrated()..anyDirection=true..requireSwingRecovery=true..adaptiveSwingRecovery=true..debugEnabled=true;
+  e.update(frame(1100));e.update(frame(1225,wrist:-.10));
+  expect(e.update(frame(1350,wrist:-.21)).swing,isNotNull);
+  e.update(frame(1475,wrist:-.21));e.update(frame(1550,wrist:-.21));
+  expect(e.debugSnapshot['armed'],true);
+ });
 }
