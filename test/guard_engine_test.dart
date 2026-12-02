@@ -19,4 +19,24 @@ void main(){
   final g=GuardEngine();g.update(pose(0),rightHand:true,tracked:true);g.update(pose(120),rightHand:true,tracked:true);
   expect(g.update(pose(150),rightHand:true,tracked:false),false);
  });
+ test('upper-body guard works without hips or swing calibration',(){
+  final g=GuardEngine()..upperBody=true;
+  PoseFrame upper(int t,{bool raised=true}){
+    final f=pose(t,raised:raised);
+    f.points[23][3]=0;f.points[24][3]=0;
+    return f;
+  }
+  expect(g.update(upper(0),rightHand:true,tracked:false),false);
+  expect(g.update(upper(120),rightHand:true,tracked:false),true);
+  expect(g.update(upper(240),rightHand:true,tracked:false),true);
+  expect(g.update(upper(300,raised:false),rightHand:true,tracked:false),false);
+  expect(g.update(upper(400),rightHand:true,tracked:false),false);
+  expect(g.update(upper(520),rightHand:true,tracked:false),true);
+ });
+ test('upper-body guard does not count an unobserved hold across a gap',(){
+  final g=GuardEngine()..upperBody=true;
+  expect(g.update(pose(0),rightHand:true,tracked:true),false);
+  expect(g.update(pose(500),rightHand:true,tracked:true),false);
+  expect(g.update(pose(620),rightHand:true,tracked:true),true);
+ });
 }
