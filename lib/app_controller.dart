@@ -8,6 +8,7 @@ import 'cast/cast_session_io.dart';
 import 'cast/cast_store.dart';
 import 'games.dart';
 import 'guard_engine.dart';
+import 'motion/motion_profile.dart';
 import 'pose_engine.dart';
 
 enum ControlMode { none, motion, touch }
@@ -110,14 +111,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
 
   // Family play needs only the upper body and accepts either arm; Advanced keeps full-body position play.
   // Little Knights accepts sword slashes in any direction and repeated swings without a pause.
-  void _configureEngine() {
-    final fight = game.hasGuard;
-    engine.requirePosition = !assisted;
-    engine.anyHand = assisted;
-    engine.fastConfirm = assisted || fight;
-    engine.anyDirection = fight;
-    engine.rearmMs = assisted ? 900 : fight ? 600 : null;
-  }
+  void _configureEngine() => MotionProfile.forGame(game.id, assisted: assisted).applyTo(engine);
 
   void setTennisStyle(String style) {
     if (!['family', 'advanced'].contains(style) || style == tennisStyle) return;

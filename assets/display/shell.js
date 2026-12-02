@@ -1,35 +1,27 @@
-import {createGameAudio} from './audio.js';
+import {createDisplay,names} from './display-core.js';
 import {createScreenWakeLock} from './wake-lock.js';
 const $=id=>document.getElementById(id),frame=$('game');
-const routes={tennis:'/games/tennis/index.html',fight:'/games/fight/index.html',brawl:'/games/brawl/index.html'},names={tennis:'Smash Tennis',fight:'Little Knights',brawl:'KayKit Brawl'};
-const idle=()=>({type:'motion',tracked:false,calibrated:false,x:0,guard:false});
-let socket=null,selected=null,ready=false,revision=-1,latest=idle(),last=0,retry=0,toast=0,rtt=null,hostSession=null,linked=false;
+let socket=null,retry=0,toast=0;
 const castTransport=window.motionTransport;
 const audioTest=new URLSearchParams(location.search).has('test');
-const audioPrefs={music:true,effects:true,muted:false};
-try{Object.assign(audioPrefs,JSON.parse(localStorage.getItem('motion-audio')||'{}'))}catch{}
-const gameAudio=createGameAudio({enabled:!audioTest,onChange:s=>{
- const button=$('audioToggle'),music=$('musicToggle'),fx=$('effectsToggle');
- if(button){button.textContent=s.state==='unsupported'?'Audio unavailable':s.muted?'Unmute':s.state==='running'?'Mute':'Enable sound';button.disabled=s.state==='unsupported';button.setAttribute('aria-pressed',String(s.muted))}
- if(music){music.textContent=s.music?'Music on':'Music off';music.setAttribute('aria-pressed',String(s.music))}
- if(fx){fx.textContent=s.effects?'Effects on':'Effects off';fx.setAttribute('aria-pressed',String(s.effects))}
- if(ready)deliver({type:'audio-state',effects:s.effects,music:s.music,muted:s.muted,unlocked:s.state==='running'});
-}});
-function saveAudio(){try{const s=gameAudio.status();localStorage.setItem('motion-audio',JSON.stringify({music:s.music,effects:s.effects,muted:s.muted}))}catch{}}
-gameAudio.setMusic(audioPrefs.music);gameAudio.setEffects(audioPrefs.effects);gameAudio.setMuted(audioPrefs.muted);
+function send(p){if(!display?.linked)return;if(castTransport)castTransport.send(p);else if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify(p))}
+// No pairing code: the TV connects to the phone that served this page and waits until a game is chosen there.
+function wait(status,hint){$('status').textContent=status;$('hint').textContent=hint;$('wait').hidden=false}
+const display=createDisplay({frame,send,audioEnabled:!audioTest,query:audioTest?'test=1':'',onWait:wait,
+ onAudioChange:s=>{
+  const button=$('audioToggle'),music=$('musicToggle'),fx=$('effectsToggle');
+  if(button){button.textContent=s.state==='unsupported'?'Audio unavailable':s.muted?'Unmute':s.state==='running'?'Mute':'Enable sound';button.disabled=s.state==='unsupported';button.setAttribute('aria-pressed',String(s.muted))}
+  if(music){music.textContent=s.music?'Music on':'Music off';music.setAttribute('aria-pressed',String(s.music))}
+  if(fx){fx.textContent=s.effects?'Effects on':'Effects off';fx.setAttribute('aria-pressed',String(s.effects))}
+ },
+ onSelect:(game,fresh)=>{$('wait').hidden=true;if(!fresh)return;$('gameName').textContent=names[game];$('gameName').hidden=false;clearTimeout(toast);toast=setTimeout(()=>$('gameName').hidden=true,2500)}});
+const gameAudio=display.audio;
 window.motionAudioUnlock=()=>gameAudio.unlock();
 if(audioTest){$('audioControls').hidden=true}else{
- const activate=()=>{void gameAudio.unlock();if(selected==='brawl'&&ready)try{frame.contentWindow.brawl?.unlockEmbeddedAudio()}catch{}};
- $('audioToggle').onclick=()=>{const s=gameAudio.status();if(s.state!=='running'){gameAudio.setMuted(false);activate()}else gameAudio.setMuted(!s.muted);saveAudio()};
- $('musicToggle').onclick=()=>{gameAudio.setMusic(!gameAudio.status().music);activate();saveAudio()};
- $('effectsToggle').onclick=()=>{gameAudio.setEffects(!gameAudio.status().effects);activate();saveAudio()};
- addEventListener('pointerdown',activate);addEventListener('keydown',activate);
- document.addEventListener('visibilitychange',()=>gameAudio.setActive(!document.hidden));
- addEventListener('pagehide',()=>gameAudio.setActive(false));
- addEventListener('pageshow',()=>{gameAudio.setActive(!document.hidden);activate()});
- activate();
+ $('audioToggle').onclick=()=>{const s=gameAudio.status();if(s.state!=='running'){gameAudio.setMuted(false);display.activate()}else gameAudio.setMuted(!s.muted);display.saveAudio()};
+ $('musicToggle').onclick=()=>{gameAudio.setMusic(!gameAudio.status().music);display.activate();display.saveAudio()};
+ $('effectsToggle').onclick=()=>{gameAudio.setEffects(!gameAudio.status().effects);display.activate();display.saveAudio()};
 }
-function send(p){if(!linked)return;if(castTransport)castTransport.send(p);else if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify(p))}
 const wakeLabels={active:'Screen wake lock active',inactive:'Screen wake lock inactive',pending:'Requesting screen wake lock…',insecure:'HTTP · use secure TV setup to keep screen awake',unsupported:'Wake lock not supported by this TV browser',denied:'Wake lock refused · check TV settings',released:'Wake lock released · retrying when visible'};
 const wake=createScreenWakeLock({doc:document,nav:navigator,secure:window.isSecureContext===true,report:status=>{
  const label=$('wakeStatus');
@@ -37,45 +29,9 @@ const wake=createScreenWakeLock({doc:document,nav:navigator,secure:window.isSecu
  send({type:'wakeLock',status});
 }});
 if(castTransport&&$('wakeStatus'))$('wakeStatus').hidden=true;
-// Per-game options chosen on the phone (e.g. tennis play style). Re-sent to the game whenever it (re)loads.
-const options={};
-// No pairing code: the TV connects to the phone that served this page and waits until a game is chosen there.
-function wait(status,hint){$('status').textContent=status;$('hint').textContent=hint;$('wait').hidden=false}
-function deliver(p=latest){if(ready)frame.contentWindow?.postMessage({channel:'motion-games',packet:p},location.origin)}
-function deliverOptions(){if(ready&&options[selected])deliver({type:'options',options:options[selected]})}
-function unload(){selected=null;ready=false;latest=idle();frame.src='about:blank';gameAudio.setTheme('home')}
-// Same game on a new connection (e.g. the phone app restarted and its revision counter reset): adopt the
-// phone's revision without reloading, otherwise every later packet would be dropped as stale.
-// A null game means nothing is selected on the phone yet: show the waiting screen.
-function select(game,rev){
- if(rev<revision)return;
- if(game==null){revision=rev;if(selected)unload();wait('Choose a game on your phone','The TV will start it automatically.');return}
- if(!routes[game])return;
- $('wait').hidden=true;
- if(game===selected){revision=rev;return}
- selected=game;gameAudio.setTheme(game);gameAudio.effect('ui','select',.45);revision=rev;ready=false;latest=idle();frame.src=routes[game]+(new URLSearchParams(location.search).has('test')?'?test=1':'');$('gameName').textContent=names[game];$('gameName').hidden=false;clearTimeout(toast);toast=setTimeout(()=>$('gameName').hidden=true,2500)}
-addEventListener('message',e=>{if(e.source!==frame.contentWindow||e.origin!==location.origin||e.data?.channel!=='motion-games'||e.data.game!==selected)return;
- // Gameplay telemetry (e.g. how a swing was judged) goes back to the phone for on-device diagnostics.
- if(e.data.type==='telemetry'){send({type:'telemetry',game:selected,data:e.data.data});return}
- if(e.data.type==='sound'){if(ready&&linked&&typeof e.data.kind==='string')gameAudio.effect(selected,e.data.kind,Number(e.data.power));return}
- if(e.data.type==='audio-effects'){gameAudio.setEffects(e.data.enabled===true);saveAudio();return}
- if(e.data.type!=='ready')return;ready=true;deliverOptions();deliver();deliver({type:'audio-state',...gameAudio.status(),unlocked:gameAudio.status().state==='running'})});
-function connected(){linked=true;gameAudio.setTheme(selected||'home');revision=-1;rtt=null;send({type:'ping',t:performance.now()});if(!castTransport)wake.setEnabled(true)}
-// Keep the game theme through a reconnect; only unload() returns to the home music.
-function disconnected(opened=true){linked=false;wake.setEnabled(false);latest={...latest,tracked:false};deliver();
- wait(opened?'Disconnected · match paused':'Waiting for your phone…',opened?'Reconnecting to your phone…':'Open Motion Games on your phone, on the same Wi-Fi.')}
-function packet(d){
- if(!d||typeof d!=='object')return;
- if(d.type==='pong'&&Number.isFinite(d.t)){rtt=Math.max(0,Math.round(performance.now()-d.t));send({type:'rtt',ms:rtt});return}
- if(d.type==='options'&&d.game&&d.options){options[d.game]=d.options;if(d.game===selected)deliverOptions();return}
- if(d.type==='game'){
-  // A restarted phone has a new sequence space. Reload rather than reject its swings.
-  if(typeof d.hostSession==='string'&&d.hostSession!==hostSession){hostSession=d.hostSession;revision=-1;unload();for(const key of Object.keys(options))delete options[key]}
-  select(d.game,d.revision);return
- }
- if(d.type==='restart'){if(ready&&d.game===selected&&d.revision===revision)deliver({type:'restart'});return}
- if(d.type==='motion'&&d.game===selected&&d.revision===revision){last=performance.now();const {shot,...state}=d;latest=state;deliver(shot?{...d,net:rtt==null?0:rtt/2}:d)}
-}
+function connected(){display.connected();send({type:'ping',t:performance.now()});if(!castTransport)wake.setEnabled(true)}
+function disconnected(opened=true){wake.setEnabled(false);display.disconnected(opened)}
+const packet=d=>display.packet(d);
 function connect(){
  clearTimeout(retry);if(socket)socket.close();
  const endpoint=new URL('/stream',location.href);endpoint.protocol=location.protocol==='https:'?'wss:':'ws:';
@@ -88,8 +44,8 @@ function connect(){
 if(castTransport){castTransport.start({connected,disconnected,packet});}
 else connect();
 // Throttled reacquisition after an OS release or temporary request denial.
-if(!castTransport){setInterval(()=>{if(linked)void wake.retry()},5000);addEventListener('pagehide',()=>wake.setEnabled(false));addEventListener('pageshow',()=>{if(linked)wake.setEnabled(true)})}
-setInterval(()=>{if(linked){send({type:'ping',t:performance.now()});if(performance.now()-last>700&&latest.tracked){latest={...latest,tracked:false};deliver()}}},400);
+if(!castTransport){setInterval(()=>{if(display.linked)void wake.retry()},5000);addEventListener('pagehide',()=>wake.setEnabled(false));addEventListener('pageshow',()=>{if(display.linked)wake.setEnabled(true)})}
+setInterval(()=>{if(display.linked)send({type:'ping',t:performance.now()})},400);
 // Waiting-screen menu: How to Play overlay and a full-screen toggle (TV browsers often start windowed).
 const howto=$('howto');
 function openHowto(){howto.hidden=false;$('howtoClose').focus()}

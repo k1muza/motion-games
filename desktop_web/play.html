@@ -1,0 +1,71 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Motion Games</title>
+<style>
+@font-face{font-family:Nunito;src:url(/fonts/Nunito.ttf) format('truetype');font-weight:200 1000;font-display:swap}
+:root{--navy:#061a33;--panel:rgba(8,26,52,.9);--line:rgba(56,189,248,.55);--cyan:#38c8ff;--gold:#ffcd1f;--text:#fff;--soft:#bfe3f7;--good:#4ade80;--bad:#ff7a7a;--u:clamp(12px,1.55vmin,22px)}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--navy);color:var(--text);font:16px Nunito,system-ui,sans-serif;overflow:hidden;user-select:none}
+#game{position:fixed;inset:0;width:100%;height:100%;border:0;background:var(--navy)}
+body:not([data-view="play"]) #game{visibility:hidden}
+/* Camera preview: full-bleed in setup, picture-in-picture during play. Mirrored like a mirror. */
+#cam{position:fixed;overflow:hidden;background:#000;z-index:5;transition:opacity .2s}
+#cam video,#cam canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+body[data-view="setup"] #cam{inset:0;border-radius:0}
+body[data-view="setup"] #cam video,body[data-view="setup"] #cam canvas{object-fit:contain}
+body[data-view="play"] #cam{left:calc(var(--u)*1.2);bottom:calc(var(--u)*1.2);width:clamp(150px,17vw,300px);aspect-ratio:4/3;border-radius:calc(var(--u)*.8);border:2px solid var(--line);box-shadow:0 6px 24px rgba(0,0,0,.45)}
+/* Hidden previews stay (barely) composited: requestVideoFrameCallback only fires for rendered videos. */
+body[data-view="play"]:not([data-pip="on"]) #cam{opacity:.01;pointer-events:none;width:4px;border:0;box-shadow:none}
+body[data-view="idle"] #cam{opacity:.01;width:4px;height:4px;left:0;top:0}
+#cam .tag{position:absolute;left:8px;top:8px;z-index:2;font:800 12px Nunito,sans-serif;padding:3px 8px;border-radius:99px;background:rgba(6,26,51,.8);color:var(--soft)}
+body[data-view="setup"] #cam .tag{display:none}
+#cam .tag.live{color:var(--good)}
+/* Setup framing guide */
+#guide{position:absolute;inset:0;z-index:1;pointer-events:none;display:none}
+body[data-view="setup"] #guide{display:block}
+#guide .chip{position:absolute;left:50%;top:calc(var(--u)*1.2);transform:translateX(-50%);padding:calc(var(--u)*.5) calc(var(--u)*1.2);border-radius:99px;background:rgba(6,26,51,.82);border:2px solid var(--line);font-weight:850;font-size:calc(var(--u)*1.15);white-space:nowrap}
+#guide .chip.good{border-color:rgba(74,222,128,.8);color:#d7ffe4}
+#placeholder{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--soft);font-weight:700;font-size:calc(var(--u)*1.1);padding:2em;z-index:1}
+#placeholder[hidden]{display:none}
+/* Overlays */
+.overlay{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:rgba(3,12,26,.66);backdrop-filter:blur(3px)}
+.overlay[hidden]{display:none}
+.card{min-width:min(92vw,calc(var(--u)*28));max-width:min(92vw,calc(var(--u)*40));background:var(--panel);border:2px solid var(--line);border-radius:calc(var(--u)*1.6);box-shadow:0 0 calc(var(--u)*2.4) rgba(56,189,248,.35);padding:calc(var(--u)*2) calc(var(--u)*2.2);text-align:center}
+.card h2{margin:0 0 calc(var(--u)*.4);font-size:calc(var(--u)*2.3);font-weight:900;letter-spacing:.01em}
+.card p{margin:0 0 calc(var(--u)*1.2);color:var(--soft);font-size:calc(var(--u)*1.15);font-weight:650;line-height:1.35}
+.menu{display:flex;flex-direction:column;gap:calc(var(--u)*.75);margin-top:calc(var(--u)*1.2)}
+.btn{--h:calc(var(--u)*3.4);position:relative;display:flex;align-items:center;justify-content:center;gap:.5em;height:var(--h);padding:0 calc(var(--h)*.5);border-radius:999px;border:calc(var(--h)*.06) solid transparent;cursor:pointer;
+ font:850 calc(var(--h)*.36)/1 Nunito,system-ui,sans-serif;color:#fff;text-shadow:0 2px 4px rgba(0,0,0,.5);
+ background:linear-gradient(#164a8a,#0d3168 55%,#0a2452) padding-box,linear-gradient(#9beaff,#38c8ff,#1aa3e8) border-box;box-shadow:0 0 calc(var(--h)*.3) rgba(31,192,255,.4);transition:transform .1s,box-shadow .15s}
+.btn:hover,.btn:focus-visible{outline:none;transform:scale(1.03);box-shadow:0 0 calc(var(--h)*.5) rgba(31,192,255,.85),0 0 0 3px rgba(255,255,255,.85)}
+.btn.primary{color:#0d141c;text-shadow:none;background:linear-gradient(#ffe766,#ffcd1f 55%,#f7b500) padding-box,linear-gradient(#fff6a8,#ffd23a,#f2a900) border-box;box-shadow:0 0 calc(var(--h)*.35) rgba(255,176,0,.5)}
+.btn.primary:hover,.btn.primary:focus-visible{box-shadow:0 0 calc(var(--h)*.55) rgba(255,176,0,.85),0 0 0 3px rgba(255,255,255,.9)}
+.keys{margin-top:calc(var(--u)*1.2);color:var(--soft);font-size:calc(var(--u)*.95);font-weight:650}
+kbd{display:inline-block;min-width:1.8em;padding:.1em .45em;border-radius:6px;border:1px solid rgba(191,227,247,.5);background:rgba(255,255,255,.08);font:800 .9em Nunito,sans-serif;color:#fff}
+/* Calibration + tracking banner (non-blocking, top centre) */
+#banner{position:fixed;left:50%;top:calc(var(--u)*5.2);transform:translateX(-50%);z-index:15;display:flex;align-items:center;gap:calc(var(--u)*1);padding:calc(var(--u)*.8) calc(var(--u)*1.6) calc(var(--u)*.8) calc(var(--u)*.9);border-radius:999px;background:var(--panel);border:2px solid var(--line);box-shadow:0 8px 30px rgba(0,0,0,.4);max-width:92vw}
+#banner[hidden]{display:none}
+#banner .ring{--p:0;width:calc(var(--u)*3);height:calc(var(--u)*3);border-radius:50%;flex:none;display:grid;place-items:center;font-weight:900;font-size:calc(var(--u)*1.2);background:radial-gradient(closest-side,#0a2452 76%,transparent 78% 100%),conic-gradient(var(--gold) calc(var(--p)*1%),rgba(255,255,255,.15) 0)}
+#banner b{display:block;font-size:calc(var(--u)*1.45);font-weight:900}
+#banner span{display:block;color:var(--soft);font-size:calc(var(--u)*1.05);font-weight:650}
+body:not([data-view="play"]) #banner{display:none}
+/* Developer performance HUD */
+#hud{position:fixed;right:8px;top:8px;z-index:30;font:600 12px/1.35 ui-monospace,Consolas,monospace;background:rgba(0,0,0,.72);color:#bdfcd9;padding:6px 9px;border-radius:8px;white-space:pre;pointer-events:none}
+#hud[hidden]{display:none}
+#toast{position:fixed;left:50%;bottom:calc(var(--u)*2);transform:translateX(-50%);z-index:25;padding:calc(var(--u)*.6) calc(var(--u)*1.4);border-radius:99px;background:var(--panel);border:2px solid var(--line);font-weight:850;font-size:calc(var(--u)*1.1)}
+#toast[hidden]{display:none}
+@media (prefers-reduced-motion:reduce){.btn{transition:none}}
+</style></head><body data-view="idle" data-pip="on">
+<iframe id="game" title="Game" allow="autoplay; fullscreen"></iframe>
+<div id="cam" aria-label="Camera preview"><video id="video" autoplay muted playsinline></video><canvas id="skeleton"></canvas><div id="placeholder">Starting camera…</div><div id="guide"><div class="chip" id="guideChip">Step into view</div></div><div class="tag" id="camTag">CAMERA</div></div>
+<div id="banner" role="status" aria-live="polite" hidden><div class="ring" id="ring">3</div><div><b id="bannerTitle">Get ready</b><span id="bannerText">Stand where you will play</span></div></div>
+<section class="overlay" id="pause" hidden role="dialog" aria-modal="true" aria-labelledby="pauseTitle"><div class="card">
+ <h2 id="pauseTitle">Paused</h2><p id="pauseText">Take a breather. Press Esc or choose Resume when you are ready.</p>
+ <div class="menu"><button class="btn primary" id="resume" type="button">Resume</button><button class="btn" id="restart" type="button">Restart match</button><button class="btn" id="recalibrate" type="button">Recalibrate</button><button class="btn" id="exit" type="button">Exit to library</button></div>
+ <div class="keys"><kbd>Esc</kbd> resume · <kbd>F11</kbd> full screen · <kbd>↑</kbd><kbd>↓</kbd> choose</div>
+</div></section>
+<section class="overlay" id="fault" hidden role="alertdialog" aria-labelledby="faultTitle"><div class="card">
+ <h2 id="faultTitle">Camera unavailable</h2><p id="faultText"></p>
+ <div class="menu"><button class="btn primary" id="retry" type="button">Try again</button><button class="btn" id="faultExit" type="button">Exit to library</button></div>
+</div></section>
+<div id="toast" hidden></div>
+<pre id="hud" hidden></pre>
+<script type="module" src="host.js"></script>
+</body></html>

@@ -1,0 +1,89 @@
+// Game hosting shared by the TV display (shell.js) and the Windows desktop host (desktop/host.js):
+// loads one game at a time into an iframe, forwards controller packets, re-delivers per-game options,
+// plays shell-owned audio and relays telemetry. Transport (WebSocket, Cast, in-process) is supplied by the caller.
+import {createGameAudio} from './audio.js';
+
+export const routes={tennis:'/games/tennis/index.html',fight:'/games/fight/index.html',brawl:'/games/brawl/index.html'};
+export const names={tennis:'Smash Tennis',fight:'Little Knights',brawl:'KayKit Brawl'};
+const idle=()=>({type:'motion',tracked:false,calibrated:false,x:0,guard:false});
+
+/**
+ * @param {object} o
+ * @param {HTMLIFrameElement} o.frame
+ * @param {(packet:object)=>void} o.send            Sends to the controller (phone or desktop app).
+ * @param {boolean} [o.audioEnabled]
+ * @param {(state:object)=>void} [o.onAudioChange]
+ * @param {(status:string,hint:string)=>void} [o.onWait]  Nothing selected / disconnected.
+ * @param {(game:string)=>void} [o.onSelect]       A game was shown.
+ * @param {(game:string|null)=>void} [o.onReady]   The game finished loading.
+ * @param {(data:object)=>void} [o.onTelemetry]
+ * @param {boolean} [o.syncDeliver]                Dispatch packets to the same-origin game synchronously
+ *   (desktop host: input reaches the game before its next animation frame) instead of postMessage.
+ * @param {string|(()=>string)} [o.query]          Extra query appended to game URLs (e.g. graphics quality).
+ */
+export function createDisplay({frame,send,syncDeliver=false,audioEnabled=true,onAudioChange=()=>{},onWait=()=>{},onSelect=()=>{},onReady=()=>{},onTelemetry=null,query=''}){
+ let selected=null,ready=false,revision=-1,latest=idle(),last=0,linked=false,hostSession=null,rtt=null;
+ const options={};
+ const audioPrefs={music:true,effects:true,muted:false};
+ try{Object.assign(audioPrefs,JSON.parse(localStorage.getItem('motion-audio')||'{}'))}catch{}
+ const audio=createGameAudio({enabled:audioEnabled,onChange:s=>{onAudioChange(s);if(ready)deliver({type:'audio-state',effects:s.effects,music:s.music,muted:s.muted,unlocked:s.state==='running'})}});
+ function saveAudio(){try{const s=audio.status();localStorage.setItem('motion-audio',JSON.stringify({music:s.music,effects:s.effects,muted:s.muted}))}catch{}}
+ audio.setMusic(audioPrefs.music);audio.setEffects(audioPrefs.effects);audio.setMuted(audioPrefs.muted);
+ const unlockEmbedded=()=>{if(selected==='brawl'&&ready)try{frame.contentWindow.brawl?.unlockEmbeddedAudio()}catch{}};
+ const activate=()=>{void audio.unlock();unlockEmbedded()};
+ if(audioEnabled){
+  addEventListener('pointerdown',activate);addEventListener('keydown',activate);
+  document.addEventListener('visibilitychange',()=>audio.setActive(!document.hidden));
+  addEventListener('pagehide',()=>audio.setActive(false));
+  addEventListener('pageshow',()=>{audio.setActive(!document.hidden);activate()});
+  activate();
+ }
+ function deliver(p=latest){
+  if(!ready)return;const w=frame.contentWindow;if(!w)return;
+  if(syncDeliver){try{w.dispatchEvent(new MessageEvent('message',{data:{channel:'motion-games',packet:p},origin:location.origin,source:window}));return}catch{}}
+  w.postMessage({channel:'motion-games',packet:p},location.origin)}
+ function deliverOptions(){if(ready&&options[selected])deliver({type:'options',options:options[selected]})}
+ function unload(){selected=null;ready=false;latest=idle();frame.src='about:blank';audio.setTheme('home')}
+ // Same game on a new connection (e.g. the phone app restarted and its revision counter reset): adopt the
+ // controller's revision without reloading, otherwise every later packet would be dropped as stale.
+ // A null game means nothing is selected yet: show the waiting screen.
+ function select(game,rev){
+  if(rev<revision)return;
+  if(game==null){revision=rev;if(selected)unload();onWait('Choose a game on your phone','The TV will start it automatically.');return}
+  if(!routes[game])return;
+  if(game===selected){revision=rev;onSelect(game,false);return}
+  selected=game;audio.setTheme(game);audio.effect('ui','select',.45);revision=rev;ready=false;latest=idle();
+  const q=typeof query==='function'?query():query;frame.src=routes[game]+(q?'?'+q:'');onSelect(game,true);
+ }
+ addEventListener('message',e=>{if(e.source!==frame.contentWindow||e.origin!==location.origin||e.data?.channel!=='motion-games'||e.data.game!==selected)return;
+  // Gameplay telemetry (e.g. how a swing was judged) goes back to the controller for diagnostics.
+  if(e.data.type==='telemetry'){if(onTelemetry)onTelemetry(e.data.data);send({type:'telemetry',game:selected,data:e.data.data});return}
+  if(e.data.type==='sound'){if(ready&&linked&&typeof e.data.kind==='string')audio.effect(selected,e.data.kind,Number(e.data.power));return}
+  if(e.data.type==='audio-effects'){audio.setEffects(e.data.enabled===true);saveAudio();return}
+  if(e.data.type!=='ready')return;ready=true;deliverOptions();deliver();deliver({type:'audio-state',...audio.status(),unlocked:audio.status().state==='running'});onReady(selected)});
+ function connected(){linked=true;audio.setTheme(selected||'home');revision=-1;rtt=null}
+ // Keep the game theme through a reconnect; only unload() returns to the home music.
+ function disconnected(opened=true){linked=false;latest={...latest,tracked:false};deliver();
+  onWait(opened?'Disconnected · match paused':'Waiting for your phone…',opened?'Reconnecting to your phone…':'Open Motion Games on your phone, on the same Wi-Fi.')}
+ function packet(d){
+  if(!d||typeof d!=='object')return;
+  if(d.type==='pong'&&Number.isFinite(d.t)){rtt=Math.max(0,Math.round(performance.now()-d.t));send({type:'rtt',ms:rtt});return}
+  if(d.type==='options'&&d.game&&d.options){options[d.game]=d.options;if(d.game===selected)deliverOptions();return}
+  if(d.type==='game'){
+   // A restarted controller has a new sequence space. Reload rather than reject its swings.
+   if(typeof d.hostSession==='string'&&d.hostSession!==hostSession){hostSession=d.hostSession;revision=-1;unload();for(const key of Object.keys(options))delete options[key]}
+   select(d.game,d.revision);return
+  }
+  if(d.type==='restart'){if(ready&&d.game===selected&&d.revision===revision)deliver({type:'restart'});return}
+  // Pause and resume are local to the display; games that support them freeze their simulation.
+  if(d.type==='pause'){if(ready&&d.game===selected)deliver({type:'pause',paused:d.paused===true});return}
+  if(d.type==='motion'&&d.game===selected&&d.revision===revision){last=performance.now();const {shot,...state}=d;latest=state;deliver(shot?{...d,net:rtt==null?0:rtt/2}:d)}
+ }
+ // Input goes stale if the controller stops sending; the game then pauses rather than acting on old input.
+ setInterval(()=>{if(linked&&performance.now()-last>700&&latest.tracked){latest={...latest,tracked:false};deliver()}},400);
+ return {
+  audio,saveAudio,activate,packet,connected,disconnected,deliver,
+  get selected(){return selected},get ready(){return ready},get linked(){return linked},get revision(){return revision},
+  frameWindow:()=>frame.contentWindow,
+ };
+}

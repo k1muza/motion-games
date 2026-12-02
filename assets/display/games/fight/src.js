@@ -3,8 +3,11 @@ import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
 const $=id=>document.getElementById(id), canvas=$('view');
-const renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
-renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.2;
+// Optional graphics quality from the host (?scale=0.4-1 render scale, aa=0 disables MSAA, fps=30 caps rendering).
+// Integrated GPUs share their time with pose inference, so the desktop host can lighten rendering.
+const quality=new URLSearchParams(location.search),renderScale=Math.min(1,Math.max(.4,Number(quality.get('scale'))||1)),fpsCap=Number(quality.get('fps'))||0;
+const renderer=new THREE.WebGLRenderer({canvas,antialias:quality.get('aa')!=='0',powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5)*renderScale);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.2;
 const scene=new THREE.Scene();scene.background=new THREE.Color('#a5c9de');scene.fog=new THREE.Fog('#a5c9de',17,38);
 const camera=new THREE.PerspectiveCamera(39,1,.1,70);camera.position.set(0,2.9,9.4);camera.lookAt(0,1.45,0);
 scene.add(new THREE.HemisphereLight(0xfff2dd,0x758d9a,2.2));const sun=new THREE.DirectionalLight(0xffe2bc,2.6);sun.position.set(-4,8,6);scene.add(sun);
@@ -12,6 +15,7 @@ const fill=new THREE.DirectionalLight(0xd9eaff,.8);fill.position.set(5,4,-4);sce
 const loader=new GLTFLoader(), players=[], keys=new Set(), ext=[{},{}], effects=[];
 const config=[{name:'Axe knight',url:'axe-knight',color:0x60baff,keys:{left:'KeyA',right:'KeyD',attack:'KeyW',guard:'KeyS',dodge:'KeyQ'}},{name:'Sword knight',url:'sword-knight',color:0xffbd54,keys:{left:'ArrowLeft',right:'ArrowRight',attack:'ArrowUp',guard:'ArrowDown',dodge:'Slash'}}];
 const manualTest=new URLSearchParams(location.search).has('test');
+let paused=false,cameraMove=null;
 let cameraLive=false,cameraX=0,cameraGuard=false,attackPending=null,lastShot=0,cpu=true,aiClock=0,aiAction={},aiAttack=false;let phase='loading',phaseTime=0,remaining=60,round=1,wins=[0,0],last=performance.now(),ready=false,lastCount=0;
 const gameSound=gameAudio('fight',{test:manualTest});
 const sound=(kind,power=.65)=>gameSound.effect(kind,power);
@@ -51,7 +55,10 @@ function inputs(i){
  const k=config[i].keys,x=ext[i],p=players[i],other=players[1-i];
  const keyboard=Object.fromEntries(Object.keys(k).map(a=>[a,keys.has(k[a])||!!x[a]]));
  if(i===0&&cameraLive){
-  const target=THREE.MathUtils.clamp(-1.8+cameraX*4.0,-2.75,2.75),delta=target-p.x;
+  // Relative control (desktop webcam): advance toward / retreat from the opponent. Otherwise the
+  // calibrated side-step position maps onto the arena (phone).
+  const dir=cameraMove==='advance'?p.face:cameraMove==='retreat'?-p.face:0;
+  const target=cameraMove?undefined:THREE.MathUtils.clamp(-1.8+cameraX*4.0,-2.75,2.75),delta=cameraMove?dir:target-p.x;
   // A swing made while the knight is still finishing an attack or reaction is queued briefly instead of lost.
   const free=!['attack','dodge','hit_reaction','defeat'].includes(p.state);
   if(attackPending&&performance.now()-attackPending.at>400)attackPending=null;
@@ -71,8 +78,9 @@ addEventListener('message',e=>{
  if(e.source!==parent||e.origin!==location.origin||e.data?.channel!=='motion-games')return;
  const d=e.data.packet;
  if(d?.type==='restart'){if(ready)resetMatch();return}
+ if(d?.type==='pause'){paused=d.paused===true;keys.clear();return}
  if(d?.type!=='motion')return;
- cameraLive=d.tracked===true&&d.calibrated===true;cameraX=Number(d.x)||0;cameraGuard=cameraLive&&d.guard===true;
+ cameraLive=d.tracked===true&&d.calibrated===true;cameraX=Number(d.x)||0;cameraMove=['advance','retreat','neutral'].includes(d.move)?d.move:null;cameraGuard=cameraLive&&d.guard===true;
  if(!cameraLive){attackPending=null;ext[0]={}}
  else if(d.shot&&d.shot.id>lastShot){lastShot=d.shot.id;attackPending={power:THREE.MathUtils.clamp(Number(d.shot.power)||.65,.15,1),at:performance.now()}}
  $('motionStatus').textContent=cameraLive?'LIVE · '+(cameraGuard?'Shield raised':'Camera controls'):'Tracking paused · return to frame';
@@ -116,7 +124,8 @@ function update(dt){if(!ready)return;
  players.forEach(p=>{p.blockRecoil=Math.max(0,p.blockRecoil-dt);const recoil=p.blockRecoil/.33;p.root.position.x=p.x-p.face*.085*Math.sin(Math.PI*recoil);p.model.rotation.y=p.face*Math.PI/2;p.mixer.update(dt);p.shake=Math.max(0,p.shake-dt);p.root.position.z=p.shake?Math.sin(p.shake*90)*.06:0});
  for(let i=effects.length-1;i>=0;i--){const e=effects[i];e.t-=dt;e.group.children.forEach(m=>{m.position.addScaledVector(m.userData.v,dt);m.scale.setScalar(Math.max(0,e.t/.28))});if(e.t<=0){scene.remove(e.group);e.group.children.forEach(m=>{m.geometry.dispose();m.material.dispose()});effects.splice(i,1)}}updateHUD()
 }
-window.fightController={setInput(player,input){if(player!==0&&player!==1)return false;ext[player]=Object.fromEntries(['left','right','attack','guard','dodge'].map(k=>[k,!!input[k]]));return true},clear(player){ext[player]={}},state(){return {ready,phase,remaining,round,cameraLive,cpu,wins:[...wins],players:players.map(p=>({hp:p.hp,x:p.x,state:p.state,clip:p.current?.getClip().name,animationTime:p.current?.time,animations:Object.keys(p.actions)}))}},restart(){if(ready)resetMatch()}};
+window.fightController={setInput(player,input){if(player!==0&&player!==1)return false;ext[player]=Object.fromEntries(['left','right','attack','guard','dodge'].map(k=>[k,!!input[k]]));return true},clear(player){ext[player]={}},state(){return {ready,paused,cameraMove,phase,remaining,round,cameraLive,cpu,wins:[...wins],players:players.map(p=>({hp:p.hp,x:p.x,state:p.state,clip:p.current?.getClip().name,animationTime:p.current?.time,animations:Object.keys(p.actions)}))}},restart(){if(ready)resetMatch()}};
 async function init(){try{const [arena,...fighters]=await Promise.all([loader.loadAsync('./assets/arenas/medieval-village.glb'),...config.map(c=>loader.loadAsync('./assets/characters/'+c.url+'.glb'))]);scene.add(arena.scene);fighters.forEach((g,i)=>players.push(makePlayer(g,i)));ready=true;resetMatch();parent.postMessage({channel:'motion-games',type:'ready',game:'fight'},location.origin)}catch(e){console.error(e);$('notice').textContent='Unable to load arena.\nCheck local assets.'}}
 if(manualTest)window.fightController.advance=(seconds)=>{for(let i=0;i<Math.ceil(seconds*60);i++)update(1/60);renderer.render(scene,camera);return window.fightController.state()};
-function frame(t){let elapsed=Math.min(.5,Math.max(0,(t-last)/1000));last=t;if(!manualTest){while(elapsed>0){const dt=Math.min(1/60,elapsed);update(dt);elapsed-=dt}}renderer.render(scene,camera);requestAnimationFrame(frame)}requestAnimationFrame(frame);init();
+let lastRender=0;
+function frame(t){if(fpsCap&&t-lastRender<1000/fpsCap-2){requestAnimationFrame(frame);return}lastRender=t;let elapsed=Math.min(.5,Math.max(0,(t-last)/1000));last=t;if(!manualTest&&!paused){while(elapsed>0){const dt=Math.min(1/60,elapsed);update(dt);elapsed-=dt}}renderer.render(scene,camera);requestAnimationFrame(frame)}requestAnimationFrame(frame);init();

@@ -10,6 +10,9 @@ class PoseFrame {
   /// Whether [age] starts at the sensor exposure (true) or at the analyzer callback (false).
   final bool sensorAge;
   final List<List<double>> points;
+  PoseFrame.fromValues(
+      {required this.timestamp, required this.latency, required this.width, required this.height, required this.points, int? age, this.sensorAge = false})
+      : age = age ?? latency;
   PoseFrame.fromMap(Map<dynamic, dynamic> m)
       : timestamp = (m['timestamp'] as num).toInt(),
         latency = (m['latency'] as num).toInt(),
@@ -108,6 +111,11 @@ class PoseEngine {
   static const recoveryHoldMs = 110;
   static const recoveryMinimumMs = 250;
 
+  /// Latest sword-wrist speed (normalized torso lengths / s), updated on every frame regardless
+  /// of [debugEnabled]. Zero when the wrist is not visible. Used to pause body movement during swings.
+  double wristSpeed = 0;
+  double get swingThreshold => 2.4 / swingSensitivity;
+
   /// Optional developer-only diagnostics. Disabled for normal gameplay.
   bool debugEnabled = false;
   String debugDecision = 'Waiting for pose';
@@ -140,7 +148,7 @@ class PoseEngine {
     _right.rest = _left.rest = null;
   }
   void lost() {
-    _x = 0; _z = 0; _last = null; _refX = _refY = null;
+    _x = 0; _z = 0; _last = null; _refX = _refY = null; wristSpeed = 0;
     _right.clear(); _left.clear();
     if (requireSwingRecovery) _right.rest = _left.rest = null;
   }
@@ -228,7 +236,7 @@ class PoseEngine {
 
   Motion? _swing(_Arm a, PoseFrame f, bool Function(int, [double]) visible, double aspect, double refX, double refY, double scale) {
     final p = f.points, w = a.wrist;
-    if (!visible(w,.45)) { _debug('Sword wrist not visible'); a.clear(); if (requireSwingRecovery) a.rest = null; return null; }
+    if (!visible(w,.45)) { if (a == (rightHand ? _right : _left)) wristSpeed = 0; _debug('Sword wrist not visible'); a.clear(); if (requireSwingRecovery) a.rest = null; return null; }
     final wx = (p[w][0]*aspect-refX)/scale, wy = (p[w][1]-refY)/scale;
     final elbow = visible(a.elbow,.45);
     final ex = elbow ? (p[a.elbow][0]*aspect-refX)/scale : null, ey = elbow ? (p[a.elbow][1]-refY)/scale : null;
@@ -237,6 +245,7 @@ class PoseEngine {
       final dt = ((f.timestamp-a.t!)/1000).clamp(.016,.35).toDouble();
       final ddx=wx-a.x!, ddy=wy-a.y!, vx=ddx/dt, vy=ddy/dt;
       final speed=math.sqrt(vx*vx+vy*vy), threshold=2.4/swingSensitivity;
+      if (a == (rightHand ? _right : _left)) wristSpeed = speed;
       _debug('Below movement threshold', speed);
       if (requireSwingRecovery) {
         if (!_armed && (_fired == null || _fired == a)) {
