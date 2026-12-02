@@ -80,6 +80,41 @@ void main() {
     c.dispose();
   });
 
+  testWidgets('players are chosen on the home Play sheet for duel games, not for tennis', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final c = AppController();
+    c.selectGame('fight');
+    await tester.pumpWidget(MotionGamesApp(controller: c));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.bySemanticsLabel('Play Game'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('1 Player'), findsOneWidget);
+    expect(c.duel, false);
+    await tester.tap(find.text('2 Players'));
+    await tester.pump();
+    expect(c.duel, true);
+    expect(c.duelActive, true);
+    await tester.tap(find.text('1 Player'));
+    await tester.pump();
+    expect(c.duel, false);
+    await tester.pumpWidget(const SizedBox());
+    c.dispose();
+
+    final t = AppController();
+    t.selectGame('tennis');
+    await tester.pumpWidget(MotionGamesApp(controller: t));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.bySemanticsLabel('Play Game'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('2 Players'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    t.dispose();
+  });
+
   test('tennis play style configures the pose engine; Little Knights keeps full-body tracking', () {
     final c = AppController();
     expect(c.tennisStyle, 'family');
@@ -102,6 +137,22 @@ void main() {
     expect(c.engine.rearmMs, 600);
     c.selectGame('tennis');
     expect(c.engine.anyDirection, false);
+    c.dispose();
+  });
+
+  test('two-player duel applies to Little Knights and KayKit Brawl only', () async {
+    final c = AppController();
+    await c.setDuel(true);
+    for (final (game, duel) in [('fight', true), ('brawl', true), ('tennis', false)]) {
+      c.selectGame(game);
+      expect(c.supportsDuel, duel, reason: game);
+      expect(c.duelActive, duel, reason: game);
+    }
+    c.selectGame('brawl');
+    // Player 2 copies player 1's combat tuning and accepts either arm.
+    expect(c.engine2.anyDirection, true);
+    expect(c.engine2.rearmMs, c.engine.rearmMs);
+    expect(c.engine2.anyHand, true);
     c.dispose();
   });
 

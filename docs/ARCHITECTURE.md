@@ -21,3 +21,15 @@ Per-game options chosen on the phone (e.g. tennis play style and CPU level) trav
 Each game owns its browser simulation and assets. The shared shell loads only one game at a time. Switching games preserves the TV connection and camera calibration but starts a fresh match. The Android application ID com.smashgames.smash_tennis is deliberately retained for compatibility with installed builds; the Dart package is now motion_games.
 
 Future games can be added through the shell route registry, Flutter selector and game-specific input interpretation. No third game is included yet.
+
+## Two-player duel (Little Knights, KayKit Brawl)
+
+One phone camera tracks two people. With **2 Players** chosen (home screen Play sheet, Little Knights and KayKit Brawl; `AppController.duelGames`), the native landmarker runs with `setNumPoses(2)` and sends any extra person as `others` alongside `points`. lib/duel_tracker.dart assigns people to players by side (the players' left is player 1); if one person leaves the frame, the remaining person keeps the slot nearest their last position. Each player has their own `PoseEngine` and `GuardEngine` with shared settings; a duel accepts slashes from either arm because one sword-hand setting cannot fit two people.
+
+Player 2 travels in the same `motion` packet as a `p2` object (`tracked`, `calibrated`, `x`, `guard`, optional `shot` with its own id). The presence of `p2`, even untracked, turns off the CPU opponent; the round runs only while both players are tracked. The shell strips both swings from the state it re-delivers and marks both players untracked when packets stop. Tracking two people costs extra inference time and is less reliable when the players overlap, so they should stand apart, facing the camera.
+
+Two-person tracking regularly misses one player for a frame or two, most of all as the players step toward each other. In a duel each `PoseEngine` therefore holds the player's last position and guard for up to `AppController.duelHoldMs` (450 ms) before reporting them lost (`PoseEngine.holdMs`), and smooths side-to-side movement a little more. Without the hold, every miss snapped that character back to its starting spot and paused the round. The games also move a character only once its target is clearly away (hysteresis), so tracking noise does not flick it between walking and standing.
+
+## Play-again popup
+
+When a match ends, each game waits for its celebration to finish, then posts `match-over` (with a winner line) to the shell, and posts `match-reset` when a new match starts. The shell shows one shared popup over any game. Players restart from it with the button (TV remote or mouse), with a new swing from either player (or the touch action button), or with Restart on the phone. Swings that arrive in the first 800 ms are ignored, and the swing that restarts the match is not passed on to the game.

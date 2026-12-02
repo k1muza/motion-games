@@ -33,9 +33,28 @@ void main(){
   expect(count(calibrated()),1);
   expect(count(calibrated()..rearmMs=600),greaterThan(1));
  });
+ test('Little Knights: a still player with noisy landmarks never attacks, a real slash does',(){
+  // Fight configuration from AppController: position play, any direction, single-frame confirm, re-arm.
+  PoseEngine knight(){final e=calibrated();e.anyDirection=true;e.fastConfirm=true;e.rearmMs=600;return e;}
+  var seed=7;double noise(double a){seed=(seed*1103515245+12345)&0x7fffffff;return (seed/0x7fffffff*2-1)*a;}
+  PoseFrame still(int t){
+   final pts=[for(final p in frame(t).points) [...p]];
+   // MediaPipe hips flicker far more than shoulders; wrist and elbow wobble a little on their own.
+   for(final i in [23,24]){pts[i][0]+=noise(.035);pts[i][1]+=noise(.035);}
+   for(final i in [11,12]){pts[i][0]+=noise(.006);pts[i][1]+=noise(.006);}
+   pts[14]=[.66+noise(.012),.33+noise(.012),0,.95];pts[16][0]+=noise(.018);pts[16][1]+=noise(.018);
+   return PoseFrame.fromMap({'timestamp':t,'latency':20,'width':480,'height':360,'points':pts});
+  }
+  final e=knight();var n=0;
+  for(int t=1100;t<16100;t+=70){if(e.update(still(t)).swing!=null)n++;}
+  expect(n,0);
+  final s=knight();s.update(chop(1100,0,0));var hit=false;
+  for(final (i,t) in [1210,1320,1430].indexed){hit|=s.update(chop(t,-.04*(i+1),.10*(i+1))).swing!=null;}
+  expect(hit,true);
+ });
  test('one frame wrist spike and reversal rejected',(){final e=calibrated();e.update(frame(1100));expect(e.update(frame(1200,wrist:-.30)).swing,isNull);expect(e.update(frame(1300)).swing,isNull);});
  test('optional diagnostics report lost tracking, candidates and confirmed attacks',(){
-  final e=calibrated()..debugEnabled=true..anyDirection=true..rearmMs=600;
+  final e=calibrated()..strictSlashes=false..debugEnabled=true..anyDirection=true..rearmMs=600;
   e.update(frame(1100,visible:false));
   expect(e.debugSnapshot['decision'],'Shoulder landmarks missing');
   e.update(frame(1200));
@@ -48,8 +67,8 @@ void main(){
   expect(e.debugSnapshot['armed'],false);
  });
  test('enabling diagnostics does not change recognition output',(){
-  final a=calibrated()..anyDirection=true..rearmMs=600;
-  final b=calibrated()..anyDirection=true..rearmMs=600..debugEnabled=true;
+  final a=calibrated()..strictSlashes=false..anyDirection=true..rearmMs=600;
+  final b=calibrated()..strictSlashes=false..anyDirection=true..rearmMs=600..debugEnabled=true;
   for(var i=0;i<30;i++){
     final f=frame(1100+i*110,wrist:-.07*(i%8<=4?i%8:8-i%8));
     final x=a.update(f),y=b.update(f);
@@ -58,7 +77,7 @@ void main(){
   }
  });
  test('recovery gate blocks continuous follow-through beyond the old timeout',(){
-  final e=calibrated()..anyDirection=true..rearmMs=600..requireSwingRecovery=true..debugEnabled=true;
+  final e=calibrated()..strictSlashes=false..anyDirection=true..rearmMs=600..requireSwingRecovery=true..debugEnabled=true;
   var count=0;
   void feed(int t,double wrist){if(e.update(frame(t,wrist:wrist)).swing!=null)count++;}
   feed(1100,0);feed(1225,-.10);feed(1350,-.21);
@@ -72,7 +91,7 @@ void main(){
   expect(count,2);
  });
  test('tracking loss does not count as quiet recovery',(){
-  final e=calibrated()..anyDirection=true..requireSwingRecovery=true..debugEnabled=true;
+  final e=calibrated()..strictSlashes=false..anyDirection=true..requireSwingRecovery=true..debugEnabled=true;
   e.update(frame(1100));e.update(frame(1225,wrist:-.10));
   expect(e.update(frame(1350,wrist:-.21)).swing,isNotNull);
   e.update(frame(1475,wrist:-.21));e.update(frame(1600,visible:false));
@@ -86,7 +105,7 @@ void main(){
     return f;
   }
   int count(bool adaptive){
-    final e=calibrated()..anyDirection=true..requireSwingRecovery=true..adaptiveSwingRecovery=adaptive;
+    final e=calibrated()..strictSlashes=false..anyDirection=true..requireSwingRecovery=true..adaptiveSwingRecovery=adaptive;
     var hits=0;
     for(final (t,w) in [(1100,0.0),(1225,-.10),(1350,-.21),(1475,-.21),(1600,-.11),(1725,0.0)]){
       if(e.update(sample(t,w)).swing!=null)hits++;
@@ -97,7 +116,7 @@ void main(){
   expect(count(true),2);
  });
  test('adaptive recovery does not re-arm on uninterrupted fast follow-through',(){
-  final e=calibrated()..anyDirection=true..requireSwingRecovery=true..adaptiveSwingRecovery=true;
+  final e=calibrated()..strictSlashes=false..anyDirection=true..requireSwingRecovery=true..adaptiveSwingRecovery=true;
   var hits=0;
   for(final (t,w) in [(1100,0.0),(1225,-.10),(1350,-.21),(1475,-.30),(1600,-.40),(1725,-.31),(1850,-.20),(1975,-.10),(2100,0.0)]){
     final f=frame(t,wrist:w);
@@ -107,7 +126,7 @@ void main(){
   expect(hits,1);
  });
  test('adaptive recovery rejects early rearm from wrist-only jump after slowdown',(){
-  final e=calibrated()..anyDirection=true..requireSwingRecovery=true..adaptiveSwingRecovery=true..debugEnabled=true;
+  final e=calibrated()..strictSlashes=false..anyDirection=true..requireSwingRecovery=true..adaptiveSwingRecovery=true..debugEnabled=true;
   e.update(frame(1100));e.update(frame(1225,wrist:-.10));
   expect(e.update(frame(1350,wrist:-.21)).swing,isNotNull);
   e.update(frame(1475,wrist:-.21));
@@ -115,7 +134,7 @@ void main(){
   expect(e.debugSnapshot['armed'],false);
  });
  test('adaptive recovery permits a short observed quiet phase',(){
-  final e=calibrated()..anyDirection=true..requireSwingRecovery=true..adaptiveSwingRecovery=true..debugEnabled=true;
+  final e=calibrated()..strictSlashes=false..anyDirection=true..requireSwingRecovery=true..adaptiveSwingRecovery=true..debugEnabled=true;
   e.update(frame(1100));e.update(frame(1225,wrist:-.10));
   expect(e.update(frame(1350,wrist:-.21)).swing,isNotNull);
   e.update(frame(1475,wrist:-.21));e.update(frame(1550,wrist:-.21));

@@ -7,7 +7,18 @@ const audioTest=new URLSearchParams(location.search).has('test');
 function send(p){if(!display?.linked)return;if(castTransport)castTransport.send(p);else if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify(p))}
 // No pairing code: the TV connects to the phone that served this page and waits until a game is chosen there.
 function wait(status,hint){$('status').textContent=status;$('hint').textContent=hint;$('wait').hidden=false}
+// Play-again popup. A game reports `match-over` once its celebration has played and `match-reset` when a new
+// match starts. The button (TV remote / mouse), a swing from either player or the phone's Restart all restart.
+const again=$('again');let againAt=0;
+function showAgain(text){$('againWinner').textContent=text;again.hidden=false;againAt=performance.now();try{$('againBtn').focus({preventScroll:true})}catch{}}
+function hideAgain(){again.hidden=true}
+function playAgain(){if(again.hidden||!display.ready)return;hideAgain();gameAudio.effect('ui','select',.45);display.deliver({type:'restart'})}
+$('againBtn').onclick=playAgain;
 const display=createDisplay({frame,send,audioEnabled:!audioTest,query:audioTest?'test=1':'',onWait:wait,
+ onMatch:(kind,winner)=>{if(kind==='over')showAgain(winner||'');else hideAgain()},
+ // A new swing while the popup shows restarts the match. The short delay ignores a swing already on its way
+ // when the popup opened; the swing itself is not passed on (it would serve in tennis).
+ onSwing:()=>{if(!again.hidden&&performance.now()-againAt>800){playAgain();return true}return false},
  onAudioChange:s=>{
   const button=$('audioToggle'),music=$('musicToggle'),fx=$('effectsToggle');
   if(button){button.textContent=s.state==='unsupported'?'Audio unavailable':s.muted?'Unmute':s.state==='running'?'Mute':'Enable sound';button.disabled=s.state==='unsupported';button.setAttribute('aria-pressed',String(s.muted))}

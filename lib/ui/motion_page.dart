@@ -424,23 +424,25 @@ class SkeletonPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final p = frame.points;
-    if (p.length < 33) return;
     final aspect = frame.width / frame.height,
         w = size.width / size.height > aspect ? size.height * aspect : size.width,
         h = w / aspect;
     final ox = (size.width - w) / 2, oy = (size.height - h) / 2;
-    Offset pt(int i) => Offset(ox + (mirror ? 1 - p[i][0] : p[i][0]) * w, oy + p[i][1] * h);
-    final line = Paint()
-      ..color = Palette.accent
-      ..strokeWidth = 4
-      ..strokeCap = StrokeCap.round;
     final dot = Paint()..color = Palette.warm;
-    for (final e in [(11, 12), (11, 13), (13, 15), (12, 14), (14, 16), (11, 23), (12, 24), (23, 24), (23, 25), (25, 27), (24, 26), (26, 28)]) {
-      if (p[e.$1][3] > .45 && p[e.$2][3] > .45) canvas.drawLine(pt(e.$1), pt(e.$2), line);
-    }
-    for (final i in [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]) {
-      if (p[i][3] > .45) canvas.drawCircle(pt(i), 4.5, dot);
+    // In a two-player duel the second person is drawn in the warm colour.
+    for (final (n, p) in [frame.points, ...frame.others].indexed) {
+      if (p.length < 33) continue;
+      Offset pt(int i) => Offset(ox + (mirror ? 1 - p[i][0] : p[i][0]) * w, oy + p[i][1] * h);
+      final line = Paint()
+        ..color = n == 0 ? Palette.accent : Palette.warm
+        ..strokeWidth = 4
+        ..strokeCap = StrokeCap.round;
+      for (final e in [(11, 12), (11, 13), (13, 15), (12, 14), (14, 16), (11, 23), (12, 24), (23, 24), (23, 25), (25, 27), (24, 26), (26, 28)]) {
+        if (p[e.$1][3] > .45 && p[e.$2][3] > .45) canvas.drawLine(pt(e.$1), pt(e.$2), line);
+      }
+      for (final i in [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]) {
+        if (p[i][3] > .45) canvas.drawCircle(pt(i), 4.5, dot);
+      }
     }
   }
 

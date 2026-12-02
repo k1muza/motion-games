@@ -1,26 +1,34 @@
 // Original offline soundtrack and event-driven audio. One context per display.
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),hz=n=>440*2**((n-69)/12);
-const durations={'tennis.hit':.14,'tennis.bounce':.12,'tennis.net':.18,'tennis.whoosh':.18,'tennis.miss':.23,'tennis.point':.48,'tennis.great':.4,'tennis.win':1.45,'fight.swing':.24,'fight.hit':.3,'fight.block':.55,'fight.dodge':.22,'fight.count':.15,'fight.go':.48,'fight.round':.85,'fight.win':1.6,'fight.draw':.55,'ui.select':.13};
+const durations={'tennis.hit':.14,'tennis.bounce':.12,'tennis.net':.18,'tennis.whoosh':.18,'tennis.miss':.23,'tennis.point':.48,'tennis.great':.4,'tennis.win':1.45,'fight.swing':.26,'fight.hit':.3,'fight.block':.55,'fight.dodge':.24,'fight.count':.15,'fight.go':.48,'fight.round':.85,'fight.win':1.6,'fight.draw':.55,'ui.select':.13,'music.hat':.06};
 export const effectNames=Object.freeze(Object.keys(durations));
 const tunes={'tennis.miss':[57,52],'tennis.point':[72,76,79],'tennis.great':[76,81,84],'tennis.win':[67,72,76,79,84,79,84],'fight.go':[55,67,74],'fight.round':[60,67,72,76],'fight.win':[55,60,64,67,72,76,79,84],'fight.draw':[62,65,60],'ui.select':[76]};
 // Layer short noise transients, damped resonances and pitched cues, not just beeps.
 export function renderEffect(name,rate=24000,variant=0){
  const d=durations[name];if(!d||!effectNames.includes(name))return null;
- const a=new Float32Array(Math.ceil(d*rate));let seed=(0x9e3779b9^((variant+1)*2654435761))>>>0,low=0,prev=0,phase=0;
+ const a=new Float32Array(Math.ceil(d*rate));let seed=(0x9e3779b9^((variant+1)*2654435761))>>>0,low=0,prev=0,phase=0,bl=0,bb=0;
  const scale=[.96,1,1.045][variant%3];
  for(let i=0;i<a.length;i++){
   const t=i/rate,x=t/d;seed=(Math.imul(seed,1664525)+1013904223)>>>0;
   const white=seed/2147483648-1;low+=.085*(white-low);const high=white-low,edge=white-prev;prev=white;
   const ring=(f,tau)=>Math.sin(2*Math.PI*f*scale*t)*Math.exp(-t/tau);
+  // Resonant band-pass of the noise (state-variable filter) for blade air and armour crunch.
+  const band=(fc,damp)=>{const f=2*Math.sin(Math.PI*Math.min(fc*scale,rate/6)/rate);bl+=f*bb;bb+=f*(white-bl-damp*bb);return bb};
   let v=0;
   switch(name){
    case 'tennis.hit':v=.48*high*Math.exp(-t/.019)+.37*ring(630,.024)+.23*ring(175,.043)+.10*ring(1160,.017);break;
    case 'tennis.bounce':v=.52*ring(134,.035)+.24*ring(265,.021)+.19*low*Math.exp(-t/.027);break;
    case 'tennis.net':v=.55*low*Math.exp(-t/.05)+.22*ring(96,.04)+.13*ring(360,.024);break;
-   case 'tennis.whoosh':case 'fight.swing':case 'fight.dodge':
-    phase+=2*Math.PI*((name==='fight.swing'?460:850)*(1-x)+120*x)/rate;
+   case 'fight.swing':case 'fight.dodge':{
+    // Fast attack so the "swish" is heard with the blade, and the pitch of the air rises with its speed.
+    const sword=name==='fight.swing',top=sword?.28:.38,env=x<top?(x/top)**1.6:Math.exp(-(x-top)/(sword?.2:.28));
+    v=(sword?.82:.6)*Math.tanh((sword?.75:.6)*band((sword?380:260)+(sword?2300:1100)*env,.45)*env);break;}
+   case 'tennis.whoosh':
+    phase+=2*Math.PI*(850*(1-x)+120*x)/rate;
     v=(.52*high+.55*low+.09*Math.sin(phase))*Math.sin(Math.PI*x)**1.7;break;
-   case 'fight.hit':v=.43*ring(87,.075)+.27*ring(156,.045)+.38*low*Math.exp(-t/.052)+.22*edge*Math.exp(-t/.016);break;
+   // Mid-range crunch and knock rather than sub-bass only, which TV speakers barely reproduce.
+   case 'fight.hit':v=.30*ring(118,.07)+.24*ring(236,.045)+.16*ring(610,.03)+.30*band(1500-900*Math.min(1,t/.06),.6)*Math.exp(-t/.035)+.24*edge*Math.exp(-t/.008);break;
+   case 'music.hat':v=.42*high*Math.exp(-t/.011);break;
    case 'fight.block':v=.32*edge*Math.exp(-t/.022)+.30*ring(927,.13)+.20*ring(1411,.10)+.17*ring(2049,.15)+.11*ring(373,.065);break;
    case 'fight.count':v=.43*ring(440,.045)+.13*ring(880,.025);break;
    default:{const notes=tunes[name]||[],step=d/(notes.length+1),hold=Math.min(.38,step*2.1);
@@ -39,14 +47,66 @@ export function musicStep(theme,index){
  const s=songs[theme]||songs.home,b=Math.floor(index/8)%s.roots.length,k=index%8;
  return {beat:30/s.bpm,root:s.roots[b],chord:s.chords[b],note:s.lead[b][k],k,quest:theme==='fight'};
 }
-export function createGameAudio({AudioContextClass=globalThis.AudioContext||globalThis.webkitAudioContext,onChange=()=>{},enabled=true}={}){
- let ctx=null,master=null,musicBus=null,fxBus=null,theme='home',music=true,effects=true,muted=false,active=true,timer=null,next=0,step=0,sequence=0;
- const buffers=new Map(),voices=new Set(),musicVoices=new Set();
- const status=()=>({state:!enabled?'disabled':!AudioContextClass?'unsupported':ctx?.state==='running'?'running':'locked',music,effects,muted,theme});
+// Recorded CC0 sounds and loops (sources in sounds/CREDITS.md). Every effect keeps its procedural
+// version above as the fallback while files load, or when a browser cannot decode them.
+export const recordings=Object.freeze({
+ 'fight.swing':{files:['fight-swing-1.ogg','fight-swing-2.ogg','fight-swing-3.ogg','fight-swing-4.ogg'],gain:.8},
+ 'fight.hit':{files:['fight-hit-1.ogg','fight-hit-2.ogg','fight-hit-3.ogg'],gain:1},
+ 'fight.block':{files:['fight-block-1.ogg','fight-block-2.ogg','fight-block-3.ogg'],gain:.9},
+ 'fight.dodge':{files:['fight-dodge-1.ogg','fight-dodge-2.ogg','fight-dodge-3.ogg'],gain:.7},
+ 'fight.round':{files:['fight-round.ogg'],gain:.75},
+ 'fight.win':{files:['fight-win.ogg'],gain:.8},
+ 'fight.draw':{files:['fight-draw.ogg'],gain:.7},
+ 'tennis.hit':{files:['tennis-hit.wav'],gain:.9},
+ 'tennis.bounce':{files:['tennis-bounce-1.ogg','tennis-bounce-2.ogg','tennis-bounce-3.ogg'],gain:.6},
+ 'tennis.net':{files:['tennis-net-1.ogg','tennis-net-2.ogg'],gain:.7},
+ 'tennis.point':{files:['tennis-point.ogg'],gain:.7},
+ 'tennis.great':{files:['tennis-great.ogg'],gain:.75},
+ 'tennis.win':{files:['tennis-win.ogg'],gain:.8},
+ 'tennis.miss':{files:['tennis-miss.ogg'],gain:.6}
+});
+export const tracks=Object.freeze({fight:'music-fight.mp3',tennis:'music-tennis.ogg'});
+const soundBase=(()=>{try{return new URL('./sounds/',import.meta.url)}catch{return null}})();
+const fetchSound=soundBase&&globalThis.fetch?file=>fetch(new URL(file,soundBase)).then(r=>r.ok?r.arrayBuffer():Promise.reject(new Error(r.status))):null;
+// Skip a recording's leading silence (so it sounds at the event, not after it) and level its loudness.
+export function prepareRecording(channel,rate,{loop=false}={}){
+ let peak=0,sum=0;for(let i=0;i<channel.length;i++){const a=Math.abs(channel[i]);if(a>peak)peak=a;sum+=a*a}
+ if(!peak)return null;
+ const quiet=loop?.002:peak*.1;let first=0,last=channel.length-1;
+ while(first<last&&Math.abs(channel[first])<quiet)first++;
+ if(loop)while(last>first&&Math.abs(channel[last])<quiet)last--;
+ const rms=Math.sqrt(sum/channel.length),start=loop?first:Math.max(0,first-Math.round(.004*rate));
+ return {offset:start/rate,end:(last+1)/rate,norm:loop?clamp(.08/Math.max(rms,1e-4),.2,2):clamp(.9/peak,.25,4)};
+}
+export function createGameAudio({AudioContextClass=globalThis.AudioContext||globalThis.webkitAudioContext,onChange=()=>{},enabled=true,load=fetchSound}={}){
+ let ctx=null,master=null,musicBus=null,fxBus=null,theme='home',music=true,effects=true,muted=false,active=true,timer=null,next=0,step=0,sequence=0,loop=null,loading=null;
+ const failed=new Set();
+ const buffers=new Map(),voices=new Set(),musicVoices=new Set(),recorded=new Map(),songsLoaded=new Map();
+ const status=()=>({state:!enabled?'disabled':!AudioContextClass?'unsupported':ctx?.state==='running'?'running':'locked',music,effects,muted,theme,recorded:recorded.size});
  const report=()=>onChange(status());
  function gain(node,v){if(node&&ctx){node.gain.cancelScheduledValues(ctx.currentTime);node.gain.setTargetAtTime(v,ctx.currentTime,.025)}}
  function track(source,g,bus){voices.add(source);if(bus===musicBus)musicVoices.add(source);source.onended=()=>{voices.delete(source);musicVoices.delete(source);source.disconnect();g.disconnect()}}
- function stopMusic(){if(timer!==null){clearInterval(timer);timer=null}for(const v of musicVoices)try{v.stop()}catch{}}
+ function stopMusic(){if(timer!==null){clearInterval(timer);timer=null}loop=null;for(const v of musicVoices)try{v.stop()}catch{}}
+ function decode(data){return new Promise((resolve,reject)=>{const p=ctx.decodeAudioData(data,resolve,reject);if(p?.then)p.then(resolve,reject)})}
+ async function loadRecording(file,options){
+  const owner=ctx,buffer=await decode(await load(file));if(ctx!==owner)return null;
+  const info=prepareRecording(buffer.getChannelData(0),buffer.sampleRate,options);return info&&{buffer,...info};
+ }
+ function loadEffects(){
+  if(!load||!ctx.decodeAudioData)return;
+  for(const [name,{files,gain:level}] of Object.entries(recordings))
+   Promise.all(files.map(f=>loadRecording(f).catch(()=>null))).then(list=>{list=list.filter(Boolean);if(list.length&&ctx)recorded.set(name,list.map(v=>({...v,level})))});
+ }
+ // Only the current theme's loop is kept decoded: a few MB each instead of all of them at once.
+ function loadSong(v){
+  if(!load||!ctx?.decodeAudioData||!tracks[v]||songsLoaded.has(v)||loading===v||failed.has(v))return;
+  loading=v;loadRecording(tracks[v],{loop:true}).then(song=>{if(loading===v)loading=null;if(song&&v===theme){songsLoaded.clear();songsLoaded.set(v,song);refresh()}}).catch(()=>{if(loading===v)loading=null;failed.add(v)});
+ }
+ function startLoop(song){
+  stopMusic();const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=song.buffer;s.loop=true;s.loopStart=song.offset;s.loopEnd=song.end;
+  g.gain.setValueAtTime(.0001,ctx.currentTime);g.gain.exponentialRampToValueAtTime(song.norm,ctx.currentTime+.4);
+  s.connect(g);g.connect(musicBus);track(s,g,musicBus);s.start(ctx.currentTime+.02,song.offset);loop={source:s,theme};
+ }
  function note(pitch,at,dur,amp,type,drop=false){
   if(!pitch||voices.size>=56)return;
   const o=ctx.createOscillator(),g=ctx.createGain();o.type=type;o.frequency.setValueAtTime(hz(pitch),at);
@@ -59,27 +119,37 @@ export function createGameAudio({AudioContextClass=globalThis.AudioContext||glob
   if(!b){const pcm=renderEffect(name,24000,variant);if(!pcm)return;b=ctx.createBuffer(1,pcm.length,24000);b.copyToChannel(pcm,0);buffers.set(key,b)}
   const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=b;s.playbackRate.value=rate;g.gain.value=amp;s.connect(g);g.connect(bus);track(s,g,bus);s.start(at);
  }
+ function playRecorded(v,amp,rate){
+  if(voices.size>=64)return;const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=v.buffer;s.playbackRate.value=rate;
+  g.gain.value=amp*v.norm*v.level;s.connect(g);g.connect(fxBus);track(s,g,fxBus);s.start(ctx.currentTime,v.offset);
+ }
  function schedule(){
   if(ctx?.state!=='running'||!active||muted||!music||theme==='brawl')return;
   if(next<ctx.currentTime-.08)next=ctx.currentTime+.025;
   while(next<ctx.currentTime+.14){
    const s=musicStep(theme,step++),b=s.beat,k=s.k;
    note(s.note,next,b*.83,s.quest?.13:.14,'triangle');
-   if(k===0||k===4){note(s.root+(k===4?7:0),next,b*1.7,.19,'triangle');for(const p of s.chord)note(p,next,b*3.1,.038,s.quest?'sawtooth':'sine');note(45,next,.17,.22,'sine',true)}
+   if(k===0||k===4){note(s.root+(k===4?7:0),next,b*1.7,.19,'triangle');for(const p of s.chord)note(p,next,b*3.1,s.quest?.045:.038,s.quest?'triangle':'sine');note(45,next,.17,.22,'sine',true)}
    if(k%2===1)note(s.chord[Math.floor(k/2)%3]+12,next,b*.6,.045,'sine');
-   if(k===2||k===6)sample(s.quest?'fight.swing':'tennis.whoosh',next,.13,1.8,musicBus);
+   // A plain hi-hat, never a gameplay sound, so the soundtrack cannot be mistaken for swings.
+   if(k===2||k===6)sample('music.hat',next,s.quest?.2:.16,1,musicBus);
    next+=b;
   }
  }
  function refresh(){
   gain(master,muted||!active?0:.8);gain(musicBus,music?.35:0);gain(fxBus,effects?.95:0);
-  if(active&&!muted&&music&&theme!=='brawl'&&ctx?.state==='running'){if(timer===null){next=ctx.currentTime+.035;schedule();timer=setInterval(schedule,45)}}else stopMusic();
+  // Brawl plays its own soundtrack in the game page, so the shell stays silent for it.
+  if(active&&!muted&&music&&theme!=='brawl'&&ctx?.state==='running'){
+   const song=songsLoaded.get(theme);
+   if(song){if(loop?.theme!==theme)startLoop(song)}
+   else{if(loop)stopMusic();loadSong(theme);if(timer===null){next=ctx.currentTime+.035;schedule();timer=setInterval(schedule,45)}}
+  }else stopMusic();
   report();
  }
  function build(){
   ctx=new AudioContextClass();master=ctx.createGain();musicBus=ctx.createGain();fxBus=ctx.createGain();const limiter=ctx.createDynamicsCompressor();
   limiter.threshold.value=-10;limiter.knee.value=18;limiter.ratio.value=4;limiter.attack.value=.003;limiter.release.value=.15;
-  musicBus.connect(master);fxBus.connect(master);master.connect(limiter);limiter.connect(ctx.destination);ctx.addEventListener?.('statechange',refresh);refresh();
+  musicBus.connect(master);fxBus.connect(master);master.connect(limiter);limiter.connect(ctx.destination);ctx.addEventListener?.('statechange',refresh);loadEffects();refresh();
  }
  async function unlock(){
   if(!enabled||!AudioContextClass)return false;
@@ -87,12 +157,14 @@ export function createGameAudio({AudioContextClass=globalThis.AudioContext||glob
  }
  function effect(game,kind,power=.65){
   const name=game+'.'+kind;if(!enabled||ctx?.state!=='running'||!active||muted||!effects||!effectNames.includes(name))return;
-  const p=clamp(Number.isFinite(power)?power:.65,0,1);sample(name,ctx.currentTime,.72+p*.3,.93+p*.14,fxBus,sequence++%3);
+  const p=clamp(Number.isFinite(power)?power:.65,0,1),list=recorded.get(name),n=sequence++;
+  if(list)playRecorded(list[n%list.length],.72+p*.3,.97+p*.06);
+  else sample(name,ctx.currentTime,.72+p*.3,.93+p*.14,fxBus,n%3);
  }
  return {status,unlock,effect,
   setTheme(v){if((songs[v]||v==='brawl')&&v!==theme){stopMusic();theme=v;step=0;refresh()}},
   setMusic(v){music=!!v;refresh()},setEffects(v){effects=!!v;refresh()},setMuted(v){muted=!!v;refresh()},setActive(v){active=!!v;refresh()},
-  dispose(){stopMusic();for(const v of voices)try{v.stop()}catch{};voices.clear();buffers.clear();const old=ctx;ctx=null;if(old)void old.close().catch(()=>{})}
+  dispose(){stopMusic();for(const v of voices)try{v.stop()}catch{};voices.clear();buffers.clear();recorded.clear();songsLoaded.clear();const old=ctx;ctx=null;if(old)void old.close().catch(()=>{})}
  };
 }
 // Embedded games route audio events to the shell. Standalone previews have

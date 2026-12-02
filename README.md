@@ -27,7 +27,7 @@ Players need Windows 10/11 x64, a webcam and the Microsoft Edge WebView2 Runtime
 
 ## Play (Android + TV)
 
-Install the locally signed APK, start the display server, open its local address on the TV/computer on the same private, trusted Wi-Fi network; it connects automatically, with no pairing code, and shows a waiting screen until you pick a game on the phone. Enable the camera, place the phone on a stand and step back. Smash Tennis defaults to Family play: your player runs to the ball and you swing when the ring closes on it; switch to Advanced on the motion page for manual movement ([details](docs/FAMILY-TENNIS.md)). All three games support solo against CPU; Little Knights and KayKit Brawl also support a second keyboard-controlled opponent. Brawl supports selectable fighters, camera-based punching and guarding, and dedicated touch punch/uppercut/kick/dodge controls. Camera kicks are not implemented.
+Install the locally signed APK, start the display server, open its local address on the TV/computer on the same private, trusted Wi-Fi network; it connects automatically, with no pairing code, and shows a waiting screen until you pick a game on the phone. Enable the camera, place the phone on a stand and step back. Smash Tennis defaults to Family play: your player runs to the ball and you swing when the ring closes on it; switch to Advanced on the motion page for manual movement ([details](docs/FAMILY-TENNIS.md)). All three games support solo against CPU; Little Knights and KayKit Brawl also support a same-camera duel: turn on **Two players** on the motion page and both people play in front of the one phone camera (left person = player 1, right person = player 2). Little Knights and KayKit Brawl also support a second keyboard-controlled opponent. Brawl supports selectable fighters, camera-based punching and guarding, and dedicated touch punch/uppercut/kick/dodge controls. Camera kicks are not implemented.
 
 ## Development
 
@@ -38,6 +38,7 @@ Install the locally signed APK, start the display server, open its local address
     python tools/browser_smoke.py
     node --test tools/tennis_assist.test.mjs
     node tools/tennis_playtest.mjs     # needs: npm i --no-save playwright-core
+    node tools/duel_test.mjs           # same dependency; two-player duel in Little Knights and Brawl
 
 Browser tests use simulated pose messages. Actual phone latency and TV compatibility need hardware testing. The current LAN connection uses HTTP, and TV wake lock remains unresolved. Release builds use a development signing key until production signing is configured.
 

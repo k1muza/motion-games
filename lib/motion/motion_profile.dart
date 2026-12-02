@@ -33,6 +33,9 @@ class MotionProfile {
   /// See [PoseEngine.restartOnReversal] and [PoseEngine.confirmOnDeceleration].
   final bool restartOnReversal, confirmOnDeceleration, wristInFrameOnly;
 
+  /// See [PoseEngine.strictSlashes].
+  final bool strictSlashes;
+
   /// Require an observed recovery between attacks (no timeout re-arm), optionally with adaptive
   /// renewed-acceleration re-arming. Validated in the webcam playground at ~30 FPS.
   final bool swingRecovery, adaptiveRecovery;
@@ -56,6 +59,7 @@ class MotionProfile {
     this.restartOnReversal = false,
     this.confirmOnDeceleration = false,
     this.wristInFrameOnly = false,
+    this.strictSlashes = true,
     this.swingRecovery = false,
     this.adaptiveRecovery = false,
     this.guard = false,
@@ -81,6 +85,7 @@ class MotionProfile {
         restartOnReversal: true,
         confirmOnDeceleration: true,
         wristInFrameOnly: true,
+        strictSlashes: false,
         swingRecovery: true,
         adaptiveRecovery: true,
         guard: true,
@@ -113,6 +118,7 @@ class MotionProfile {
       ..restartOnReversal = restartOnReversal
       ..confirmOnDeceleration = confirmOnDeceleration
       ..wristInFrameOnly = wristInFrameOnly
+      ..strictSlashes = strictSlashes
       ..requireSwingRecovery = swingRecovery
       ..adaptiveSwingRecovery = swingRecovery && adaptiveRecovery;
     guardEngine?.upperBody = upperBodyGuard;
@@ -134,6 +140,7 @@ class MotionProfile {
       other.restartOnReversal == restartOnReversal &&
       other.confirmOnDeceleration == confirmOnDeceleration &&
       other.wristInFrameOnly == wristInFrameOnly &&
+      other.strictSlashes == strictSlashes &&
       other.swingRecovery == swingRecovery &&
       other.adaptiveRecovery == adaptiveRecovery &&
       other.guard == guard &&
@@ -144,6 +151,6 @@ class MotionProfile {
       other.holdMovementDuringSwing == holdMovementDuringSwing;
 
   @override
-  int get hashCode => Object.hash(requirePosition, anyHand, fastConfirm, anyDirection, rearmMs, windUpUpward, restartOnReversal, confirmOnDeceleration, wristInFrameOnly, swingRecovery,
+  int get hashCode => Object.hash(requirePosition, anyHand, fastConfirm, anyDirection, rearmMs, windUpUpward, restartOnReversal, confirmOnDeceleration, wristInFrameOnly, strictSlashes, swingRecovery,
       adaptiveRecovery, guard, upperBodyGuard, shieldBlocksAttacks, movement, stepAdaptMs, holdMovementDuringSwing);
 }

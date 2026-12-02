@@ -53,7 +53,21 @@
 #audioControls[hidden]{display:none}#audioControls button{font:700 13px Nunito,system-ui,sans-serif;padding:7px 10px;border:1px solid #668fb3;border-radius:8px;background:#183c63;color:white;cursor:pointer}#audioControls button:focus-visible{outline:3px solid #ffce4a;outline-offset:1px}#audioToggle{color:#ffdf75!important}
 #wakeStatus{margin:0;color:#bfe3f7;font-size:max(12px,1.5vh);font-weight:600;text-align:center}#wakeStatus[data-status="active"]{color:#86efac}#wakeStatus[data-status="denied"],#wakeStatus[data-status="insecure"]{color:#ffd487}
 #gameName{position:fixed;left:50%;bottom:38px;transform:translateX(-50%);z-index:5;background:#0a1f3dda;border:1px solid #38bdf888;padding:8px 18px;border-radius:999px;pointer-events:none;transition:opacity .2s}#gameName[hidden]{display:none}
+/* Play-again popup, shown by any game once its end-of-match celebration has played. */
+#again{position:fixed;inset:0;z-index:15;display:grid;place-items:center;background:rgba(3,12,26,.45);padding:4vh 4vw;animation:againIn .35s ease-out}#again[hidden]{display:none}
+#again .sheet{display:flex;flex-direction:column;align-items:center;gap:1.6vh;text-align:center;background:#0a1f3df2;border:2px solid rgba(56,189,248,.55);border-radius:28px;box-shadow:0 0 4vh rgba(56,189,248,.35);padding:3.6vh 5vw 3.2vh;max-width:min(640px,100%)}
+#again small{color:#bfe3f7;font-weight:800;letter-spacing:.22em;font-size:max(12px,1.6vh)}
+#again h2{margin:0;font-size:max(26px,4.6vh);font-weight:900;line-height:1.1}
+#againWinner{margin:0;color:#ffe27a;font-size:max(16px,2.4vh);font-weight:800}#againWinner:empty{display:none}
+#again .tip{margin:.4vh 0 0;color:#bfe3f7;font-size:max(13px,1.8vh);font-weight:600}
+@keyframes againIn{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){#again{animation:none}}
 </style></head><body><iframe id="game" title="Selected motion game" allow="autoplay; fullscreen"></iframe><div id="gameName" hidden></div>
+<section id="again" hidden role="dialog" aria-modal="true" aria-labelledby="againTitle"><div class="sheet">
+ <small>MATCH OVER</small><h2 id="againTitle">Play again?</h2><p id="againWinner"></p>
+ <button class="mg-btn mg-btn--primary" id="againBtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5a7.5 7.5 0 1 1-7.1 5.1 1.5 1.5 0 1 1 2.84.96A4.5 4.5 0 1 0 12 7.5h-.9l1.2 1.2a1.5 1.5 0 0 1-2.12 2.12L6.4 7.04a1.5 1.5 0 0 1 0-2.12l3.78-3.78a1.5 1.5 0 1 1 2.12 2.12L11.12 4.5Z"/></svg>Play again</button>
+ <p class="tip">Swing (or tap your action button) to play again · or use Restart on your phone</p>
+</div></section>
 <section id="wait"><div class="bg" aria-hidden="true"></div><div class="shade" aria-hidden="true"></div>
 <h1 style="margin:0"><img class="logo" src="/images/logo.png" alt="Motion Games"></h1>
 <div class="cards"><img src="/images/card_tennis.png" alt="Smash Tennis"><img src="/images/card_fight.png" alt="Little Knights"><img src="/images/card_brawl.png" alt="KayKit Brawl"></div>

@@ -59,6 +59,10 @@ class _HomePageState extends State<HomePage> {
         context,
         title: 'How do you want to play?',
         builder: (sheet) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          if (c.supportsDuel) ...[
+            _PlayersPicker(c: c),
+            const SizedBox(height: 14),
+          ],
           if (c.game.id == 'brawl') ...[
             ListenableBuilder(listenable:c,builder:(_,_)=>Column(children:[
               for (final player in [1,2]) DropdownButtonFormField<String>(
@@ -67,7 +71,8 @@ class _HomePageState extends State<HomePage> {
                 items: AppController.brawlFighters.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),
                 onChanged:(v)=>player==1?c.setBrawlOptions(player1:v):c.setBrawlOptions(player2:v),
               ),
-              SwitchListTile(title:const Text('CPU opponent'),value:c.brawlCpu,onChanged:(v)=>c.setBrawlOptions(cpu:v)),
+              // With two players on the camera there is no CPU opponent to choose.
+              if (!c.duel) SwitchListTile(title:const Text('CPU opponent'),value:c.brawlCpu,onChanged:(v)=>c.setBrawlOptions(cpu:v)),
             ])),
             const SizedBox(height: 14),
           ],
@@ -132,7 +137,15 @@ class _HomePageState extends State<HomePage> {
           _Tip(
             icon: Icons.shield_outlined,
             title: 'Little Knights',
-            text: 'Duel a friend: press "Use keyboard P2" on the TV screen and a second player fights with the keyboard.',
+            text: 'Duel a friend on one camera: choose "2 Players" under Play Game and stand side by side, apart. '
+                'Left is the Axe knight, right is the Sword knight. Or press "Use keyboard P2" on the TV.',
+          ),
+          SizedBox(height: 10),
+          _Tip(
+            icon: Icons.sports_mma,
+            title: 'KayKit Brawl',
+            text: 'Box a friend on one camera the same way: choose "2 Players" under Play Game. '
+                'The left person is player 1. There is no CPU opponent with two players.',
           ),
           SizedBox(height: 10),
           _Tip(
@@ -662,6 +675,38 @@ class _PlayStylePicker extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           c.assisted ? 'Your player runs to the ball. Just swing when the ring closes.' : 'Move around the court and time your shots yourself.',
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: Palette.muted, fontSize: 12.5),
+        ),
+      ]),
+    );
+  }
+}
+
+/// One player against the CPU, or two people sharing the phone camera (duel games only).
+class _PlayersPicker extends StatelessWidget {
+  final AppController c;
+  const _PlayersPicker({required this.c});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: c,
+      builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SegmentedButton<bool>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: false, icon: Icon(Icons.person_rounded), label: Text('1 Player')),
+            ButtonSegment(value: true, icon: Icon(Icons.people_alt_rounded), label: Text('2 Players')),
+          ],
+          selected: {c.duel},
+          onSelectionChanged: c.starting ? null : (v) => c.setDuel(v.first),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          c.duel
+              ? 'Both stand in front of the camera, side by side and apart. The left person is player 1. Motion play only.'
+              : 'Play against the CPU.',
           textAlign: TextAlign.center,
           style: const TextStyle(color: Palette.muted, fontSize: 12.5),
         ),

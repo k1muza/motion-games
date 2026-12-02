@@ -20,9 +20,15 @@ const idle=()=>({type:'motion',tracked:false,calibrated:false,x:0,guard:false});
  * @param {boolean} [o.syncDeliver]                Dispatch packets to the same-origin game synchronously
  *   (desktop host: input reaches the game before its next animation frame) instead of postMessage.
  * @param {string|(()=>string)} [o.query]          Extra query appended to game URLs (e.g. graphics quality).
+ * @param {(kind:'over'|'reset',winner?:string)=>void} [o.onMatch]  A match ended (after its celebration) or a
+ *   new one started, was restarted or the game changed: show or hide a play-again prompt.
+ * @param {(shotId:number)=>boolean} [o.onSwing]   A new swing from either player. Return true to consume it
+ *   (e.g. it restarts a finished match) instead of passing it to the game.
  */
-export function createDisplay({frame,send,syncDeliver=false,audioEnabled=true,onAudioChange=()=>{},onWait=()=>{},onSelect=()=>{},onReady=()=>{},onTelemetry=null,query=''}){
- let selected=null,ready=false,revision=-1,latest=idle(),last=0,linked=false,hostSession=null,rtt=null;
+export function createDisplay({frame,send,syncDeliver=false,audioEnabled=true,onAudioChange=()=>{},onWait=()=>{},onSelect=()=>{},onReady=()=>{},onTelemetry=null,query='',onMatch=()=>{},onSwing=null}){
+ let selected=null,ready=false,revision=-1,latest=idle(),last=0,linked=false,hostSession=null,rtt=null,lastShot=null;
+ // Both players of a same-camera duel (`p2`) stop being live together.
+ const untracked=s=>({...s,tracked:false,...(s.p2?{p2:{...s.p2,tracked:false}}:{})});
  const options={};
  const audioPrefs={music:true,effects:true,muted:false};
  try{Object.assign(audioPrefs,JSON.parse(localStorage.getItem('motion-audio')||'{}'))}catch{}
@@ -43,7 +49,7 @@ export function createDisplay({frame,send,syncDeliver=false,audioEnabled=true,on
   if(syncDeliver){try{w.dispatchEvent(new MessageEvent('message',{data:{channel:'motion-games',packet:p},origin:location.origin,source:window}));return}catch{}}
   w.postMessage({channel:'motion-games',packet:p},location.origin)}
  function deliverOptions(){if(ready&&options[selected])deliver({type:'options',options:options[selected]})}
- function unload(){selected=null;ready=false;latest=idle();frame.src='about:blank';audio.setTheme('home')}
+ function unload(){selected=null;ready=false;latest=idle();lastShot=null;onMatch('reset');frame.src='about:blank';audio.setTheme('home')}
  // Same game on a new connection (e.g. the phone app restarted and its revision counter reset): adopt the
  // controller's revision without reloading, otherwise every later packet would be dropped as stale.
  // A null game means nothing is selected yet: show the waiting screen.
@@ -52,7 +58,7 @@ export function createDisplay({frame,send,syncDeliver=false,audioEnabled=true,on
   if(game==null){revision=rev;if(selected)unload();onWait('Choose a game on your phone','The TV will start it automatically.');return}
   if(!routes[game])return;
   if(game===selected){revision=rev;onSelect(game,false);return}
-  selected=game;audio.setTheme(game);audio.effect('ui','select',.45);revision=rev;ready=false;latest=idle();
+  onMatch('reset');selected=game;audio.setTheme(game);audio.effect('ui','select',.45);revision=rev;ready=false;latest=idle();
   const q=typeof query==='function'?query():query;frame.src=routes[game]+(q?'?'+q:'');onSelect(game,true);
  }
  addEventListener('message',e=>{if(e.source!==frame.contentWindow||e.origin!==location.origin||e.data?.channel!=='motion-games'||e.data.game!==selected)return;
@@ -60,10 +66,12 @@ export function createDisplay({frame,send,syncDeliver=false,audioEnabled=true,on
   if(e.data.type==='telemetry'){if(onTelemetry)onTelemetry(e.data.data);send({type:'telemetry',game:selected,data:e.data.data});return}
   if(e.data.type==='sound'){if(ready&&linked&&typeof e.data.kind==='string')audio.effect(selected,e.data.kind,Number(e.data.power));return}
   if(e.data.type==='audio-effects'){audio.setEffects(e.data.enabled===true);saveAudio();return}
+  if(e.data.type==='match-over'){if(ready)onMatch('over',typeof e.data.winner==='string'?e.data.winner:'');return}
+  if(e.data.type==='match-reset'){onMatch('reset');return}
   if(e.data.type!=='ready')return;ready=true;deliverOptions();deliver();deliver({type:'audio-state',...audio.status(),unlocked:audio.status().state==='running'});onReady(selected)});
  function connected(){linked=true;audio.setTheme(selected||'home');revision=-1;rtt=null}
  // Keep the game theme through a reconnect; only unload() returns to the home music.
- function disconnected(opened=true){linked=false;latest={...latest,tracked:false};deliver();
+ function disconnected(opened=true){linked=false;latest=untracked(latest);deliver();
   onWait(opened?'Disconnected · match paused':'Waiting for your phone…',opened?'Reconnecting to your phone…':'Open Motion Games on your phone, on the same Wi-Fi.')}
  function packet(d){
   if(!d||typeof d!=='object')return;
@@ -74,13 +82,19 @@ export function createDisplay({frame,send,syncDeliver=false,audioEnabled=true,on
    if(typeof d.hostSession==='string'&&d.hostSession!==hostSession){hostSession=d.hostSession;revision=-1;unload();for(const key of Object.keys(options))delete options[key]}
    select(d.game,d.revision);return
   }
-  if(d.type==='restart'){if(ready&&d.game===selected&&d.revision===revision)deliver({type:'restart'});return}
+  if(d.type==='restart'){if(ready&&d.game===selected&&d.revision===revision){onMatch('reset');deliver({type:'restart'})}return}
   // Pause and resume are local to the display; games that support them freeze their simulation.
   if(d.type==='pause'){if(ready&&d.game===selected)deliver({type:'pause',paused:d.paused===true});return}
-  if(d.type==='motion'&&d.game===selected&&d.revision===revision){last=performance.now();const {shot,...state}=d;latest=state;deliver(shot?{...d,net:rtt==null?0:rtt/2}:d)}
+  if(d.type==='motion'&&d.game===selected&&d.revision===revision){last=performance.now();const {shot,...state}=d;
+   // The remembered state is re-delivered on game reload, so it must not carry either player's swing.
+   if(state.p2&&typeof state.p2==='object'){const {shot:_,...p2}=state.p2;state.p2=p2}
+   latest=state;
+   const swung=shot||d.p2?.shot,shotId=swung?Math.max(Number(shot?.id)||0,Number(d.p2?.shot?.id)||0):null;
+   if(swung&&shotId!==lastShot){lastShot=shotId;if(onSwing&&onSwing(shotId)){deliver(state);return}}
+   deliver(swung?{...d,net:rtt==null?0:rtt/2}:d)}
  }
  // Input goes stale if the controller stops sending; the game then pauses rather than acting on old input.
- setInterval(()=>{if(linked&&performance.now()-last>700&&latest.tracked){latest={...latest,tracked:false};deliver()}},400);
+ setInterval(()=>{if(linked&&performance.now()-last>700&&(latest.tracked||latest.p2?.tracked)){latest=untracked(latest);deliver()}},400);
  return {
   audio,saveAudio,activate,packet,connected,disconnected,deliver,
   get selected(){return selected},get ready(){return ready},get linked(){return linked},get revision(){return revision},

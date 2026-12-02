@@ -70,6 +70,21 @@ void main() {
       expect(await reader.moveNext(),true);
       expect(jsonDecode(reader.current)['guard'],true);
       expect(jsonDecode(reader.current)['game'],'fight');
+      expect(jsonDecode(reader.current).containsKey('p2'),false);
+      // Same-camera duel: player 2 travels in the same packet with its own swing id.
+      server.motion(tracked:true,calibrated:true,x:.1,swing:.6,p2:(tracked:true,calibrated:true,x:-.4,swing:.9,swingAge:80,guard:false));
+      expect(await reader.moveNext(),true);
+      final duel=jsonDecode(reader.current);
+      expect(duel['p2']['x'],-.4);
+      expect(duel['p2']['shot']['power'],.9);
+      expect(duel['p2']['shot']['age'],80);
+      expect(duel['p2']['shot']['id'],greaterThan(duel['shot']['id']));
+      server.motion(tracked:true,calibrated:true,x:0,p2:(tracked:false,calibrated:true,x:0.0,swing:.9,swingAge:0,guard:true));
+      expect(await reader.moveNext(),true);
+      final lost=jsonDecode(reader.current)['p2'];
+      expect(lost['tracked'],false);
+      expect(lost['guard'],false);
+      expect(lost.containsKey('shot'),false);
       expect(server.connected,true);
     } finally {
       await reader?.cancel();

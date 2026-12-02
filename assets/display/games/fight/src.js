@@ -15,8 +15,13 @@ const fill=new THREE.DirectionalLight(0xd9eaff,.8);fill.position.set(5,4,-4);sce
 const loader=new GLTFLoader(), players=[], keys=new Set(), ext=[{},{}], effects=[];
 const config=[{name:'Axe knight',url:'axe-knight',color:0x60baff,keys:{left:'KeyA',right:'KeyD',attack:'KeyW',guard:'KeyS',dodge:'KeyQ'}},{name:'Sword knight',url:'sword-knight',color:0xffbd54,keys:{left:'ArrowLeft',right:'ArrowRight',attack:'ArrowUp',guard:'ArrowDown',dodge:'Slash'}}];
 const manualTest=new URLSearchParams(location.search).has('test');
-let paused=false,cameraMove=null;
-let cameraLive=false,practice=false,cameraX=0,cameraGuard=false,attackPending=null,lastShot=0,cpu=true,aiClock=0,aiAction={},aiAttack=false;let phase='loading',phaseTime=0,remaining=60,round=1,wins=[0,0],last=performance.now(),ready=false,lastCount=0;
+// Camera state per knight. Player 2 is camera-controlled only in a same-camera duel (packets carry `p2`).
+// `move` (desktop webcam): advance / retreat / neutral relative to the opponent instead of a position.
+const idleCam=()=>({live:false,x:0,move:null,guard:false,pending:null,lastShot:0});
+const cam=[idleCam(),idleCam()];let duel=false;
+const inputLive=()=>cam[0].live&&(!duel||cam[1].live);
+let paused=false,practice=false;
+let cpu=true,aiClock=0,aiAction={},aiAttack=false;let phase='loading',phaseTime=0,remaining=60,round=1,wins=[0,0],last=performance.now(),ready=false,lastCount=0;
 const gameSound=gameAudio('fight',{test:manualTest});
 const sound=(kind,power=.65)=>gameSound.effect(kind,power);
 const unlock=()=>gameSound.unlock();
@@ -54,19 +59,23 @@ function setState(p,s,t=0){p.state=s;p.time=t;p.hit=false;play(p,s,s==='idle'||s
 function inputs(i){
  const k=config[i].keys,x=ext[i],p=players[i],other=players[1-i];
  const keyboard=Object.fromEntries(Object.keys(k).map(a=>[a,keys.has(k[a])||!!x[a]]));
- if(i===0&&cameraLive){
-  // Relative control (desktop webcam): advance toward / retreat from the opponent. Otherwise the
-  // calibrated side-step position maps onto the arena (phone).
-  const dir=cameraMove==='advance'?p.face:cameraMove==='retreat'?-p.face:0;
-  const target=cameraMove?undefined:THREE.MathUtils.clamp(-1.8+cameraX*4.0,-2.75,2.75),delta=cameraMove?dir:target-p.x;
+ const c=cam[i];
+ if(c.live&&(i===0||duel)){
+  // Each player's calibrated spot maps to their knight's starting position (phone). With relative control
+  // (desktop webcam) the player advances toward or retreats from the opponent instead.
+  const dir=c.move==='advance'?p.face:c.move==='retreat'?-p.face:0;
+  const target=c.move?undefined:THREE.MathUtils.clamp((i===0?-1.8:1.8)+c.x*4.0,-2.75,2.75),delta=c.move?dir:target-p.x;
   // A camera swing made during the recovery after a strike starts the next swing at once (natural
   // combos); one made earlier, or during a dodge or reaction, waits until the knight is free.
   const free=!['attack','dodge','hit_reaction','defeat'].includes(p.state)||p.state==='attack'&&p.time<=COMBO_RECOVERY;
-  if(attackPending&&performance.now()-attackPending.at>900)attackPending=null;
-  const shot=free?attackPending:null;if(shot)attackPending=null;
-  return {...keyboard,left:delta<-.10,right:delta>.10,target,attack:!!shot||keyboard.attack,combo:!!shot,guard:cameraGuard&&!shot||keyboard.guard,power:shot?.power??.65};
+  if(c.pending&&performance.now()-c.pending.at>900)c.pending=null;
+  const shot=free?c.pending:null;if(shot)c.pending=null;
+  // Hysteresis: start walking only for a clear step, then keep going until the knight is on target.
+  // A single threshold made tracking noise flick the knight between walking and idle.
+  const dead=p.state==='run'||p.state==='retreat'?.04:.16;
+  return {...keyboard,left:delta<-dead,right:delta>dead,target,attack:!!shot||keyboard.attack,combo:!!shot,guard:c.guard&&!shot||keyboard.guard,power:shot?.power??.65,lag:shot?shot.age+performance.now()-shot.at:undefined};
  }
- if(i===1&&cpu){
+ if(i===1&&cpu&&!duel){
   const gap=Math.abs(other.x-p.x);
   const move=gap>1.60;
   const attack=aiAction.attack===true;aiAction.attack=false;
@@ -82,22 +91,43 @@ addEventListener('message',e=>{
  if(d?.type==='pause'){paused=d.paused===true;keys.clear();return}
  if(d?.type==='options'){if(typeof d.options?.practice==='boolean')practice=d.options.practice;if(typeof d.options?.cpu==='boolean'&&d.options.cpu!==cpu){cpu=d.options.cpu;aiAction={};$('opponent').textContent=cpu?'Use keyboard P2':'Use CPU P2'}return}
  if(d?.type!=='motion')return;
- cameraLive=d.tracked===true&&d.calibrated===true;cameraX=Number(d.x)||0;cameraMove=['advance','retreat','neutral'].includes(d.move)?d.move:null;cameraGuard=cameraLive&&d.guard===true;
- if(!cameraLive){attackPending=null;ext[0]={}}
- else if(d.shot&&d.shot.id>lastShot){lastShot=d.shot.id;attackPending={power:THREE.MathUtils.clamp(Number(d.shot.power)||.65,.15,1),at:performance.now()}}
- $('motionStatus').textContent=cameraLive?'LIVE · '+(cameraGuard?'Shield raised':'Camera controls'):'Tracking paused · return to frame';
+ const wasDuel=duel;duel=!!d.p2&&typeof d.p2==='object';
+ take(0,d);
+ if(duel)take(1,d.p2);else{const last=cam[1].lastShot;cam[1]=idleCam();cam[1].lastShot=last}
+ if(duel!==wasDuel){aiAction={};$('opponent').hidden=duel}
+ const status=c=>c.live?(c.guard?'Shield raised':'Ready'):'return to frame';
+ $('motionStatus').textContent=duel?(inputLive()?'DUEL · ':'Duel paused · ')+'P1 '+status(cam[0])+' · P2 '+status(cam[1]):cam[0].live?'LIVE · '+(cam[0].guard?'Shield raised':'Camera controls'):'Tracking paused · return to frame';
 });
+function take(i,s){
+ const c=cam[i];c.live=s.tracked===true&&s.calibrated===true;c.x=Number(s.x)||0;c.move=['advance','retreat','neutral'].includes(s.move)?s.move:null;c.guard=c.live&&s.guard===true;
+ if(!c.live){c.pending=null;ext[i]={}}
+ else if(s.shot&&s.shot.id>c.lastShot){c.lastShot=s.shot.id;c.pending={power:THREE.MathUtils.clamp(Number(s.shot.power)||.65,.15,1),age:Math.max(0,Number(s.shot.age)||0),at:performance.now()}}
+}
 
-function resetRound(){remaining=60;players.forEach((p,i)=>{p.hp=100;p.x=i===0?-1.8:1.8;p.face=i===0?1:-1;p.guard=false;p.held={};p.shake=0;p.blockRecoil=0;setState(p,'idle');p.root.position.set(p.x,0,0);p.model.rotation.y=p.face*Math.PI/2});phase='countdown';phaseTime=3;lastCount=0;attackPending=null;$('notice').textContent='3';$('round').textContent='ROUND '+round;updateHUD()}
-function resetMatch(){wins=[0,0];round=1;resetRound()}
+function resetRound(){remaining=60;players.forEach((p,i)=>{p.hp=100;p.x=i===0?-1.8:1.8;p.face=i===0?1:-1;p.guard=false;p.held={};p.shake=0;p.blockRecoil=0;setState(p,'idle');p.root.position.set(p.x,0,0);p.model.rotation.y=p.face*Math.PI/2});phase='countdown';phaseTime=3;lastCount=0;cam.forEach(c=>c.pending=null);$('notice').textContent='3';$('round').textContent='ROUND '+round;updateHUD()}
+// After the champion celebration the TV shell offers a play-again popup.
+let overTimer=0;const post=m=>{if(parent!==window)parent.postMessage({channel:'motion-games',game:'fight',...m},location.origin)};
+function matchOver(winner){clearTimeout(overTimer);overTimer=setTimeout(()=>{if(phase==='match')post({type:'match-over',winner})},2500)}
+function resetMatch(){clearTimeout(overTimer);post({type:'match-reset'});wins=[0,0];round=1;resetRound()}
 function updateHUD(){players.forEach((p,i)=>{$('hp'+i).style.width=p.hp+'%';$('wins'+i).textContent=wins[i];$('state'+i).textContent=p.state==='guard'?'SHIELD READY':p.state.replace('_',' ').toUpperCase()});$('clock').textContent=Math.ceil(remaining)}
 function spark(x,blocked){const group=new THREE.Group();group.position.set(x,1.05,.25);for(let i=0;i<9;i++){const m=new THREE.Mesh(new THREE.SphereGeometry(.055,6,5),new THREE.MeshBasicMaterial({color:blocked?0x81d7ff:0xffe295}));m.userData.v=new THREE.Vector3(Math.cos(i*2.4)*2,Math.sin(i*2.4)*2,.3);group.add(m)}scene.add(group);effects.push({group,t:.28})}
 function endRound(winner){phase='end';phaseTime=3; if(winner!==null){wins[winner]++;if(players[1-winner].hp<=0)setState(players[1-winner],'defeat',3);setState(players[winner],'idle');sound(wins[winner]>=2?'win':'round')}if(winner===null)sound('draw');$('notice').textContent=winner===null?'DRAW':config[winner].name.toUpperCase()+' WINS!';updateHUD()}
 // Weapon reach measured from evaluated Blender mesh during the strike, in arena units.
 // A 2.5D body envelope accounts for the opponent's torso and armour.
 const attackReachProfiles=[[[0.333333, 0.3821], [0.366667, 0.7538], [0.4, 1.9984], [0.433333, 1.9252], [0.466667, 1.372], [0.5, 0.8322]], [[0.333333, 0.2913], [0.366667, 0.7037], [0.4, 2.0984], [0.433333, 2.1152], [0.466667, 0.97], [0.5, 0.8638]]];
-// Seconds left in a 1 s swing once the strike (0.33–0.5 s) is over: the recovery a camera combo may cut.
+// A camera slash reaches the TV after pose detection and Wi-Fi delay, and the blade only connects about
+// 0.38 s into the clip. Start that swing part-way through its wind-up (by the measured lag) and play it a
+// little faster so the clash and its sound land close to the player's real arm motion.
+const cameraAttackRate=1.2,maxAttackSkip=.18;
+// Swing time left (p.time runs 1 to 0) once the strike (0.33–0.5 s) is over: the recovery a camera combo may cut.
 const COMBO_RECOVERY=.45;
+function startAttack(p,a){
+ p.attackPower=a.power??.65;setState(p,'attack',1);
+ const live=a.lag!==undefined,skip=live?THREE.MathUtils.clamp(a.lag/1000,0,maxAttackSkip):0;
+ p.attackRate=live?cameraAttackRate:1;p.time=1-skip;
+ if(p.current){p.current.time=skip;p.current.setEffectiveTimeScale(p.attackRate)}
+ sound('swing',p.attackPower);
+}
 function strikeReach(p,t){
  const a=attackReachProfiles[p.i];
  if(t<a[0][0]||t>a[a.length-1][0])return 0;
@@ -109,14 +139,14 @@ function strikeReach(p,t){
 }
 function update(dt){if(!ready)return;
  // Without live tracking the match waits, but the scene keeps animating so a restart shows at once.
- if(!cameraLive){}
+ if(!inputLive()){}
  else if(phase==='countdown'){phaseTime-=dt;const count=Math.ceil(phaseTime);$('notice').textContent=phaseTime>0?count:'GO!';if(phaseTime<=0){sound('go');phase='fight';phaseTime=.65}else if(count!==lastCount){lastCount=count;sound('count')}}
  else if(phase==='fight'){phaseTime-=dt;if(phaseTime<=0)$('notice').textContent='';if(!practice)remaining=Math.max(0,remaining-dt);
- aiClock-=dt;if(cpu&&aiClock<=0){const p=players[1],o=players[0],gap=Math.abs(p.x-o.x);aiClock=.25+Math.random()*.3;aiAction={guard:o.state==='attack'&&gap<2.2&&Math.random()<.65,attack:gap<1.9&&p.state!=='attack'&&Math.random()<.65}}const commands=players.map(p=>inputs(p.i));const hits=[];
+ aiClock-=dt;if(cpu&&!duel&&aiClock<=0){const p=players[1],o=players[0],gap=Math.abs(p.x-o.x);aiClock=.25+Math.random()*.3;aiAction={guard:o.state==='attack'&&gap<2.2&&Math.random()<.65,attack:gap<1.9&&p.state!=='attack'&&Math.random()<.65}}const commands=players.map(p=>inputs(p.i));const hits=[];
  players.forEach((p,i)=>{const a=commands[i],other=players[1-i];p.face=other.x>=p.x?1:-1;const chain=a.combo&&p.state==='attack'&&p.time<=COMBO_RECOVERY,locked=!chain&&['attack','dodge','hit_reaction','defeat'].includes(p.state);p.guard=false;
- if(locked){p.time-=dt;if(p.state==='attack'&&!p.hit){const reach=strikeReach(p,1-p.time);if(reach>0&&Math.abs(p.x-other.x)<=reach&&other.state!=='dodge'){p.hit=true;hits.push([p,other])}}
+ if(locked){p.time-=dt*(p.state==='attack'?p.attackRate||1:1);if(p.state==='attack'&&!p.hit){const reach=strikeReach(p,1-p.time);if(reach>0&&Math.abs(p.x-other.x)<=reach&&other.state!=='dodge'){p.hit=true;hits.push([p,other])}}
  if(p.state==='dodge'&&p.time>.9)p.x-=p.face*dt*1.45;if(p.time<=0&&p.state!=='defeat')setState(p,'idle')}
- else if(a.attack&&!p.held.attack){p.attackPower=a.power??.65;setState(p,'attack',1);sound('swing',p.attackPower)}
+ else if(a.attack&&!p.held.attack)startAttack(p,a)
  else if(a.dodge&&!p.held.dodge){setState(p,'dodge',1.45);sound('dodge')}
  else if(a.guard){p.guard=true;if(p.state!=='guard')setState(p,'guard')}
  else {const v=(a.right?1:0)-(a.left?1:0);const backwards=v*p.face<0;const target=backwards?'retreat':'run';const speed=backwards?.90:1.65;const travel=a.target===undefined?speed*dt:Math.min(speed*dt,Math.abs(a.target-p.x));const nextX=THREE.MathUtils.clamp(p.x+v*travel,-2.75,2.75);if(v&&Math.abs(nextX-p.x)>1e-6&&(!(!backwards&&Math.abs(other.x-p.x)<=.801))){p.x=nextX;if(p.state!==target)setState(p,target)}else if(p.state!=='idle')setState(p,'idle')}
@@ -124,11 +154,11 @@ function update(dt){if(!ready)return;
  for(const [p,o] of hits){const blocked=o.guard;const damage=Math.round(6+14*(p.attackPower??.43));if(!practice)o.hp=Math.max(0,o.hp-(blocked?Math.max(1,Math.round(damage*.25)):damage));o.x=THREE.MathUtils.clamp(o.x+p.face*(blocked?.08:.28),-2.75,2.75);if(blocked){play(o,'block_impact');o.blockRecoil=.33}else{setState(o,'hit_reaction',.7);o.shake=.18}spark(o.x-p.face*.24,blocked);sound(blocked?'block':'hit',p.attackPower??.43)}
  const l=players[0],r=players[1];if(r.x-l.x<.8){let m=(l.x+r.x)/2;l.x=Math.max(-2.75,m-.4);r.x=Math.min(2.75,m+.4);if(r.x-l.x<.8){if(l.x===-2.75)r.x=l.x+.8;else l.x=r.x-.8}}
  if(l.hp<=0||r.hp<=0||remaining<=0)endRound(l.hp===r.hp?null:l.hp>r.hp?0:1);
- }else if(phase==='end'){phaseTime-=dt;if(phaseTime<=0){if(Math.max(...wins)>=2){phase='match';$('notice').textContent=config[wins[0]>wins[1]?0:1].name.toUpperCase()+'\nCHAMPION!'}else{round++;resetRound()}}}
+ }else if(phase==='end'){phaseTime-=dt;if(phaseTime<=0){if(Math.max(...wins)>=2){phase='match';const champ=config[wins[0]>wins[1]?0:1].name;$('notice').textContent=champ.toUpperCase()+'\nCHAMPION!';matchOver(champ+' is the champion!')}else{round++;resetRound()}}}
  players.forEach(p=>{p.blockRecoil=Math.max(0,p.blockRecoil-dt);const recoil=p.blockRecoil/.33;p.root.position.x=p.x-p.face*.085*Math.sin(Math.PI*recoil);p.model.rotation.y=p.face*Math.PI/2;p.mixer.update(dt);p.shake=Math.max(0,p.shake-dt);p.root.position.z=p.shake?Math.sin(p.shake*90)*.06:0});
  for(let i=effects.length-1;i>=0;i--){const e=effects[i];e.t-=dt;e.group.children.forEach(m=>{m.position.addScaledVector(m.userData.v,dt);m.scale.setScalar(Math.max(0,e.t/.28))});if(e.t<=0){scene.remove(e.group);e.group.children.forEach(m=>{m.geometry.dispose();m.material.dispose()});effects.splice(i,1)}}updateHUD()
 }
-window.fightController={setInput(player,input){if(player!==0&&player!==1)return false;ext[player]=Object.fromEntries(['left','right','attack','guard','dodge'].map(k=>[k,!!input[k]]));return true},clear(player){ext[player]={}},state(){return {ready,paused,cameraMove,phase,remaining,round,cameraLive,cpu,wins:[...wins],players:players.map(p=>({hp:p.hp,x:p.x,state:p.state,clip:p.current?.getClip().name,animationTime:p.current?.time,animations:Object.keys(p.actions)}))}},restart(){if(ready)resetMatch()}};
+window.fightController={setInput(player,input){if(player!==0&&player!==1)return false;ext[player]=Object.fromEntries(['left','right','attack','guard','dodge'].map(k=>[k,!!input[k]]));return true},clear(player){ext[player]={}},state(){return {ready,paused,cameraMove:cam[0].move,phase,remaining,round,cameraLive:cam[0].live,duel,p2Live:cam[1].live,cpu,wins:[...wins],players:players.map(p=>({hp:p.hp,x:p.x,state:p.state,clip:p.current?.getClip().name,animationTime:p.current?.time,animations:Object.keys(p.actions)}))}},restart(){if(ready)resetMatch()}};
 async function init(){try{const [arena,...fighters]=await Promise.all([loader.loadAsync('./assets/arenas/medieval-village.glb'),...config.map(c=>loader.loadAsync('./assets/characters/'+c.url+'.glb'))]);scene.add(arena.scene);fighters.forEach((g,i)=>players.push(makePlayer(g,i)));ready=true;resetMatch();parent.postMessage({channel:'motion-games',type:'ready',game:'fight'},location.origin)}catch(e){console.error(e);$('notice').textContent='Unable to load arena.\nCheck local assets.'}}
 if(manualTest)window.fightController.advance=(seconds)=>{for(let i=0;i<Math.ceil(seconds*60);i++)update(1/60);renderer.render(scene,camera);return window.fightController.state()};
 let lastRender=0;

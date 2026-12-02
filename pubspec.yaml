@@ -76,6 +76,7 @@ flutter:
     - assets/display/games/brawl/assets/audio/
     - assets/display/games/brawl/assets/portraits/
     - assets/display/games/tennis/assets/
+    - assets/display/sounds/
     - assets/display/vendor/three/
     - assets/display/vendor/three/build/
     - assets/display/vendor/three/examples/jsm/loaders/

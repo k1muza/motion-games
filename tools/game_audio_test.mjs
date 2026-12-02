@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const source=readFileSync(new URL('../assets/display/audio.js',import.meta.url),'utf8');
-const {renderEffect,effectNames,musicStep,createGameAudio}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+const {renderEffect,effectNames,musicStep,createGameAudio,recordings,tracks,prepareRecording}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
 test('all sounds contain bounded nonzero PCM and clean start/end',()=>{
  for(const name of effectNames){
   const pcm=renderEffect(name);
@@ -65,5 +65,57 @@ test('one context, event playback, independent mixing and lifecycle',async()=>{
   a.setTheme('fight');assert.equal(a.status().theme,'fight');assert.equal(contexts,1);
   a.setMusic(false);a.setEffects(true);before=bufferStarts;a.effect('fight','block');assert.equal(bufferStarts,before+1);
   a.setActive(false);before=bufferStarts;a.effect('fight','hit');assert.equal(bufferStarts,before);
+ }finally{a.dispose()}
+});
+test('sword swing peaks early so it is heard with the blade, not after it',()=>{
+ for(const variant of [0,1,2]){
+  const pcm=renderEffect('fight.swing',24000,variant);let peak=0,at=0;
+  pcm.forEach((v,i)=>{if(Math.abs(v)>peak){peak=Math.abs(v);at=i}});
+  assert.ok(at/pcm.length<.4,'swing peak at '+(at/pcm.length).toFixed(2));
+ }
+ assert.notDeepEqual(renderEffect('music.hat'),renderEffect('fight.swing').subarray(0,renderEffect('music.hat').length));
+});
+test('every recording maps to a real event and a bundled file',async()=>{
+ const {existsSync}=await import('node:fs');
+ for(const [name,{files,gain}] of Object.entries(recordings)){
+  assert.ok(effectNames.includes(name),name);assert.ok(files.length>0&&gain>0&&gain<=1.2,name);
+  for(const f of files)assert.ok(existsSync(new URL('../assets/display/sounds/'+f,import.meta.url)),f);
+ }
+ for(const f of Object.values(tracks))assert.ok(existsSync(new URL('../assets/display/sounds/'+f,import.meta.url)),f);
+});
+test('recordings skip leading silence and are levelled',()=>{
+ const rate=1000,pcm=new Float32Array(500);for(let i=200;i<300;i++)pcm[i]=.5*Math.sin(i);
+ const fx=prepareRecording(pcm,rate);
+ assert.ok(fx.offset>.18&&fx.offset<=.2,'starts just before the sound: '+fx.offset);
+ assert.ok(Math.abs(fx.norm*.5-.9)<.05,'peak levelled to .9');
+ const song=prepareRecording(pcm,rate,{loop:true});
+ assert.ok(song.offset>=.2&&song.end<=.3,'loop trimmed to the audible part');
+ assert.equal(prepareRecording(new Float32Array(100),rate),null);
+});
+test('recorded effects and loops replace procedural ones once decoded, with fallback before',async()=>{
+ const played=[];const param=()=>({value:0,cancelScheduledValues(){},setTargetAtTime(v){this.value=v},setValueAtTime(v){this.value=v},exponentialRampToValueAtTime(v){this.value=v}});
+ function node(){return {frequency:param(),gain:param(),playbackRate:param(),connect(){},disconnect(){},start(at,offset){played.push({buffer:this.buffer,offset,loop:this.loop})},stop(){this.onended?.()}}}
+ const decoded=name=>({name,sampleRate:1000,getChannelData:()=>{const a=new Float32Array(400);for(let i=100;i<300;i++)a[i]=.4*Math.sin(i);return a}});
+ class FakeContext{
+  constructor(){this.state='running';this.currentTime=0;this.destination={}}
+  createGain(){return node()}createOscillator(){return node()}createBufferSource(){return node()}
+  createDynamicsCompressor(){return {...node(),threshold:param(),knee:param(),ratio:param(),attack:param(),release:param()}}
+  createBuffer(){return {procedural:true,copyToChannel(){}}}
+  decodeAudioData(data){return Promise.resolve(decoded(data.file))}
+  addEventListener(){}async close(){}
+ }
+ let release;const gate=new Promise(r=>release=r);
+ const a=createGameAudio({AudioContextClass:FakeContext,load:async file=>{await gate;return {file}}});
+ try{
+  await a.unlock();a.setTheme('fight');
+  played.length=0;a.effect('fight','block');
+  assert.equal(played.at(-1).buffer.procedural,true,'procedural fallback while loading');
+  release();await new Promise(r=>setTimeout(r,10));
+  assert.ok(a.status().recorded>=Object.keys(recordings).length-1);
+  assert.ok(played.some(p=>p.loop&&p.buffer.name===tracks.fight),'battle loop started');
+  played.length=0;a.effect('fight','block');a.effect('fight','block');
+  assert.ok(played.every(p=>/fight-block-\d\.ogg/.test(p.buffer.name)&&p.offset>.09),'recorded clash variants, trimmed');
+  assert.notEqual(played[0].buffer.name,played[1].buffer.name,'variants rotate');
+  played.length=0;a.effect('fight','count');assert.equal(played.at(-1).buffer.procedural,true,'countdown stays procedural');
  }finally{a.dispose()}
 });

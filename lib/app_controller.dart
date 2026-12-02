@@ -6,6 +6,7 @@ import 'cast/cast.dart';
 import 'cast/cast_discovery.dart';
 import 'cast/cast_session_io.dart';
 import 'cast/cast_store.dart';
+import 'duel_tracker.dart';
 import 'games.dart';
 import 'guard_engine.dart';
 import 'motion/motion_profile.dart';
@@ -19,6 +20,14 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   static const _camera = MethodChannel('smash/camera'), _events = EventChannel('smash/pose');
 
   final engine = PoseEngine(), guardEngine = GuardEngine(), server = DisplayServer();
+
+  /// Same-camera duel (Little Knights, KayKit Brawl): a second person tracked by the same phone controls player 2.
+  final engine2 = PoseEngine(), guardEngine2 = GuardEngine(), duelTracker = DuelTracker();
+  static const duelGames = {'fight', 'brawl'};
+  bool duel = false;
+  bool get supportsDuel => duelGames.contains(server.game);
+  bool get duelActive => duel && supportsDuel;
+  Motion motion2 = const Motion();
   final _castStore = CastSessionStore();
   late final IoCastController cast = IoCastController(feed: server, discovery: PlatformCastDiscovery(), store: _castStore);
   Future<void> _recoverCast() async {
@@ -93,11 +102,14 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       notifyListeners();
     });
     _watchdog = Timer.periodic(const Duration(milliseconds: 150), (_) {
-      if (mode == ControlMode.motion && running && _clock.elapsedMilliseconds - _lastFrame > 450 && motion.tracked) {
+      if (mode == ControlMode.motion && running && _clock.elapsedMilliseconds - _lastFrame > 450 && (motion.tracked || motion2.tracked)) {
         engine.lost();
         guardEngine.reset();
+        engine2.lost();
+        guardEngine2.reset();
         motion = Motion(calibrated: engine.calibrated);
-        server.motion(tracked: false, calibrated: engine.calibrated, x: 0);
+        motion2 = Motion(calibrated: engine2.calibrated);
+        _sendIdle(calibrated: engine.calibrated, calibrated2: engine2.calibrated);
         notifyListeners();
       }
     });
@@ -111,7 +123,54 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
 
   // Family play needs only the upper body and accepts either arm; Advanced keeps full-body position play.
   // Little Knights accepts sword slashes in any direction and repeated swings without a pause.
-  void _configureEngine() => MotionProfile.forGame(game.id, assisted: assisted).applyTo(engine);
+  void _configureEngine() {
+    // Per-game recognition shared with the Windows app (lib/motion/motion_profile.dart).
+    MotionProfile.forGame(game.id, assisted: assisted).applyTo(engine);
+    // Two-person tracking drops a player for a frame or two at a time and each person is smaller in
+    // the frame (noisier): hold positions through drop-outs and smooth movement a little more.
+    engine.holdMs = duelActive ? duelHoldMs : 0;
+    engine.smoothing = duelActive ? .10 : .055;
+    _syncEngine2();
+  }
+
+  static const duelHoldMs = 450;
+
+  // Player 2 shares player 1's settings. Two people cannot share one sword-hand choice, so a duel
+  // accepts slashes from either arm.
+  void _syncEngine2() {
+    engine2
+      ..requirePosition = engine.requirePosition
+      ..anyHand = engine.anyHand || duelActive
+      ..fastConfirm = engine.fastConfirm
+      ..anyDirection = engine.anyDirection
+      ..rearmMs = engine.rearmMs
+      ..holdMs = engine.holdMs
+      ..smoothing = engine.smoothing
+      ..rightHand = engine.rightHand
+      ..mirror = engine.mirror
+      ..depth = engine.depth
+      ..movementSensitivity = engine.movementSensitivity
+      ..swingSensitivity = engine.swingSensitivity;
+    duelTracker.mirror = engine.mirror;
+  }
+
+  /// No tracked body. In a duel player 2's slot stays present, so the TV keeps CPU control off.
+  void _sendIdle({bool calibrated = false, bool calibrated2 = false}) => server.motion(
+      tracked: false, calibrated: calibrated, x: 0,
+      p2: duelActive ? (tracked: false, calibrated: calibrated2, x: 0.0, swing: null, swingAge: 0, guard: false) : null);
+
+  int get _poseCount => duelActive ? 2 : 1;
+
+  /// Track two people with the one camera so a second player controls the other knight.
+  Future<void> setDuel(bool value) async {
+    if (value == duel) return;
+    final before = _poseCount;
+    duel = value;
+    _configureEngine();
+    notifyListeners();
+    if (_poseCount != before) await _restartCamera();
+    if (!running) _sendIdle();
+  }
 
   void setTennisStyle(String style) {
     if (!['family', 'advanced'].contains(style) || style == tennisStyle) return;
@@ -153,14 +212,22 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     if (server.gameSelected && id == server.game) return;
     engine.lost();
     guardEngine.reset();
+    engine2.lost();
+    guardEngine2.reset();
     swings = 0;
     touchX = 0;
     touchZ = 0;
     touchGuard = false;
+    final poses = _poseCount;
     server.selectGame(id);
     final before = engine.requirePosition;
     _configureEngine();
-    if (running && engine.requirePosition != before) calibrate();
+    // Duels are Little Knights only: switching game changes how many people the camera tracks.
+    if (running && _poseCount != poses) {
+      unawaited(_restartCamera());
+    } else if (running && engine.requirePosition != before) {
+      calibrate();
+    }
     notifyListeners();
   }
 
@@ -201,13 +268,18 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   int get calibrationSecondsLeft => ((calibrationAt - _clock.elapsedMilliseconds) / 1000).ceil().clamp(0, 5);
-  bool get live => motion.calibrated && motion.tracked;
+  bool get live => motion.calibrated && motion.tracked && (!duelActive || (motion2.calibrated && motion2.tracked));
 
   String get motionStatus {
     if (starting) return 'Starting camera…';
     if (!running) return error.isNotEmpty ? 'Camera stopped' : 'Camera off';
     final left = calibrationSecondsLeft;
-    if (left > 0) return 'Get into position · ${left}s';
+    if (left > 0) return duelActive ? 'Both players into position · ${left}s' : 'Get into position · ${left}s';
+    if (duelActive) {
+      String player(Motion m) => !m.tracked ? 'step into frame' : !m.calibrated ? 'hold still ${(m.progress * 100).round()}%' : 'ready';
+      if (!live) return 'Left: ${player(motion)} · Right: ${player(motion2)}';
+      return server.connected ? 'Both live · duel on TV' : 'Both calibrated · connect your TV';
+    }
     if (!motion.tracked) return engine.requirePosition ? 'Show both shoulders and hips' : 'Face the camera · show your shoulders';
     if (!motion.calibrated) return engine.requirePosition ? 'Hold still · ${(motion.progress * 100).round()}%' : 'Found you…';
     return server.connected ? 'Live · playing on TV' : 'Calibrated · connect your TV';
@@ -227,16 +299,32 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
           _fpsCount = 0;
         }
         latency = latency == 0 ? f.latency.toDouble() : latency * .85 + f.latency * .15;
-        motion = engine.update(f, allowCalibration: now >= calibrationAt);
+        final duelling = duelActive;
+        final split = duelling ? duelTracker.split(f) : null;
+        final f1 = split?[0] ?? f;
+        motion = engine.update(f1, allowCalibration: now >= calibrationAt);
         frame = f;
-        if (motion.swing != null) {
+        void count(Motion m) {
+          if (m.swing == null) return;
           swings++;
-          lastSwingLag = motion.swingLagMs;
-          lastSwingDetect = motion.swingDetectMs;
+          lastSwingLag = m.swingLagMs;
+          lastSwingDetect = m.swingDetectMs;
           swingDetectAvg = swingDetectAvg == 0 ? lastSwingDetect.toDouble() : swingDetectAvg * .8 + lastSwingDetect * .2;
         }
-        final guard = game.hasGuard &&
-            guardEngine.update(f, rightHand: engine.rightHand, tracked: motion.tracked && motion.calibrated);
+        count(motion);
+        // While a player's position is held through a tracking drop-out, keep their shield as it was.
+        final guard = _guard1 = game.hasGuard &&
+            (engine.holding ? _guard1 : guardEngine.update(f1, rightHand: engine.rightHand, tracked: motion.tracked && motion.calibrated));
+        ({bool tracked, bool calibrated, double x, double? swing, int swingAge, bool guard})? p2;
+        if (split != null) {
+          motion2 = engine2.update(split[1], allowCalibration: now >= calibrationAt);
+          count(motion2);
+          final guard2 = _guard2 = engine2.holding
+              ? _guard2
+              : guardEngine2.update(split[1], rightHand: engine2.rightHand, tracked: motion2.tracked && motion2.calibrated);
+          p2 = (tracked: motion2.tracked, calibrated: motion2.calibrated, x: motion2.x, swing: motion2.swing,
+              swingAge: motion2.swingLagMs + (_clock.elapsedMilliseconds - now), guard: guard2);
+        }
         server.motion(
             tracked: motion.tracked,
             calibrated: motion.calibrated,
@@ -244,8 +332,9 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
             z: game.hasDepth && engine.depth ? motion.z : null,
             swing: motion.swing,
             swingAge: motion.swingLagMs + (_clock.elapsedMilliseconds - now),
-            guard: guard);
-        if (now - _lastUi >= 80 || motion.swing != null) {
+            guard: guard,
+            p2: p2);
+        if (now - _lastUi >= 80 || motion.swing != null || motion2.swing != null) {
           _lastUi = now;
           notifyListeners();
         }
@@ -266,12 +355,24 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
         break;
       case 'stopped':
         running = false;
-        motion = const Motion();
-        engine.reset();
-        if (mode == ControlMode.motion) server.motion(tracked: false, calibrated: false, x: 0);
+        _resetPlayers();
+        if (mode == ControlMode.motion) _sendIdle();
         notifyListeners();
         break;
     }
+  }
+
+  bool _guard1 = false, _guard2 = false;
+
+  void _resetPlayers() {
+    _guard1 = _guard2 = false;
+    engine.reset();
+    guardEngine.reset();
+    engine2.reset();
+    guardEngine2.reset();
+    duelTracker.reset();
+    motion = const Motion();
+    motion2 = const Motion();
   }
 
   Future<void> startCamera() async {
@@ -281,7 +382,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
     try {
       perf = {};
-      delegate = await _camera.invokeMethod<String>('start', {'front': front, 'gpu': gpu, 'width': cameraWidth, 'preview': cameraPreview, 'video': videoMode, 'fixedFps': fixedFps}) ?? 'CPU';
+      delegate = await _camera.invokeMethod<String>('start', {'front': front, 'gpu': gpu, 'width': cameraWidth, 'preview': cameraPreview, 'video': videoMode, 'fixedFps': fixedFps, 'poses': _poseCount}) ?? 'CPU';
       running = true;
       _fpsStart = _clock.elapsedMilliseconds;
       _fpsCount = 0;
@@ -300,11 +401,9 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> stopCamera() async {
     final wasRunning = running;
     running = false;
-    engine.reset();
-    guardEngine.reset();
+    _resetPlayers();
     frame = null;
-    motion = const Motion();
-    if (mode == ControlMode.motion) server.motion(tracked: false, calibrated: false, x: 0);
+    if (mode == ControlMode.motion) _sendIdle();
     if (wasRunning) {
       try {
         await _camera.invokeMethod<void>('stop');
@@ -321,13 +420,11 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void calibrate() {
-    engine.reset();
-    guardEngine.reset();
-    motion = const Motion();
+    _resetPlayers();
     // Family play has no position baseline to capture, only a moment to step back from the phone.
     calibrationAt = _clock.elapsedMilliseconds + (assisted ? 1500 : 5000);
     _lastFrame = _clock.elapsedMilliseconds;
-    server.motion(tracked: false, calibrated: false, x: 0);
+    _sendIdle();
     notifyListeners();
   }
 
@@ -369,22 +466,26 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
 
   void setRightHand(bool value) {
     engine.rightHand = value;
+    _syncEngine2();
     if (running) calibrate();
     notifyListeners();
   }
 
   void setDepth(bool value) {
     engine.depth = value;
+    _syncEngine2();
     notifyListeners();
   }
 
   void setMovementSensitivity(double v) {
     engine.movementSensitivity = v;
+    _syncEngine2();
     notifyListeners();
   }
 
   void setSwingSensitivity(double v) {
     engine.swingSensitivity = v;
+    _syncEngine2();
     notifyListeners();
   }
 
@@ -453,10 +554,12 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
         _touchTimer = null;
       }
       running = false;
-      engine.reset();
-      guardEngine.reset();
-      motion = const Motion();
-      server.motion(tracked: false, calibrated: false, x: 0);
+      _resetPlayers();
+      if (mode == ControlMode.touch) {
+        server.motion(tracked: false, calibrated: false, x: 0);
+      } else {
+        _sendIdle();
+      }
       notifyListeners();
     } else if (state == AppLifecycleState.resumed) {
       unawaited(server.refreshSecure());
