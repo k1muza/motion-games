@@ -17,7 +17,7 @@
 <script defer src="./bridge.js"></script>
 </head>
 <body><main>
-<header><div><h1>Little Knights · Pose Playground</h1><p>Webcam movement debugger — no game, TV or phone required. <span id="buildVersion" style="color:#7ae4b1">UI v7 · Advance / retreat</span> · <span id="reloadStatus" class="small">Checking live reload…</span></p></div>
+<header><div><h1>Little Knights · Pose Playground</h1><p>Webcam movement debugger — no game, TV or phone required. <span id="buildVersion" style="color:#7ae4b1">UI v8 · Stable movement</span> · <span id="reloadStatus" class="small">Checking live reload…</span></p></div>
 <div class="controls"><button id="clearAttacks">Clear counts</button><button id="testToast">Test notification</button><button id="start" class="primary">Start webcam</button><button id="stop" disabled>Stop</button><button id="reset">Reset / recalibrate</button></div></header>
 <p id="error" role="alert" hidden></p>
 <div id="attackToast" class="attack-toast" role="status" aria-live="polite" aria-atomic="true" hidden><span class="toast-check" aria-hidden="true">✓</span><div class="toast-copy"><strong>ATTACK DETECTED</strong><span id="toastDetail"></span></div><span id="toastNumber" class="toast-number"></span></div>
@@ -51,7 +51,7 @@
 <label>Swing sensitivity <input id="swing" type="range" min=".6" max="1.4" value="1" step=".05"><output id="swingValue">1.00</output></label>
 <label>Relative movement <select id="relativeMode"><option value="shoulders">Toward / away · shoulder scale</option><option value="torso">Toward / away · torso scale</option><option value="side">Sideways shift · mirrored right advances</option></select></label>
 <label><input type="checkbox" id="pauseMove" checked> Suppress movement during sword swings</label>
-<p class="small">Lean or step toward the camera to advance, away to retreat; return to your calibrated position to stop. Shoulder mode requires no hips. Leaning and stepping are not separately classified.</p>
+<p class="small">Make a deliberate lean or short step toward the camera to advance, away to retreat; return to your calibrated position to stop. Small shifts are ignored. Shoulder mode requires no hips. Leaning and stepping are not separately classified.</p>
 <label>Movement sensitivity <input id="movement" type="range" min=".5" max="1.5" value="1" step=".05"><output id="movementValue">1.00</output></label>
 <label><input type="checkbox" id="overlayEnabled" checked> Show skeleton overlay</label>
 <label>Pose FPS cap <select id="cap"><option value="0">Uncapped</option><option>30</option><option>15</option><option>10</option><option>8</option></select></label>
@@ -69,16 +69,19 @@ let stream=null,model=null,loop=0,running=false,starting=false,epoch=0,lastVideo
 // Independent, opponent-relative movement recognizer. No extra pose inference.
 class RelativeMovement {
  constructor(){this.reset();}
- reset(){this.base=null;this.seed=null;this.last=null;this.filtered=0;this.state='neutral';this.pending=null;this.since=0;this.suppressUntil=0;this.mode=null;}
+ reset(){this.base=null;this.seed=null;this.last=null;this.filtered=0;this.history=[];this.state='neutral';this.pending=null;this.since=0;this.pendingCount=0;this.suppressUntil=0;this.mode=null;}
+ stopMotion(){this.state='neutral';this.pending=null;this.pendingCount=0;this.filtered=0;this.history=[];}
  update(points,aspect,t,{mode='shoulders',sensitivity=1,suppress=true,swing=false,wristSpeed=0,threshold=2.4}={}){
   if(this.mode!==mode){this.reset();this.mode=mode;}
-  const entry=(mode==='side'?.28:.09)/sensitivity,exit=entry*.55;
-  const result=(reason,valid=true)=>({state:this.state,signal:this.filtered,entry,reason,valid,calibrated:this.base!==null});
-  const visible=i=>points[i]?.[3]>=.55&&Number.isFinite(points[i][0])&&Number.isFinite(points[i][1]);
+  sensitivity=Math.max(.5,Math.min(1.5,sensitivity));
+  // A deliberate movement must exceed the neutral zone, then remain there.
+  const entry=(mode==='side'?.42:.16)/sensitivity,exit=entry*.60;
+  const result=(reason,valid=true)=>({state:this.state,signal:this.filtered,entry,exit,reason,valid,calibrated:this.base!==null});
+  const visible=i=>points[i]?.[3]>=.65&&Number.isFinite(points[i][0])&&Number.isFinite(points[i][1]);
   if(suppress&&(swing||wristSpeed>=threshold*.75))this.suppressUntil=t+250;
   const blocked=suppress&&t<this.suppressUntil;
   if(!visible(11)||!visible(12)||(mode==='torso'&&(!visible(23)||!visible(24)))){
-   this.state='neutral';this.pending=null;this.seed=null;this.last=null;this.filtered=0;
+   this.stopMotion();this.seed=null;this.last=null;
    return result(mode==='torso'?'Show shoulders and hips':'Show both shoulders',false);
   }
   const a=points[11],b=points[12],cx=(a[0]+b[0])*aspect/2,cy=(a[1]+b[1])/2;
@@ -86,31 +89,36 @@ class RelativeMovement {
   let scale=width;
   if(mode==='torso'){const h1=points[23],h2=points[24];scale=Math.hypot((h1[0]+h2[0])*aspect/2-cx,(h1[1]+h2[1])/2-cy);}
   if(scale<.055||width<.055){
-   this.state='neutral';this.pending=null;this.seed=null;this.last=null;this.filtered=0;return result('Body scale too small',false);
+   this.stopMotion();this.seed=null;this.last=null;return result('Body scale too small',false);
   }
-  if(this.last===null||t-this.last>350){this.pending=null;this.seed=null;this.state='neutral';this.filtered=0;}
+  if(this.last===null||t-this.last>350){this.stopMotion();this.seed=null;}
   const dt=this.last===null?33:Math.max(1,Math.min(350,t-this.last));this.last=t;
   if(this.base===null){
    if(blocked){this.seed=null;return result('Hold still to calibrate');}
-   if(!this.seed||Math.abs(scale/this.seed.scale-1)>.06||Math.abs(cx-this.seed.cx)/width>.12){this.seed={scale,cx,width,t,n:1};}
+   if(!this.seed||Math.abs(scale/this.seed.anchorScale-1)>.045||Math.abs(cx-this.seed.anchorX)/width>.10){this.seed={scale,cx,width,anchorScale:scale,anchorX:cx,t,n:1};}
    else{const q=this.seed;q.n++;q.scale+=(scale-q.scale)/q.n;q.cx+=(cx-q.cx)/q.n;q.width+=(width-q.width)/q.n;}
-   if(t-this.seed.t>=650&&this.seed.n>=4){this.base={...this.seed};this.seed=null;return result('Movement calibrated — ready');}
+   if(t-this.seed.t>=900&&this.seed.n>=5){this.base={...this.seed};this.seed=null;return result('Movement calibrated — ready');}
    return result('Calibrating movement — hold neutral');
   }
-  if(blocked){this.state='neutral';this.pending=null;this.filtered=0;return result('Movement paused during sword motion');}
+  if(blocked){this.stopMotion();return result('Movement paused during sword motion');}
   const raw=mode==='side'?(this.base.cx-cx)/this.base.width:scale/this.base.scale-1;
-  this.filtered+=(raw-this.filtered)*(1-Math.exp(-dt/85));
+  // A three-sample median rejects isolated landmark spikes before smoothing.
+  this.history.push(raw);if(this.history.length>3)this.history.shift();
+  const sorted=[...this.history].sort((a,b)=>a-b);
+  const sample=sorted.length===3?sorted[1]:sorted.reduce((a,b)=>a+b,0)/sorted.length;
+  this.filtered+=(sample-this.filtered)*(1-Math.exp(-dt/145));
   const v=this.filtered;
   const target=this.state==='advance'&&v>exit?'advance':this.state==='retreat'&&v< -exit?'retreat':v>=entry?'advance':v<=-entry?'retreat':'neutral';
-  if(target==='neutral'){this.state='neutral';this.pending=null;}
-  else if(target===this.state){this.pending=null;}
+  if(target===this.state){this.pending=null;this.pendingCount=0;}
   else{
-   // Stop the old direction immediately; require evidence before starting the new one.
-   this.state='neutral';
-   if(this.pending!==target){this.pending=target;this.since=t;}
-   else if(t-this.since>=140){this.state=target;this.pending=null;}
+   // Do not reverse directly: stop first, then confirm the opposite direction.
+   const next=this.state==='neutral'?target:'neutral';
+   if(this.pending!==next){this.pending=next;this.since=t;this.pendingCount=1;}
+   else{this.pendingCount++;const hold=next==='neutral'?100:220;
+    if(t-this.since>=hold&&this.pendingCount>=3){this.state=next;this.pending=null;this.pendingCount=0;}
+   }
   }
-  return result(this.pending?'Confirming '+this.pending:this.state==='neutral'?'Neutral — return here to stop':this.state==='advance'?'Advancing — return to neutral to stop':'Retreating — return to neutral to stop');
+  return result(this.pending?(this.pending==='neutral'?'Confirming stop':'Confirming '+this.pending):this.state==='neutral'?'Neutral — return here to stop':this.state==='advance'?'Advancing — return to neutral to stop':'Retreating — return to neutral to stop');
  }
 }
 const relative=new RelativeMovement();
