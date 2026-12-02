@@ -62,7 +62,10 @@ function inputs(i){
   const free=!['attack','dodge','hit_reaction','defeat'].includes(p.state);
   if(c.pending&&performance.now()-c.pending.at>400)c.pending=null;
   const shot=free?c.pending:null;if(shot)c.pending=null;
-  return {...keyboard,left:delta<-.10,right:delta>.10,target,attack:!!shot||keyboard.attack,guard:c.guard&&!shot||keyboard.guard,power:shot?.power??.65,lag:shot?shot.age+performance.now()-shot.at:undefined};
+  // Hysteresis: start walking only for a clear step, then keep going until the knight is on target.
+  // A single threshold made tracking noise flick the knight between walking and idle.
+  const dead=p.state==='run'||p.state==='retreat'?.04:.16;
+  return {...keyboard,left:delta<-dead,right:delta>dead,target,attack:!!shot||keyboard.attack,guard:c.guard&&!shot||keyboard.guard,power:shot?.power??.65,lag:shot?shot.age+performance.now()-shot.at:undefined};
  }
  if(i===1&&cpu&&!duel){
   const gap=Math.abs(other.x-p.x);
@@ -92,7 +95,10 @@ function take(i,s){
 }
 
 function resetRound(){remaining=60;players.forEach((p,i)=>{p.hp=100;p.x=i===0?-1.8:1.8;p.face=i===0?1:-1;p.guard=false;p.held={};p.shake=0;p.blockRecoil=0;setState(p,'idle');p.root.position.set(p.x,0,0);p.model.rotation.y=p.face*Math.PI/2});phase='countdown';phaseTime=3;lastCount=0;cam.forEach(c=>c.pending=null);$('notice').textContent='3';$('round').textContent='ROUND '+round;updateHUD()}
-function resetMatch(){wins=[0,0];round=1;resetRound()}
+// After the champion celebration the TV shell offers a play-again popup.
+let overTimer=0;const post=m=>{if(parent!==window)parent.postMessage({channel:'motion-games',game:'fight',...m},location.origin)};
+function matchOver(winner){clearTimeout(overTimer);overTimer=setTimeout(()=>{if(phase==='match')post({type:'match-over',winner})},2500)}
+function resetMatch(){clearTimeout(overTimer);post({type:'match-reset'});wins=[0,0];round=1;resetRound()}
 function updateHUD(){players.forEach((p,i)=>{$('hp'+i).style.width=p.hp+'%';$('wins'+i).textContent=wins[i];$('state'+i).textContent=p.state==='guard'?'SHIELD READY':p.state.replace('_',' ').toUpperCase()});$('clock').textContent=Math.ceil(remaining)}
 function spark(x,blocked){const group=new THREE.Group();group.position.set(x,1.05,.25);for(let i=0;i<9;i++){const m=new THREE.Mesh(new THREE.SphereGeometry(.055,6,5),new THREE.MeshBasicMaterial({color:blocked?0x81d7ff:0xffe295}));m.userData.v=new THREE.Vector3(Math.cos(i*2.4)*2,Math.sin(i*2.4)*2,.3);group.add(m)}scene.add(group);effects.push({group,t:.28})}
 function endRound(winner){phase='end';phaseTime=3; if(winner!==null){wins[winner]++;if(players[1-winner].hp<=0)setState(players[1-winner],'defeat',3);setState(players[winner],'idle');sound(wins[winner]>=2?'win':'round')}if(winner===null)sound('draw');$('notice').textContent=winner===null?'DRAW':config[winner].name.toUpperCase()+' WINS!';updateHUD()}
@@ -136,7 +142,7 @@ function update(dt){if(!ready)return;
  for(const [p,o] of hits){const blocked=o.guard;const damage=Math.round(6+14*(p.attackPower??.43));o.hp=Math.max(0,o.hp-(blocked?Math.max(1,Math.round(damage*.25)):damage));o.x=THREE.MathUtils.clamp(o.x+p.face*(blocked?.08:.28),-2.75,2.75);if(blocked){play(o,'block_impact');o.blockRecoil=.33}else{setState(o,'hit_reaction',.7);o.shake=.18}spark(o.x-p.face*.24,blocked);sound(blocked?'block':'hit',p.attackPower??.43)}
  const l=players[0],r=players[1];if(r.x-l.x<.8){let m=(l.x+r.x)/2;l.x=Math.max(-2.75,m-.4);r.x=Math.min(2.75,m+.4);if(r.x-l.x<.8){if(l.x===-2.75)r.x=l.x+.8;else l.x=r.x-.8}}
  if(l.hp<=0||r.hp<=0||remaining<=0)endRound(l.hp===r.hp?null:l.hp>r.hp?0:1);
- }else if(phase==='end'){phaseTime-=dt;if(phaseTime<=0){if(Math.max(...wins)>=2){phase='match';$('notice').textContent=config[wins[0]>wins[1]?0:1].name.toUpperCase()+'\nCHAMPION!'}else{round++;resetRound()}}}
+ }else if(phase==='end'){phaseTime-=dt;if(phaseTime<=0){if(Math.max(...wins)>=2){phase='match';const champ=config[wins[0]>wins[1]?0:1].name;$('notice').textContent=champ.toUpperCase()+'\nCHAMPION!';matchOver(champ+' is the champion!')}else{round++;resetRound()}}}
  players.forEach(p=>{p.blockRecoil=Math.max(0,p.blockRecoil-dt);const recoil=p.blockRecoil/.33;p.root.position.x=p.x-p.face*.085*Math.sin(Math.PI*recoil);p.model.rotation.y=p.face*Math.PI/2;p.mixer.update(dt);p.shake=Math.max(0,p.shake-dt);p.root.position.z=p.shake?Math.sin(p.shake*90)*.06:0});
  for(let i=effects.length-1;i>=0;i--){const e=effects[i];e.t-=dt;e.group.children.forEach(m=>{m.position.addScaledVector(m.userData.v,dt);m.scale.setScalar(Math.max(0,e.t/.28))});if(e.t<=0){scene.remove(e.group);e.group.children.forEach(m=>{m.geometry.dispose();m.material.dispose()});effects.splice(i,1)}}updateHUD()
 }

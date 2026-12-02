@@ -288,15 +288,6 @@ class _Settings extends StatelessWidget {
           ),
           const Divider(height: 28, color: Palette.cardBorder),
         ],
-        if (c.supportsDuel) ...[
-          _Row(
-            icon: Icons.people_alt_rounded,
-            title: 'Two players',
-            subtitle: c.duel ? 'Both in front of this camera · the left person is player 1' : 'Play the CPU, or add a friend on this camera',
-            child: Switch(value: c.duel, onChanged: c.starting ? null : (v) => c.setDuel(v)),
-          ),
-          const Divider(height: 28, color: Palette.cardBorder),
-        ],
         if (manual) ...[
         _Row(
           icon: Icons.back_hand_rounded,

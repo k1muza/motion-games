@@ -43,7 +43,14 @@ const options={};
 function wait(status,hint){$('status').textContent=status;$('hint').textContent=hint;$('wait').hidden=false}
 function deliver(p=latest){if(ready)frame.contentWindow?.postMessage({channel:'motion-games',packet:p},location.origin)}
 function deliverOptions(){if(ready&&options[selected])deliver({type:'options',options:options[selected]})}
-function unload(){selected=null;ready=false;latest=idle();frame.src='about:blank';gameAudio.setTheme('home')}
+// Play-again popup. A game reports `match-over` once its celebration has played and `match-reset` when a new
+// match starts. The button (TV remote / mouse), a swing from either player or the phone's Restart all restart.
+const again=$('again');let againAt=0,lastShot=null;
+function showAgain(text){$('againWinner').textContent=text;again.hidden=false;againAt=performance.now();try{$('againBtn').focus({preventScroll:true})}catch{}}
+function hideAgain(){again.hidden=true}
+function playAgain(){if(again.hidden||!ready)return;hideAgain();gameAudio.effect('ui','select',.45);deliver({type:'restart'})}
+$('againBtn').onclick=playAgain;
+function unload(){selected=null;ready=false;latest=idle();lastShot=null;hideAgain();frame.src='about:blank';gameAudio.setTheme('home')}
 // Same game on a new connection (e.g. the phone app restarted and its revision counter reset): adopt the
 // phone's revision without reloading, otherwise every later packet would be dropped as stale.
 // A null game means nothing is selected on the phone yet: show the waiting screen.
@@ -53,12 +60,14 @@ function select(game,rev){
  if(!routes[game])return;
  $('wait').hidden=true;
  if(game===selected){revision=rev;return}
- selected=game;gameAudio.setTheme(game);gameAudio.effect('ui','select',.45);revision=rev;ready=false;latest=idle();frame.src=routes[game]+(new URLSearchParams(location.search).has('test')?'?test=1':'');$('gameName').textContent=names[game];$('gameName').hidden=false;clearTimeout(toast);toast=setTimeout(()=>$('gameName').hidden=true,2500)}
+ hideAgain();selected=game;gameAudio.setTheme(game);gameAudio.effect('ui','select',.45);revision=rev;ready=false;latest=idle();frame.src=routes[game]+(new URLSearchParams(location.search).has('test')?'?test=1':'');$('gameName').textContent=names[game];$('gameName').hidden=false;clearTimeout(toast);toast=setTimeout(()=>$('gameName').hidden=true,2500)}
 addEventListener('message',e=>{if(e.source!==frame.contentWindow||e.origin!==location.origin||e.data?.channel!=='motion-games'||e.data.game!==selected)return;
  // Gameplay telemetry (e.g. how a swing was judged) goes back to the phone for on-device diagnostics.
  if(e.data.type==='telemetry'){send({type:'telemetry',game:selected,data:e.data.data});return}
  if(e.data.type==='sound'){if(ready&&linked&&typeof e.data.kind==='string')gameAudio.effect(selected,e.data.kind,Number(e.data.power));return}
  if(e.data.type==='audio-effects'){gameAudio.setEffects(e.data.enabled===true);saveAudio();return}
+ if(e.data.type==='match-over'){if(ready)showAgain(typeof e.data.winner==='string'?e.data.winner:'');return}
+ if(e.data.type==='match-reset'){hideAgain();return}
  if(e.data.type!=='ready')return;ready=true;deliverOptions();deliver();deliver({type:'audio-state',...gameAudio.status(),unlocked:gameAudio.status().state==='running'})});
 function connected(){linked=true;gameAudio.setTheme(selected||'home');revision=-1;rtt=null;send({type:'ping',t:performance.now()});if(!castTransport)wake.setEnabled(true)}
 // Keep the game theme through a reconnect; only unload() returns to the home music.
@@ -73,11 +82,16 @@ function packet(d){
   if(typeof d.hostSession==='string'&&d.hostSession!==hostSession){hostSession=d.hostSession;revision=-1;unload();for(const key of Object.keys(options))delete options[key]}
   select(d.game,d.revision);return
  }
- if(d.type==='restart'){if(ready&&d.game===selected&&d.revision===revision)deliver({type:'restart'});return}
+ if(d.type==='restart'){if(ready&&d.game===selected&&d.revision===revision){hideAgain();deliver({type:'restart'})}return}
  if(d.type==='motion'&&d.game===selected&&d.revision===revision){last=performance.now();const {shot,...state}=d;
   // The remembered state is re-delivered on game reload, so it must not carry either player's swing.
   if(state.p2&&typeof state.p2==='object'){const {shot:_,...p2}=state.p2;state.p2=p2}
-  latest=state;deliver(shot||d.p2?.shot?{...d,net:rtt==null?0:rtt/2}:d)}
+  latest=state;
+  // A new swing while the play-again popup shows restarts the match. The short delay ignores a swing
+  // already on its way when the popup opened; the swing itself is not passed on (it would serve in tennis).
+  const swung=shot||d.p2?.shot,shotId=swung?Math.max(Number(shot?.id)||0,Number(d.p2?.shot?.id)||0):null;
+  if(swung&&shotId!==lastShot){lastShot=shotId;if(!again.hidden&&performance.now()-againAt>800){playAgain();deliver(state);return}}
+  deliver(swung?{...d,net:rtt==null?0:rtt/2}:d)}
 }
 function connect(){
  clearTimeout(retry);if(socket)socket.close();

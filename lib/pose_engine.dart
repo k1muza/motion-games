@@ -106,6 +106,18 @@ class PoseEngine {
   /// Re-arm this long (ms) after a swing even if the arm never comes to rest. Null waits for a rest.
   int? rearmMs;
 
+  /// Keep the last position this long (ms) when the body briefly drops out of tracking, instead of
+  /// losing the player at once. Two-person tracking often misses one player for a frame or two,
+  /// most of all as the players step toward each other; without a hold every miss snapped that
+  /// player's character back to their calibrated spot and paused the duel. 0 disables it.
+  int holdMs = 0;
+
+  /// Time constant (s) of the side-to-side position smoothing.
+  double smoothing = .055;
+
+  /// True when the last update repeated the previous position through a tracking drop-out.
+  bool holding = false;
+
   bool get calibrated => _baseX != null;
   void reset() {
     _baseX = _baseScale = null;
@@ -115,18 +127,27 @@ class PoseEngine {
     _right.rest = _left.rest = null;
   }
   void lost() {
+    holding = false;
     _x = 0; _z = 0; _last = null; _refX = _refY = null;
     _right.clear(); _left.clear();
   }
 
+  /// The body is not usable in this frame: hold the last position through a short drop-out, else lose it.
+  Motion _missing(PoseFrame f) {
+    if (calibrated && holdMs > 0 && _last != null && f.timestamp - _last! <= holdMs) {
+      holding = true;
+      return Motion(tracked: true, calibrated: true, x: _x, z: _z, progress: 1);
+    }
+    lost(); _samples.clear(); return Motion(calibrated: calibrated);
+  }
+
   Motion update(PoseFrame f, {bool allowCalibration = true}) {
+    holding = false;
     final p = f.points;
     bool visible(int i, [double confidence = .55]) => p.length > i && p[i].length >= 4 && p[i][0].isFinite && p[i][1].isFinite && p[i][3] >= confidence;
     final aspect = f.width / math.max(1, f.height);
     final shoulders = visible(11) && visible(12), hips = visible(23) && visible(24);
-    if (!shoulders || (requirePosition && !hips)) {
-      lost(); _samples.clear(); return Motion(calibrated: calibrated);
-    }
+    if (!shoulders || (requirePosition && !hips)) return _missing(f);
     final shoulderX = (p[11][0] + p[12][0]) * aspect / 2;
     final shoulderY = (p[11][1] + p[12][1]) / 2;
     double refX, refY, scale;
@@ -141,12 +162,12 @@ class PoseEngine {
       wristX = hipX; wristY = hipY;
       if (!requirePosition || anyDirection) { scale = _torso!; wristX = shoulderX; wristY = shoulderY + scale; }
     } else if (requirePosition) {
-      lost(); _samples.clear(); return Motion(calibrated: calibrated);
+      return _missing(f);
     } else {
       // Upper body only (hips out of frame or unreliable): estimate the torso from the shoulders.
       final width = (p[11][0] - p[12][0]).abs() * aspect;
       scale = _torso ?? width * 1.3;
-      if (scale < .07) { lost(); _samples.clear(); return Motion(calibrated: calibrated); }
+      if (scale < .07) return _missing(f);
       refX = shoulderX; refY = shoulderY + scale;
       wristX = refX; wristY = refY;
     }
@@ -166,7 +187,7 @@ class PoseEngine {
     final dt = _last == null ? .05 : ((f.timestamp-_last!)/1000).clamp(.016,.35).toDouble();
     final dx = (center-_baseX!)/_baseScale! * (mirror?-1:1);
     final raw = dx.sign * ((dx.abs()-.10/movementSensitivity)/(.95/movementSensitivity)).clamp(0,1).toDouble();
-    _x += (raw-_x)*(1-math.exp(-dt/.055));
+    _x += (raw-_x)*(1-math.exp(-dt/smoothing));
     if (raw == 0 && _x.abs() < .045) _x = 0;
     // Depth from apparent torso size: stepping toward the camera makes the body larger.
     final grow = scale/_baseScale! - 1;

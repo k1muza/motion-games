@@ -74,4 +74,41 @@ void main() {
     expect(ma.x, closeTo(0, .001));
     expect(mb.x, greaterThan(.3));
   });
+
+  test('a brief tracking drop-out holds the player position; a long one loses it', () {
+    final t = DuelTracker(), e = PoseEngine()..holdMs = 450;
+    var ms = 0;
+    late Motion m;
+    void step(List<double> people, {int frames = 1}) {
+      for (var i = 0; i < frames; i++, ms += 50) {
+        m = e.update(t.split(frame([for (final c in people) person(c)], ms))[1]);
+      }
+    }
+    step([.3, .7], frames: 21);
+    expect(m.calibrated, true);
+    // Player 2 steps toward player 1 (raw image right, toward the middle).
+    step([.42, .7], frames: 8);
+    final x = m.x;
+    expect(x, lessThan(-.3));
+    // Two-person tracking misses player 2 for a few frames: position and tracking are kept.
+    step([.7], frames: 4);
+    expect(m.tracked && m.calibrated, true);
+    expect(e.holding, true);
+    expect(m.x, x);
+    step([.42, .7]);
+    expect(e.holding, false);
+    expect(m.x, closeTo(x, .05));
+    // Gone for longer than the hold: the player is lost as before.
+    step([.7], frames: 12);
+    expect(m.tracked, false);
+    expect(e.holding, false);
+  });
+
+  test('without a hold a missing frame loses the player at once', () {
+    final e = PoseEngine();
+    for (var ms = 0; ms <= 1000; ms += 50) {
+      e.update(frame([person(.5)], ms));
+    }
+    expect(e.update(frame([], 1050)).tracked, false);
+  });
 }

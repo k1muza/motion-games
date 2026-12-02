@@ -192,7 +192,7 @@ async function lobbyCommand(action,extra={}){
  }catch(e){lobbyError=e.message;return false}finally{lobbyBusy=false;$('mode').disabled=false;lobbyRender()}
 }
 async function openLobby(){
- localStarted=false;keys.clear();$('winner').hidden=true;$('intro').hidden=true;
+ matchReset();localStarted=false;keys.clear();$('winner').hidden=true;$('intro').hidden=true;
  lobbyState={...lobbyState,mode:'local',phase:'waiting',sources:['phone','phone'],canStart:false};lobbyRender();
  if(hostKey)await lobbyCommand('open');
 }
@@ -222,9 +222,15 @@ function clip(p,name,fade=.12,one=false){
 function orient(p,local){return local.clone().multiplyScalar(p.scale).applyAxisAngle(V(0,1,0),p.group.rotation.y)}
 function hitOffset(p,kind,center=true){const c=meta[p.label].contacts[kind];return orient(p,V(...(center?c.ball_center_gltf_local:c.sweet_spot_gltf_local)))}
 function resetPlayer(p){p.group.rotation.y=p.i?Math.PI:0;p.group.position.set(p.i? .65:-.65,0,p.i?7.2:-7.2);p.strike=null;p.pending=null;p.assist=null;p.plan=null;p.planId=-1;p.aim=0;p.readyTime=0;p.vel={x:0,z:0};p.auto=null;p.autoId=-1;p.swingInfo=null;p.runAxis='x';clip(p,'idle',.08)}
-function resetMatch(){const intro=$('intro');intro.hidden=true;if(!new URLSearchParams(location.search).has('test')){void intro.offsetWidth;intro.hidden=false}state.scores=[0,0];state.server=0;state.winner=null;state.events=[];state.hits=0;state.misses=0;state.shotId=0;state.lastPoint=null;ready()}
+// Inside the TV shell, the shell's play-again popup follows the winner celebration (it also takes a swing
+// or the phone's Restart), so the panel's own button is hidden there.
+const embedded=parent!==window;let overTimer=0;if(embedded)$('again').hidden=true;
+const post=m=>{if(embedded)parent.postMessage({channel:'motion-games',game:'tennis',...m},location.origin)};
+function matchOver(winner){clearTimeout(overTimer);overTimer=setTimeout(()=>{if(state.phase==='over')post({type:'match-over',winner})},3000)}
+function matchReset(){clearTimeout(overTimer);post({type:'match-reset'})}
+function resetMatch(){matchReset();const intro=$('intro');intro.hidden=true;if(!new URLSearchParams(location.search).has('test')){void intro.offsetWidth;intro.hidden=false}state.scores=[0,0];state.server=0;state.winner=null;state.events=[];state.hits=0;state.misses=0;state.shotId=0;state.lastPoint=null;ready()}
 function ready(){state.pressure=false;ball.visible=true;shadow.visible=true;clearFX();winClock=0;$('winner').hidden=true;players.forEach(resetPlayer);state.phase='ready';state.rally=0;state.bounces=0;state.owner=state.server;serving=false;shotServe=false;state.pointDelay=0;vel.set(0,0,0);const p=players[state.server];ball.position.copy(p.group.position).add(V(0,1.05,p.i?-.65:.65));msg((ai(state.server)?'CPU':('Player '+(state.server+1)))+' to serve · '+(ai(state.server)?'Preparing serve':isFamily(players[state.server])?'Swing your arm to serve':(state.mode==='local'?(state.server===0?'Press H or tap Serve':'Press P or tap Serve'):'Press L or tap Serve')));scoreUI()}
-function award(i,why){if(state.phase==='point'||state.phase==='over')return;for(const p of players)if(isFamily(p)&&p.auto&&!p.auto.swung&&i!==p.i)feedback(p,'hint');state.scores[i]++;state.lastPoint={winner:i,reason:why};report('point',{winner:i,reason:why,rally:state.rally});state.server=1-state.server;state.pointDelay=1.8;vel.set(0,0,0);if(state.scores[i]>=7){state.phase='over';state.winner=i;if(state.mode==='local'&&localStarted)lobbyCommand('finish');ball.visible=false;shadow.visible=false;msg('Match complete');$('winner').hidden=false;$('winnerText').textContent=(state.mode==='demo'?'CPU '+(i+1):ai(i)?'CPU':('Player '+(i+1)))+' wins!';$('winnerScore').textContent=state.scores.join(' — ');sound('win');clip(players[i],'victory',.12,true);clip(players[1-i],'defeat',.12,true)}else{state.phase='point';sound('point');msg('Point · '+why+' · Player '+(i+1))}scoreUI()}
+function award(i,why){if(state.phase==='point'||state.phase==='over')return;for(const p of players)if(isFamily(p)&&p.auto&&!p.auto.swung&&i!==p.i)feedback(p,'hint');state.scores[i]++;state.lastPoint={winner:i,reason:why};report('point',{winner:i,reason:why,rally:state.rally});state.server=1-state.server;state.pointDelay=1.8;vel.set(0,0,0);if(state.scores[i]>=7){state.phase='over';state.winner=i;if(state.mode==='local'&&localStarted)lobbyCommand('finish');ball.visible=false;shadow.visible=false;msg('Match complete');$('winner').hidden=false;$('winnerText').textContent=(state.mode==='demo'?'CPU '+(i+1):ai(i)?'CPU':('Player '+(i+1)))+' wins!';$('winnerScore').textContent=state.scores.join(' — ');sound('win');clip(players[i],'victory',.12,true);clip(players[1-i],'defeat',.12,true);matchOver($('winnerText').textContent)}else{state.phase='point';sound('point');msg('Point · '+why+' · Player '+(i+1))}scoreUI()}
 // Phone players (camera or touch) cannot position a racket to the centimetre or time a swing to
 // ±85 ms through input latency. When a feasible contact (the cue ring) is within reach, the swing
 // steers the player onto it and is timed so the contact frame meets the ball; early swings are held.

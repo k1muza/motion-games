@@ -129,8 +129,14 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     engine.fastConfirm = assisted || fight;
     engine.anyDirection = fight;
     engine.rearmMs = assisted ? 900 : fight ? 600 : null;
+    // Two-person tracking drops a player for a frame or two at a time and each person is smaller in
+    // the frame (noisier): hold positions through drop-outs and smooth movement a little more.
+    engine.holdMs = duelActive ? duelHoldMs : 0;
+    engine.smoothing = duelActive ? .10 : .055;
     _syncEngine2();
   }
+
+  static const duelHoldMs = 450;
 
   // Player 2 shares player 1's settings. Two people cannot share one sword-hand choice, so a duel
   // accepts slashes from either arm.
@@ -141,6 +147,8 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       ..fastConfirm = engine.fastConfirm
       ..anyDirection = engine.anyDirection
       ..rearmMs = engine.rearmMs
+      ..holdMs = engine.holdMs
+      ..smoothing = engine.smoothing
       ..rightHand = engine.rightHand
       ..mirror = engine.mirror
       ..depth = engine.depth
@@ -307,13 +315,16 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
           swingDetectAvg = swingDetectAvg == 0 ? lastSwingDetect.toDouble() : swingDetectAvg * .8 + lastSwingDetect * .2;
         }
         count(motion);
-        final guard = game.hasGuard &&
-            guardEngine.update(f1, rightHand: engine.rightHand, tracked: motion.tracked && motion.calibrated);
+        // While a player's position is held through a tracking drop-out, keep their shield as it was.
+        final guard = _guard1 = game.hasGuard &&
+            (engine.holding ? _guard1 : guardEngine.update(f1, rightHand: engine.rightHand, tracked: motion.tracked && motion.calibrated));
         ({bool tracked, bool calibrated, double x, double? swing, int swingAge, bool guard})? p2;
         if (split != null) {
           motion2 = engine2.update(split[1], allowCalibration: now >= calibrationAt);
           count(motion2);
-          final guard2 = guardEngine2.update(split[1], rightHand: engine2.rightHand, tracked: motion2.tracked && motion2.calibrated);
+          final guard2 = _guard2 = engine2.holding
+              ? _guard2
+              : guardEngine2.update(split[1], rightHand: engine2.rightHand, tracked: motion2.tracked && motion2.calibrated);
           p2 = (tracked: motion2.tracked, calibrated: motion2.calibrated, x: motion2.x, swing: motion2.swing,
               swingAge: motion2.swingLagMs + (_clock.elapsedMilliseconds - now), guard: guard2);
         }
@@ -354,7 +365,10 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  bool _guard1 = false, _guard2 = false;
+
   void _resetPlayers() {
+    _guard1 = _guard2 = false;
     engine.reset();
     guardEngine.reset();
     engine2.reset();
