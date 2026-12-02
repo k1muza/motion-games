@@ -34,4 +34,27 @@ void main(){
   expect(count(calibrated()..rearmMs=600),greaterThan(1));
  });
  test('one frame wrist spike and reversal rejected',(){final e=calibrated();e.update(frame(1100));expect(e.update(frame(1200,wrist:-.30)).swing,isNull);expect(e.update(frame(1300)).swing,isNull);});
+ test('optional diagnostics report lost tracking, candidates and confirmed attacks',(){
+  final e=calibrated()..debugEnabled=true..anyDirection=true..rearmMs=600;
+  e.update(frame(1100,visible:false));
+  expect(e.debugSnapshot['decision'],'Shoulder landmarks missing');
+  e.update(frame(1200));
+  expect(e.debugSnapshot['decision'],'Waiting for previous wrist sample');
+  e.update(frame(1325,wrist:-.10));
+  expect(e.debugSnapshot['decision'],contains('Candidate'));
+  final m=e.update(frame(1450,wrist:-.21));
+  expect(m.swing,isNotNull);
+  expect(e.debugSnapshot['decision'],'Attack detected');
+  expect(e.debugSnapshot['armed'],false);
+ });
+ test('enabling diagnostics does not change recognition output',(){
+  final a=calibrated()..anyDirection=true..rearmMs=600;
+  final b=calibrated()..anyDirection=true..rearmMs=600..debugEnabled=true;
+  for(var i=0;i<30;i++){
+    final f=frame(1100+i*110,wrist:-.07*(i%8<=4?i%8:8-i%8));
+    final x=a.update(f),y=b.update(f);
+    expect([x.tracked,x.calibrated,x.x,x.z,x.swing,x.swingLagMs,x.swingDetectMs],
+           [y.tracked,y.calibrated,y.x,y.z,y.swing,y.swingLagMs,y.swingDetectMs]);
+  }
+ });
 }
