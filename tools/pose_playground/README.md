@@ -4,7 +4,7 @@ From the repository root, with Python 3, Node.js/npm and Flutter's Dart on PATH:
 
     python tools/pose_playground.py
 
-The launcher compiles the actual Dart pose/guard recognizers, downloads pinned MediaPipe Tasks Vision 0.10.21 via npm on first launch, copies the repository's Lite model, serves only build/pose-playground on 127.0.0.1:8765 and opens the browser. Subsequent runs reuse installed MediaPipe. Allow webcam permission and click Start webcam. No TV, Android build or game assets are required. Run the launcher again after Dart edits. Stop with Ctrl+C. Use --port 8766 if the port is occupied.
+The launcher compiles the actual Dart pose/guard recognizers, downloads pinned MediaPipe Tasks Vision 0.10.21 via npm on first launch, copies the repository's Lite model, serves only build/pose-playground on 127.0.0.1:8765 and opens the browser. Subsequent runs reuse installed MediaPipe. Allow webcam permission and click Start webcam. No TV, Android build or game assets are required. The launcher watches source files and refreshes the browser automatically. Stop with Ctrl+C. Use --port 8766 if the port is occupied.
 
 ## Quick test
 
@@ -38,3 +38,15 @@ For the shield, raise the non-sword hand toward the chest or shoulder with wrist
 The default Shield blocks attacks rule counts a recognised swing as blocked if guard is active on its confirmation frame; blocked swings are never queued. The allowed and blocked counts together represent recognised swings. Select Allow both for the previous behaviour. This is a playground-only combat policy; the actual game has not been changed.
 
 Run with the same camera framing, FPS cap and overlay settings for at least five minutes. Note first versus latest five-second FPS and mean inference latency, recognition/UI work, longest processed-frame gap and model delegate. The first two seconds are excluded from window comparisons. Turn off the skeleton overlay for an A/B run; changing overlay or FPS cap restarts performance measurements. Stop/start recreates the MediaPipe model and clears the session statistics. Compare CPU/GPU usage and temperature externally if inference deteriorates; these are not measured by the page. The diagnostic panel measures synchronous main-thread work, not complete rendering or camera latency.
+
+## Automatic reload (UI v6)
+
+The same launch command now enables live reload by default:
+
+    python tools/pose_playground.py
+
+Save index.html to refresh the browser without recompiling Dart. Changes to bridge.dart or Dart files under lib/ trigger a Dart-to-JavaScript rebuild. Changes to the versioned Lite model copy the updated model. The watcher polls at 400 ms and debounces edits for 500 ms. Generated build files and node_modules are excluded. The browser polls the local revision endpoint once per second; it reloads only after successful publishing. Compilation errors leave the last successful page running and are reported in the terminal; saving a fix retries the build. Settings are restored across automatic reloads and an active webcam is restarted, subject to browser permissions. Counters, calibration and performance statistics reset. To disable watching:
+
+    python tools/pose_playground.py --no-watch
+
+Changes to the Python launcher itself require restarting it. No additional Python dependencies are required.
