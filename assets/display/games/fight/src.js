@@ -79,6 +79,7 @@ addEventListener('message',e=>{
  const d=e.data.packet;
  if(d?.type==='restart'){if(ready)resetMatch();return}
  if(d?.type==='pause'){paused=d.paused===true;keys.clear();return}
+ if(d?.type==='options'){if(typeof d.options?.cpu==='boolean'&&d.options.cpu!==cpu){cpu=d.options.cpu;aiAction={};$('opponent').textContent=cpu?'Use keyboard P2':'Use CPU P2'}return}
  if(d?.type!=='motion')return;
  cameraLive=d.tracked===true&&d.calibrated===true;cameraX=Number(d.x)||0;cameraMove=['advance','retreat','neutral'].includes(d.move)?d.move:null;cameraGuard=cameraLive&&d.guard===true;
  if(!cameraLive){attackPending=null;ext[0]={}}

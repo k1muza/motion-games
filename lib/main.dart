@@ -1,10 +1,29 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'app_controller.dart';
+import 'desktop/catalog.dart';
+import 'desktop/desktop_app.dart';
+import 'desktop/desktop_controller.dart';
+import 'desktop/desktop_settings.dart';
+import 'desktop/platform/desktop_platform.dart';
 import 'ui/home_page.dart';
 import 'ui/theme.dart';
 
-void main() {
+void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
+  // The only platform branch in the app: Windows gets the desktop shell (webcam, local play,
+  // displays); everything else keeps the phone controller with the TV display.
+  if (!kIsWeb && Platform.isWindows) {
+    final launch = DesktopLaunchOptions.parse(args);
+    final controller = DesktopController(platform: MethodChannelDesktopPlatform(), store: SettingsStore.standard());
+    runApp(DesktopApp(controller: controller, initialSection: launch.section));
+    controller.start().then((_) {
+      if (launch.play != null) controller.play(desktopGameById(launch.play!));
+    });
+    return;
+  }
   runApp(MotionGamesApp(controller: AppController()));
 }
 

@@ -1,0 +1,89 @@
+import 'package:flutter/material.dart';
+
+import '../games.dart';
+
+/// One step of a game's control instructions on the desktop.
+class ControlHint {
+  final IconData icon;
+  final String action, how;
+  const ControlHint(this.icon, this.action, this.how);
+}
+
+/// Desktop presentation of a game: artwork, webcam instructions and camera needs. Gameplay rules,
+/// assets and recognition settings stay shared with the phone app ([GameInfo], MotionProfile).
+class DesktopGame {
+  final GameInfo info;
+  final String banner, card, genre;
+  final Color accent;
+
+  /// What the camera must see. Combat games only need the upper body on a webcam.
+  final String framing;
+  final List<String> tags;
+  final List<ControlHint> controls;
+
+  /// Second-player keyboard keys, when the game supports a local keyboard opponent.
+  final String? keyboardPlayer2;
+  const DesktopGame({
+    required this.info,
+    required this.banner,
+    required this.card,
+    required this.genre,
+    required this.accent,
+    required this.framing,
+    required this.tags,
+    required this.controls,
+    this.keyboardPlayer2,
+  });
+
+  String get id => info.id;
+  String get title => info.title;
+  String get tagline => info.tagline;
+}
+
+final desktopGames = <DesktopGame>[
+  DesktopGame(
+    info: gameById('fight'),
+    banner: 'assets/images/banner_fight.jpg',
+    card: 'assets/images/card_fight.png',
+    genre: 'Sword & shield duel',
+    accent: const Color(0xffff8a4c),
+    framing: 'Head, shoulders and both hands',
+    tags: const ['Upper body', '1–2 players', 'Sit or stand'],
+    controls: const [
+      ControlHint(Icons.flash_on_rounded, 'Attack', 'Swing your sword hand in any direction.'),
+      ControlHint(Icons.shield_rounded, 'Shield', 'Raise your other hand in front of your chest and hold.'),
+      ControlHint(Icons.swap_horiz_rounded, 'Advance / retreat', 'Lean or step toward the screen to advance, back to retreat. Return to your start spot to stop.'),
+    ],
+    keyboardPlayer2: '← → move · ↑ attack · ↓ shield · / dodge',
+  ),
+  DesktopGame(
+    info: gameById('brawl'),
+    banner: 'assets/images/banner_brawl.jpg',
+    card: 'assets/images/card_brawl.png',
+    genre: 'Arena brawler',
+    accent: const Color(0xffeab15e),
+    framing: 'Head, shoulders and both hands',
+    tags: const ['Upper body', '1–2 players', '5 fighters'],
+    controls: const [
+      ControlHint(Icons.sports_mma_rounded, 'Punch', 'A quick, small arm swing. A harder swing throws an uppercut.'),
+      ControlHint(Icons.shield_rounded, 'Guard', 'Raise your free hand in front of your chest.'),
+      ControlHint(Icons.swap_horiz_rounded, 'Advance / retreat', 'Lean or step toward the screen to close in, back to retreat.'),
+    ],
+    keyboardPlayer2: '← → move · ↑ punch · ↓ guard',
+  ),
+  DesktopGame(
+    info: gameById('tennis'),
+    banner: 'assets/images/banner_tennis.jpg',
+    card: 'assets/images/card_tennis.png',
+    genre: 'Island tennis',
+    accent: const Color(0xff34d399),
+    framing: 'Head, shoulders and swinging arm',
+    tags: const ['Upper body', 'Family or Advanced', '3 CPU levels'],
+    controls: const [
+      ControlHint(Icons.sports_tennis_rounded, 'Swing', 'Swing your arm when the ring closes on the ball. Your player runs for you.'),
+      ControlHint(Icons.directions_walk_rounded, 'Advanced play', 'Side-step to move and step toward the camera to approach the net (full body in view).'),
+    ],
+  ),
+];
+
+DesktopGame desktopGameById(String id) => desktopGames.firstWhere((g) => g.id == id, orElse: () => desktopGames.first);

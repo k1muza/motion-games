@@ -1,0 +1,937 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../catalog.dart';
+import '../desktop_controller.dart';
+import 'desktop_theme.dart';
+
+/// Game library: the selected game's artwork fills the window; title, how-to-play, session options
+/// and Play sit together so a game can be chosen, configured and started without changing screens.
+class LibraryPage extends StatelessWidget {
+  final DesktopController c;
+  final VoidCallback onSetupCamera;
+  const LibraryPage({super.key, required this.c, required this.onSetupCamera});
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        final w = box.maxWidth, h = box.maxHeight;
+        final pad = (w * .035).clamp(20.0, 56.0);
+        final shelfH = (h * .2).clamp(112.0, 230.0);
+        final panelW = (w * .32).clamp(330.0, 460.0);
+        final narrow = w < 1060;
+        return Shortcuts(
+          shortcuts: const {
+            SingleActivator(LogicalKeyboardKey.enter, control: true):
+                _PlayIntent(),
+          },
+          child: Actions(
+            actions: {
+              _PlayIntent: CallbackAction<_PlayIntent>(
+                onInvoke: (_) => c.play(),
+              ),
+            },
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(pad, pad * .7, pad, pad * .6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _TopBar(c: c, onSetupCamera: onSetupCamera),
+                  SizedBox(height: pad * .5),
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: _GameIntro(
+                            game: c.selected,
+                            compact: narrow || h < 700,
+                          ),
+                        ),
+                        SizedBox(width: pad * .8),
+                        SizedBox(
+                          width: panelW,
+                          child: SessionPanel(c: c),
+                        ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(height: pad * .5),
+                  SizedBox(
+                    height: shelfH,
+                    child: _Shelf(c: c, height: shelfH),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _PlayIntent extends Intent {
+  const _PlayIntent();
+}
+
+class _TopBar extends StatelessWidget {
+  final DesktopController c;
+  final VoidCallback onSetupCamera;
+  const _TopBar({required this.c, required this.onSetupCamera});
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 56,
+      child: Row(
+        children: [
+          Image.asset(
+            'assets/images/logo.png',
+            height: 56,
+            cacheHeight: 112,
+            filterQuality: FilterQuality.medium,
+            semanticLabel: 'Motion Games',
+          ),
+          const Spacer(),
+          _CameraBadge(c: c, onTap: onSetupCamera),
+        ],
+      ),
+    );
+  }
+}
+
+class _CameraBadge extends StatefulWidget {
+  final DesktopController c;
+  final VoidCallback onTap;
+  const _CameraBadge({required this.c, required this.onTap});
+  @override
+  State<_CameraBadge> createState() => _CameraBadgeState();
+}
+
+class _CameraBadgeState extends State<_CameraBadge> {
+  bool _hover = false;
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.c;
+    final (color, label) = switch (c.engine) {
+      EngineState.failed => (Ui.bad, 'Motion tracking unavailable'),
+      EngineState.starting => (Ui.warn, 'Starting motion tracking…'),
+      EngineState.ready =>
+        c.modelState == 'ready'
+            ? (c.settings.setupDone
+                  ? (Ui.good, 'Motion ready · ${c.delegate}')
+                  : (Ui.warn, 'Set up your camera'))
+            : c.modelState == 'error'
+            ? (Ui.bad, 'Pose model failed')
+            : (Ui.warn, 'Loading pose model…'),
+    };
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: Tooltip(
+        message: 'Camera & motion setup',
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            decoration: BoxDecoration(
+              color: _hover ? Ui.panelSolid : Ui.panel,
+              borderRadius: BorderRadius.circular(99),
+              border: Border.all(
+                color: _hover ? Ui.line : Ui.lineSoft,
+                width: 1.5,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.videocam_rounded, size: 20, color: Ui.soft),
+                const SizedBox(width: 10),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 320),
+                  child: StatusLine(color: color, label: label),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GameIntro extends StatelessWidget {
+  final DesktopGame game;
+  final bool compact;
+  const _GameIntro({required this.game, required this.compact});
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        // Scale the hero type with both dimensions so short windows keep room for instructions.
+        final titleSize = math
+            .min(box.maxWidth * .085, box.maxHeight * .13)
+            .clamp(34.0, 84.0);
+        final roomy = box.maxHeight > 430;
+        return AnimatedSwitcher(
+          duration: const Duration(milliseconds: 260),
+          transitionBuilder: (child, a) => FadeTransition(
+            opacity: a,
+            child: SlideTransition(
+              position: Tween(
+                begin: const Offset(-.02, 0),
+                end: Offset.zero,
+              ).animate(a),
+              child: child,
+            ),
+          ),
+          child: Column(
+            key: ValueKey(game.id),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                game.genre.toUpperCase(),
+                style: TextStyle(
+                  color: game.accent,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 2,
+                  fontSize: 15,
+                  shadows: _shadow,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                game.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: titleSize,
+                  height: 1.05,
+                  fontWeight: FontWeight.w900,
+                  shadows: _shadow,
+                ),
+              ),
+              if (roomy) ...[
+                const SizedBox(height: 4),
+                Text(
+                  game.tagline,
+                  style: TextStyle(
+                    fontSize: (titleSize * .32).clamp(16, 24),
+                    color: Ui.soft,
+                    fontWeight: FontWeight.w700,
+                    shadows: _shadow,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [for (final t in game.tags) TagChip(t)],
+                ),
+              ],
+              SizedBox(height: roomy ? 18 : 10),
+              Flexible(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 580),
+                  child: Panel(
+                    padding: EdgeInsets.fromLTRB(
+                      18,
+                      compact ? 12 : 16,
+                      18,
+                      compact ? 12 : 16,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const SectionLabel('How to play'),
+                        Flexible(
+                          child: _ScrollArea(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                for (final hint in game.controls)
+                                  Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      vertical: compact ? 4 : 6,
+                                    ),
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Container(
+                                          width: 34,
+                                          height: 34,
+                                          decoration: BoxDecoration(
+                                            color: game.accent.withValues(
+                                              alpha: .18,
+                                            ),
+                                            borderRadius: BorderRadius.circular(
+                                              10,
+                                            ),
+                                          ),
+                                          child: Icon(
+                                            hint.icon,
+                                            color: game.accent,
+                                            size: 20,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 14),
+                                        Expanded(
+                                          child: Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 6,
+                                            ),
+                                            child: Text.rich(
+                                              TextSpan(
+                                                children: [
+                                                  TextSpan(
+                                                    text: '${hint.action}  ',
+                                                    style: const TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w900,
+                                                      fontSize: 16,
+                                                    ),
+                                                  ),
+                                                  TextSpan(
+                                                    text: hint.how,
+                                                    style: const TextStyle(
+                                                      color: Ui.soft,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      fontSize: 15,
+                                                      height: 1.3,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                const SizedBox(height: 6),
+                                Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.center_focus_strong_rounded,
+                                      size: 18,
+                                      color: Ui.muted,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        'Camera needs to see: ${game.framing}',
+                                        style: const TextStyle(
+                                          color: Ui.muted,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 13.5,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+const _shadow = [
+  Shadow(color: Color(0xcc000000), blurRadius: 18, offset: Offset(0, 2)),
+];
+
+/// Session options for the selected game, readiness and the Play button.
+class SessionPanel extends StatelessWidget {
+  final DesktopController c;
+  const SessionPanel({super.key, required this.c});
+
+  @override
+  Widget build(BuildContext context) {
+    final g = c.selected, s = c.settings;
+    final canPlay = c.engine == EngineState.ready && c.modelState != 'error';
+    return Align(
+      alignment: Alignment.topCenter,
+      child: Panel(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+        border: Ui.line,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('Game setup', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+            const SizedBox(height: 12),
+            Flexible(
+              child: _ScrollArea(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ..._options(g, s),
+                    if (g.keyboardPlayer2 != null &&
+                        !(g.id == 'fight' ? s.fightCpu : s.brawlCpu)) ...[
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.keyboard_rounded,
+                            size: 18,
+                            color: Ui.muted,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Player 2: ${g.keyboardPlayer2}',
+                              style: const TextStyle(
+                                color: Ui.muted,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            _Readiness(c: c),
+            const SizedBox(height: 14),
+            GlowButton(
+              label: 'Play',
+              icon: Icons.play_arrow_rounded,
+              primary: true,
+              height: 60,
+              shortcut: 'Ctrl+Enter',
+              onPressed: canPlay ? () => c.play() : null,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _options(DesktopGame g, dynamic s) {
+    Widget field(String label, Widget child) => Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [SectionLabel(label), child],
+      ),
+    );
+    Widget choice<T>(
+      T value,
+      Map<T, String> options,
+      ValueChanged<T> onChanged,
+    ) => SegmentedButton<T>(
+      showSelectedIcon: false,
+      segments: [
+        for (final e in options.entries)
+          ButtonSegment(
+            value: e.key,
+            label: Text(e.value, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      selected: {value},
+      onSelectionChanged: (v) => onChanged(v.first),
+    );
+    final hand = field(
+      'Sword / swing hand',
+      choice(c.settings.rightHand, const {
+        true: 'Right',
+        false: 'Left',
+      }, (v) => c.update((s) => s.rightHand = v)),
+    );
+    switch (g.id) {
+      case 'tennis':
+        return [
+          field(
+            'Play style',
+            choice(c.settings.tennisStyle, const {
+              'family': 'Family',
+              'advanced': 'Advanced',
+            }, (v) => c.update((s) => s.tennisStyle = v)),
+          ),
+          field(
+            'CPU level',
+            choice(c.settings.tennisLevel, const {
+              'easy': 'Easy',
+              'normal': 'Normal',
+              'hard': 'Hard',
+            }, (v) => c.update((s) => s.tennisLevel = v)),
+          ),
+          Text(
+            c.settings.tennisStyle == 'family'
+                ? 'Family: your player runs to the ball. Swing when the ring closes on it. Either arm works.'
+                : 'Advanced: you move your player. Stand back so your hips are in view.',
+            style: const TextStyle(
+              color: Ui.muted,
+              fontWeight: FontWeight.w700,
+              fontSize: 13,
+            ),
+          ),
+        ];
+      case 'brawl':
+        return [
+          field(
+            'Opponent',
+            choice(c.settings.brawlCpu, const {
+              true: 'Computer',
+              false: 'Player 2',
+            }, (v) => c.update((s) => s.brawlCpu = v)),
+          ),
+          field(
+            'Your fighter',
+            _FighterPicker(
+              value: c.settings.brawlP1,
+              onChanged: (v) => c.update((s) => s.brawlP1 = v),
+            ),
+          ),
+          field(
+            'Opponent fighter',
+            _FighterPicker(
+              value: c.settings.brawlP2,
+              onChanged: (v) => c.update((s) => s.brawlP2 = v),
+            ),
+          ),
+          hand,
+        ];
+      default:
+        return [
+          field(
+            'Opponent',
+            choice(c.settings.fightCpu, const {
+              true: 'Computer',
+              false: 'Player 2',
+            }, (v) => c.update((s) => s.fightCpu = v)),
+          ),
+          hand,
+        ];
+    }
+  }
+}
+
+const brawlFighters = {
+  'Barbarian': 'Barbarian',
+  'Knight': 'Knight',
+  'Mage': 'Mage',
+  'Rogue': 'Rogue',
+  'Rogue_Hooded': 'Hooded Rogue',
+};
+
+class _FighterPicker extends StatelessWidget {
+  final String value;
+  final ValueChanged<String> onChanged;
+  const _FighterPicker({required this.value, required this.onChanged});
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        final size = math.min(46.0, (box.maxWidth - 4 * 8) / 5);
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            for (final e in brawlFighters.entries)
+              Tooltip(
+                message: e.value,
+                child: _PortraitButton(
+                  asset:
+                      'assets/display/games/brawl/assets/portraits/${e.key}.jpg',
+                  selected: e.key == value,
+                  size: size,
+                  label: e.value,
+                  onTap: () => onChanged(e.key),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _PortraitButton extends StatefulWidget {
+  final String asset, label;
+  final bool selected;
+  final double size;
+  final VoidCallback onTap;
+  const _PortraitButton({
+    required this.asset,
+    required this.selected,
+    required this.size,
+    required this.onTap,
+    required this.label,
+  });
+  @override
+  State<_PortraitButton> createState() => _PortraitButtonState();
+}
+
+class _PortraitButtonState extends State<_PortraitButton> {
+  bool _hover = false, _focus = false;
+  @override
+  Widget build(BuildContext context) {
+    final lit = widget.selected || _hover || _focus;
+    return Semantics(
+      button: true,
+      selected: widget.selected,
+      label: widget.label,
+      child: FocusableActionDetector(
+        mouseCursor: SystemMouseCursors.click,
+        onShowHoverHighlight: (v) => setState(() => _hover = v),
+        onShowFocusHighlight: (v) => setState(() => _focus = v),
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) => widget.onTap(),
+          ),
+        },
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            width: widget.size,
+            height: widget.size,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: widget.selected
+                    ? Ui.gold
+                    : _focus
+                    ? Colors.white
+                    : lit
+                    ? Ui.line
+                    : Colors.white24,
+                width: widget.selected || _focus ? 3 : 2,
+              ),
+              boxShadow: widget.selected
+                  ? [
+                      BoxShadow(
+                        color: Ui.gold.withValues(alpha: .5),
+                        blurRadius: 12,
+                      ),
+                    ]
+                  : null,
+            ),
+            child: ClipOval(
+              child: Opacity(
+                opacity: lit ? 1 : .7,
+                child: Image.asset(
+                  widget.asset,
+                  fit: BoxFit.cover,
+                  cacheWidth: 128,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Readiness extends StatelessWidget {
+  final DesktopController c;
+  const _Readiness({required this.c});
+  @override
+  Widget build(BuildContext context) {
+    if (c.engine == EngineState.failed) {
+      return const StatusLine(
+        color: Ui.bad,
+        label: 'Motion tracking unavailable',
+        detail: 'see Camera',
+      );
+    }
+    if (c.modelState == 'error') {
+      return const StatusLine(
+        color: Ui.bad,
+        label: 'Pose model failed to load',
+      );
+    }
+    final display = c.settings.gameDisplay == null
+        ? null
+        : c.displays
+              .where((d) => d.device == c.settings.gameDisplay && !d.current)
+              .firstOrNull;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        StatusLine(
+          color: c.settings.setupDone ? Ui.good : Ui.warn,
+          label: c.settings.setupDone
+              ? 'Camera set up'
+              : 'Camera setup recommended',
+        ),
+        const SizedBox(height: 8),
+        StatusLine(
+          color: Ui.cyan,
+          label: display != null
+              ? 'Plays on ${display.name.isNotEmpty ? display.name : 'Display ${display.index}'}'
+              : c.settings.startFullscreen
+              ? 'Plays full screen'
+              : 'Plays in this window',
+        ),
+      ],
+    );
+  }
+}
+
+class _Shelf extends StatelessWidget {
+  final DesktopController c;
+  final double height;
+  const _Shelf({required this.c, required this.height});
+  @override
+  Widget build(BuildContext context) {
+    final cardH = height - 30;
+    final cardW = cardH * 4 / 3;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Text(
+              'GAMES',
+              style: TextStyle(
+                fontWeight: FontWeight.w900,
+                letterSpacing: 1.6,
+                fontSize: 13,
+                color: Ui.soft,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Text(
+              '${desktopGames.length} available',
+              style: const TextStyle(
+                color: Ui.muted,
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+              ),
+            ),
+            const Spacer(),
+            const KeyCap('['),
+            const SizedBox(width: 4),
+            const KeyCap(']'),
+            const SizedBox(width: 8),
+            const Text(
+              'switch game',
+              style: TextStyle(
+                color: Ui.muted,
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: FocusTraversalGroup(
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              clipBehavior: Clip.none,
+              itemCount: desktopGames.length + 1,
+              separatorBuilder: (_, _) => const SizedBox(width: 18),
+              itemBuilder: (context, i) {
+                if (i == desktopGames.length) {
+                  return _ComingSoon(width: cardW, height: cardH);
+                }
+                final g = desktopGames[i];
+                return _GameCard(
+                  game: g,
+                  width: cardW,
+                  height: cardH,
+                  selected: g == c.selected,
+                  onSelect: () => c.select(g),
+                  onPlay: () => c.play(g),
+                );
+              },
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _GameCard extends StatefulWidget {
+  final DesktopGame game;
+  final double width, height;
+  final bool selected;
+  final VoidCallback onSelect, onPlay;
+  const _GameCard({
+    required this.game,
+    required this.width,
+    required this.height,
+    required this.selected,
+    required this.onSelect,
+    required this.onPlay,
+  });
+  @override
+  State<_GameCard> createState() => _GameCardState();
+}
+
+class _GameCardState extends State<_GameCard> {
+  bool _hover = false, _focus = false;
+  @override
+  Widget build(BuildContext context) {
+    final lit = _hover || _focus;
+    final sel = widget.selected;
+    return Semantics(
+      button: true,
+      selected: sel,
+      label: widget.game.title,
+      child: FocusableActionDetector(
+        mouseCursor: SystemMouseCursors.click,
+        onShowHoverHighlight: (v) => setState(() => _hover = v),
+        onShowFocusHighlight: (v) {
+          setState(() => _focus = v);
+          if (v) widget.onSelect();
+        },
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) => widget.onPlay(),
+          ),
+        },
+        child: GestureDetector(
+          onTap: widget.onSelect,
+          onDoubleTap: widget.onPlay,
+          child: AnimatedScale(
+            scale: sel
+                ? 1.0
+                : lit
+                ? .97
+                : .92,
+            duration: const Duration(milliseconds: 160),
+            child: AnimatedOpacity(
+              opacity: sel || lit ? 1 : .72,
+              duration: const Duration(milliseconds: 160),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                width: widget.width,
+                height: widget.height,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(widget.height * .1),
+                  border: _focus
+                      ? Border.all(color: Colors.white, width: 2.5)
+                      : null,
+                ),
+                child: Stack(
+                  fit: StackFit.expand,
+                  clipBehavior: Clip.none,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(widget.height * .1),
+                      child: Image.asset(
+                        widget.game.card,
+                        fit: BoxFit.contain,
+                        cacheWidth: (widget.width * 2).round(),
+                        semanticLabel: widget.game.title,
+                      ),
+                    ),
+                    if (sel)
+                      Positioned(
+                        left: widget.width * .3,
+                        right: widget.width * .3,
+                        bottom: -10,
+                        height: 5,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: Ui.gold,
+                            borderRadius: BorderRadius.circular(3),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Ui.gold.withValues(alpha: .8),
+                                blurRadius: 10,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ComingSoon extends StatelessWidget {
+  final double width, height;
+  const _ComingSoon({required this.width, required this.height});
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.symmetric(
+      vertical: height * .1,
+      horizontal: width * .04,
+    ),
+    child: Container(
+      width: width * .92,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(height * .1),
+        border: Border.all(color: Colors.white24, width: 2),
+        color: Colors.black.withValues(alpha: .25),
+      ),
+      child: const FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.auto_awesome_rounded, color: Ui.muted, size: 28),
+            SizedBox(height: 6),
+            Text(
+              'More games\ncoming soon',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Ui.muted, fontWeight: FontWeight.w800),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// Scrollable area with a visible scrollbar whenever its content does not fit.
+class _ScrollArea extends StatefulWidget {
+  final Widget child;
+  const _ScrollArea({required this.child});
+  @override
+  State<_ScrollArea> createState() => _ScrollAreaState();
+}
+
+class _ScrollAreaState extends State<_ScrollArea> {
+  final _controller = ScrollController();
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scrollbar(
+        controller: _controller,
+        thumbVisibility: true,
+        child: SingleChildScrollView(
+          controller: _controller,
+          padding: const EdgeInsets.only(right: 12),
+          child: widget.child,
+        ),
+      );
+}

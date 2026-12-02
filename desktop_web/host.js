@@ -372,7 +372,8 @@ function handle(m) {
     case 'camera': if (m.action === 'start') startCamera(m.deviceId); else if (m.action === 'stop') stopCamera(); break;
     case 'devices': listDevices(); break;
     case 'view': setView(m.view); break;
-    case 'play': applySettings(m.settings || {}); play(m.game, m.options, m); break;
+    case 'play': applySettings(m.settings || {}); if (typeof m.quality === 'string') gameQuery = m.quality; play(m.game, m.options, m); break;
+    case 'quality': if (typeof m.query === 'string') gameQuery = m.query; break;
     case 'options': if (m.game) display.packet({type: 'options', game: m.game, options: m.options}); break;
     case 'exitGame': exitGame(); break;
     case 'calibrate': calibrate(m.delayMs ?? 800); break;
