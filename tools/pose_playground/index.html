@@ -9,11 +9,12 @@
 .attack-total{display:flex;align-items:center;gap:12px;padding:10px 18px;background:#142d25;border:1px solid #347b64;border-radius:10px;color:#a4e9cd}.attack-total span{font-size:12px;letter-spacing:.07em;text-transform:uppercase;font-weight:700}.attack-total strong{font-size:36px;line-height:1;font-variant-numeric:tabular-nums;color:#b2ffda;min-width:2ch;text-align:right}.attack-total.pop{animation:count-pop .24s ease-out}.attack-toast{position:fixed;z-index:20;top:22px;left:50%;width:min(420px,calc(100% - 28px));transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:17px 20px;background:#143e30;border:2px solid #6cf2b6;border-radius:12px;color:#e2fff1;box-shadow:0 10px 35px #0008;pointer-events:none}.attack-toast[hidden]{display:none}.attack-toast.show{animation:toast-in .18s ease-out}.toast-check{font-size:32px;color:#7ef8bc}.toast-copy{flex:1}.toast-copy strong{display:block;font-size:22px;letter-spacing:.025em}.toast-copy span{display:block;font-size:14px;color:#b1e8cf;margin-top:4px}.toast-number{font-size:26px;font-weight:750;font-variant-numeric:tabular-nums}@keyframes toast-in{from{opacity:0;transform:translate(-50%,-12px)}to{opacity:1;transform:translate(-50%,0)}}@keyframes count-pop{50%{background:#235b43;transform:scale(1.04)}}@media(prefers-reduced-motion:reduce){.attack-toast.show,.attack-total.pop{animation:none}}
 .shield-toast{top:auto;bottom:24px;border-color:#88c9ff;background:#173750;color:#e7f5ff}.shield-toast .toast-check,.shield-toast .toast-copy span{color:#b5dcff}.shield-total{background:#182e45;border-color:#436e97;color:#b5dcff}.shield-total strong{color:#c8e9ff}.shield-state{font-weight:700;color:#a9cce7}.shield-state.active{color:#8dcdff}.action#guard.on{background:#1b4263;border-color:#80c9ff;color:#c8e9ff}
 .blocked-total{background:#392c19;border-color:#99713b;color:#f5d59b}.blocked-total strong{color:#ffdf9c}.attack-toast.blocked{background:#49351b;border-color:#e6b45c;color:#fff3d4}.attack-toast.blocked .toast-check,.attack-toast.blocked .toast-copy span{color:#ffdb92}.perf-warning{color:#f2c77a}.perf-panel .row{font-size:13px}.perf-panel .row b{text-align:right}.perf-panel .metrics{margin-top:0}
+.relative-movement{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}.relative-movement .action.on{background:#23435c;color:#c4e8ff;border-color:#77c1f1}.relative-movement #neutral.on{background:#263440;color:#d4e3ec;border-color:#607789}.movement-gauge{height:12px;border-radius:6px;background:#101923;position:relative;margin-top:10px;overflow:hidden}.movement-center{position:absolute;left:50%;height:100%;width:2px;background:#798a9a}#movementNeedle{position:absolute;top:1px;bottom:1px;left:50%;width:10px;border-radius:4px;transform:translateX(-50%);background:#77c1f1}
 </style>
 <script defer src="./bridge.js"></script>
 </head>
 <body><main>
-<header><div><h1>Little Knights · Pose Playground</h1><p>Webcam movement debugger — no game, TV or phone required. <span id="buildVersion" style="color:#7ae4b1">UI v6 · Live reload</span> · <span id="reloadStatus" class="small">Checking live reload…</span></p></div>
+<header><div><h1>Little Knights · Pose Playground</h1><p>Webcam movement debugger — no game, TV or phone required. <span id="buildVersion" style="color:#7ae4b1">UI v7 · Advance / retreat</span> · <span id="reloadStatus" class="small">Checking live reload…</span></p></div>
 <div class="controls"><div class="attack-total" id="attackTotal"><span>Attacks allowed</span><strong id="totalAttacks">0</strong></div><div class="attack-total shield-total"><span>Shields raised</span><strong id="totalGuards">0</strong></div><div class="attack-total blocked-total"><span>Blocked attacks</span><strong id="blockedCount">0</strong></div><button id="clearAttacks">Clear counts</button><button id="testToast">Test notification</button><button id="start" class="primary">Start webcam</button><button id="stop" disabled>Stop</button><button id="reset">Reset / recalibrate</button></div></header>
 <p id="error" role="alert" hidden></p>
 <div id="attackToast" class="attack-toast" role="status" aria-live="polite" aria-atomic="true" hidden><span class="toast-check" aria-hidden="true">✓</span><div class="toast-copy"><strong>ATTACK DETECTED</strong><span id="toastDetail"></span></div><span id="toastNumber" class="toast-number"></span></div>
@@ -22,6 +23,7 @@
 <div class="panel">
 <div class="stage" id="stage"><video id="video" autoplay muted playsinline></video><canvas id="overlay"></canvas><div id="placeholder">Start webcam to begin</div><div class="pill" id="status">Camera off</div></div>
 <div class="actions"><div class="action" id="attack">ATTACK<strong id="attacks">0</strong></div><div class="action" id="guard">SHIELD<strong id="guards">0</strong></div><div class="action" id="left">LEFT<strong>←</strong></div><div class="action" id="right">RIGHT<strong>→</strong></div></div>
+<div class="relative-movement" aria-label="Relative movement controls"><div class="action" id="retreat">RETREAT<strong id="retreatCount">0</strong></div><div class="action on" id="neutral">NEUTRAL<strong>●</strong></div><div class="action" id="advance">ADVANCE<strong id="advanceCount">0</strong></div></div><div class="movement-gauge"><div class="movement-center"></div><div id="movementNeedle"></div></div><p class="small" id="movementHint">Hold a comfortable neutral position to calibrate movement.</p>
 <div class="metrics"><div class="metric">Pose results / sec<strong id="fps">—</strong></div><div class="metric">Inference<strong id="latency">—</strong></div><div class="metric">Last attack power<strong id="power">—</strong></div></div>
 </div>
 <div class="panel perf-panel"><h2>Session performance</h2><div class="row"><span>Elapsed time / pose results</span><b id="elapsed">—</b></div><div class="row"><span>First 5s → latest 5s FPS</span><b id="fpsTrend">—</b></div><div class="row"><span>Mean inference, first → latest</span><b id="inferTrend">—</b></div><div class="row"><span>Mean recognition + UI work</span><b id="uiCost">—</b></div><div class="row"><span>Longest gap between processed frames</span><b id="gap">—</b></div><div class="row"><span>Model delegate / camera</span><b id="delegate">—</b></div><p id="perfStatus" class="small">Start the camera to measure performance.</p><p class="small">Five-second windows after a two-second warm-up. FPS measures processed frames, not camera capture rate. Stop and start to reset performance statistics.</p></div>
@@ -29,7 +31,8 @@
 </section><aside>
 <div class="panel"><h2>Recognizer decision</h2><div class="decision" id="decision" aria-live="off">Waiting for webcam</div>
 <div class="row"><span>Wrist speed / attack threshold</span><b id="speed">—</b></div><div class="row"><span>Candidate samples / travel</span><b id="samples">—</b></div><div class="row"><span>Attack readiness</span><b id="rearm">—</b></div><div class="row"><span>Shield state</span><b id="shieldState" class="shield-state">Lowered</b></div><p class="small" id="shieldDecision">Raise your free hand in front of your chest.</p>
-<div class="row"><span>Sword elbow angle (2D)</span><b id="angle">—</b></div><div class="row"><span>Horizontal position</span><b id="x">—</b></div><div class="row"><span>Estimated camera depth (diagnostic)</span><b id="z">—</b></div>
+<div class="row"><span>Sword elbow angle (2D)</span><b id="angle">—</b></div><div class="row"><span>Relative movement</span><b id="relativeState">Neutral</b></div><div class="row"><span>Movement signal / entry threshold</span><b id="relativeSignal">—</b></div>
+<div class="row"><span>Horizontal position</span><b id="x">—</b></div><div class="row"><span>Estimated camera depth (diagnostic)</span><b id="z">—</b></div>
 <p class="small">The decision, speed, travel and re-arm state come from the production Dart recognizer. Depth is not currently a Little Knights movement control.</p>
 </div>
 <div class="panel"><h2>Landmark visibility</h2><div id="landmarks" class="landmarks"></div><p class="small">Green = meets the displayed pose confidence threshold; red = below. Legs are not needed by the current game.</p></div>
@@ -41,6 +44,9 @@
 <p class="small">Upper-body shield tracking works independently of swing calibration. Raise the non-sword wrist above its elbow, near the chest, and hold briefly. Original mode still requires hips.</p>
 <label>Sword hand <select id="hand"><option value="right">Right</option><option value="left">Left</option></select></label>
 <label>Swing sensitivity <input id="swing" type="range" min=".6" max="1.4" value="1" step=".05"><output id="swingValue">1.00</output></label>
+<label>Relative movement <select id="relativeMode"><option value="shoulders">Toward / away · shoulder scale</option><option value="torso">Toward / away · torso scale</option><option value="side">Sideways shift · mirrored right advances</option></select></label>
+<label><input type="checkbox" id="pauseMove" checked> Suppress movement during sword swings</label>
+<p class="small">Lean or step toward the camera to advance, away to retreat; return to your calibrated position to stop. Shoulder mode requires no hips. Leaning and stepping are not separately classified.</p>
 <label>Movement sensitivity <input id="movement" type="range" min=".5" max="1.5" value="1" step=".05"><output id="movementValue">1.00</output></label>
 <label><input type="checkbox" id="overlayEnabled" checked> Show skeleton overlay</label>
 <label>Pose FPS cap <select id="cap"><option value="0">Uncapped</option><option>30</option><option>15</option><option>10</option><option>8</option></select></label>
@@ -55,6 +61,68 @@ const video=$('video'),canvas=$('overlay'),ctx=canvas.getContext('2d');
 const joints=[[11,'L shoulder',.55],[12,'R shoulder',.55],[13,'L elbow',.45],[14,'R elbow',.45],[15,'L wrist',.45],[16,'R wrist',.45],[23,'L hip',.55],[24,'R hip',.55]];
 const edges=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24]];
 let stream=null,model=null,loop=0,running=false,starting=false,epoch=0,lastVideo=-1,lastFrame=-1e9,lastTimestamp=-1,attacks=0,blocked=0,guards=0,wasGuard=false,attackUntil=0,lastDecision='',lastLog=-1e9,lastTracked=false,calibrated=false,delegate='—',lastUi=-Infinity;
+// Independent, opponent-relative movement recognizer. No extra pose inference.
+class RelativeMovement {
+ constructor(){this.reset();}
+ reset(){this.base=null;this.seed=null;this.last=null;this.filtered=0;this.state='neutral';this.pending=null;this.since=0;this.suppressUntil=0;this.mode=null;}
+ update(points,aspect,t,{mode='shoulders',sensitivity=1,suppress=true,swing=false,wristSpeed=0,threshold=2.4}={}){
+  if(this.mode!==mode){this.reset();this.mode=mode;}
+  const entry=(mode==='side'?.28:.09)/sensitivity,exit=entry*.55;
+  const result=(reason,valid=true)=>({state:this.state,signal:this.filtered,entry,reason,valid,calibrated:this.base!==null});
+  const visible=i=>points[i]?.[3]>=.55&&Number.isFinite(points[i][0])&&Number.isFinite(points[i][1]);
+  if(suppress&&(swing||wristSpeed>=threshold*.75))this.suppressUntil=t+250;
+  const blocked=suppress&&t<this.suppressUntil;
+  if(!visible(11)||!visible(12)||(mode==='torso'&&(!visible(23)||!visible(24)))){
+   this.state='neutral';this.pending=null;this.seed=null;this.last=null;this.filtered=0;
+   return result(mode==='torso'?'Show shoulders and hips':'Show both shoulders',false);
+  }
+  const a=points[11],b=points[12],cx=(a[0]+b[0])*aspect/2,cy=(a[1]+b[1])/2;
+  const width=Math.hypot((a[0]-b[0])*aspect,a[1]-b[1]);
+  let scale=width;
+  if(mode==='torso'){const h1=points[23],h2=points[24];scale=Math.hypot((h1[0]+h2[0])*aspect/2-cx,(h1[1]+h2[1])/2-cy);}
+  if(scale<.055||width<.055){
+   this.state='neutral';this.pending=null;this.seed=null;this.last=null;this.filtered=0;return result('Body scale too small',false);
+  }
+  if(this.last===null||t-this.last>350){this.pending=null;this.seed=null;this.state='neutral';this.filtered=0;}
+  const dt=this.last===null?33:Math.max(1,Math.min(350,t-this.last));this.last=t;
+  if(this.base===null){
+   if(blocked){this.seed=null;return result('Hold still to calibrate');}
+   if(!this.seed||Math.abs(scale/this.seed.scale-1)>.06||Math.abs(cx-this.seed.cx)/width>.12){this.seed={scale,cx,width,t,n:1};}
+   else{const q=this.seed;q.n++;q.scale+=(scale-q.scale)/q.n;q.cx+=(cx-q.cx)/q.n;q.width+=(width-q.width)/q.n;}
+   if(t-this.seed.t>=650&&this.seed.n>=4){this.base={...this.seed};this.seed=null;return result('Movement calibrated — ready');}
+   return result('Calibrating movement — hold neutral');
+  }
+  if(blocked){this.state='neutral';this.pending=null;this.filtered=0;return result('Movement paused during sword motion');}
+  const raw=mode==='side'?(this.base.cx-cx)/this.base.width:scale/this.base.scale-1;
+  this.filtered+=(raw-this.filtered)*(1-Math.exp(-dt/85));
+  const v=this.filtered;
+  const target=this.state==='advance'&&v>exit?'advance':this.state==='retreat'&&v< -exit?'retreat':v>=entry?'advance':v<=-entry?'retreat':'neutral';
+  if(target==='neutral'){this.state='neutral';this.pending=null;}
+  else if(target===this.state){this.pending=null;}
+  else{
+   // Stop the old direction immediately; require evidence before starting the new one.
+   this.state='neutral';
+   if(this.pending!==target){this.pending=target;this.since=t;}
+   else if(t-this.since>=140){this.state=target;this.pending=null;}
+  }
+  return result(this.pending?'Confirming '+this.pending:this.state==='neutral'?'Neutral — return here to stop':this.state==='advance'?'Advancing — return to neutral to stop':'Retreating — return to neutral to stop');
+ }
+}
+const relative=new RelativeMovement();
+let relativeState='neutral',advanceCount=0,retreatCount=0;
+function clearMovementCounts(){advanceCount=retreatCount=0;put('advanceCount',0);put('retreatCount',0);}
+function resetMovement(){relative.reset();relativeState='neutral';clearMovementCounts();for(const id of ['advance','retreat'])$(id).classList.remove('on');$('neutral').classList.add('on');put('relativeState','Neutral');put('relativeSignal','—');put('movementHint','Hold a comfortable neutral position to calibrate movement.');$('movementNeedle').style.left='50%';}
+function updateMovement(points,m,t,updateUi){
+ const r=relative.update(points,canvas.width/Math.max(1,canvas.height),t,{mode:$('relativeMode').value,sensitivity:+$('movement').value,suppress:$('pauseMove').checked,swing:m.swing!==null,wristSpeed:m.speed,threshold:m.threshold});
+ if(r.state!==relativeState){
+  relativeState=r.state;
+  if(r.state==='advance'){put('advanceCount',++advanceCount);event('ADVANCE detected');}
+  else if(r.state==='retreat'){put('retreatCount',++retreatCount);event('RETREAT detected');}
+  else event('Movement neutral');
+ }
+ for(const id of ['advance','neutral','retreat'])$(id).classList.toggle('on',id===r.state);
+ if(updateUi){put('relativeState',r.state.toUpperCase());put('relativeSignal',r.signal.toFixed(3)+' / '+r.entry.toFixed(3));put('movementHint',r.reason);$('movementNeedle').style.left=(50+48*Math.max(-1,Math.min(1,r.signal/(r.entry*2))))+'%';}
+}
 const landmarkEls=joints.map(([i,name,threshold])=>{const el=document.createElement('span');el.textContent=name+' —';$('landmarks').append(el);return {i,name,threshold,el};});
 let perf;
 function resetPerformance(){
@@ -113,7 +181,7 @@ function flashAttackToast(power,test,denied=false){
  clearTimeout(toastTimer);toast.hidden=false;toast.classList.remove('show');total.classList.remove('pop');toast.classList.add('show');if(!denied&&!test)total.classList.add('pop');
  toastTimer=setTimeout(hideAttackToast,1800);
 }
-function reset(){window.knightsPoseReset?.();clearAttackCount();clearShieldCount();$('shieldState').textContent='Lowered';$('shieldState').classList.remove('active');$('shieldDecision').textContent='Raise your free hand in front of your chest.';attackUntil=0;lastDecision='';lastTracked=false;calibrated=false;wasGuard=false;lastUi=-Infinity;$('attacks').textContent='0';$('guards').textContent='0';$('power').textContent='—';$('events').replaceChildren();['attack','guard','left','right'].forEach(id=>$(id).classList.remove('on'));event('Reset — hold neutral for calibration');}
+function reset(){window.knightsPoseReset?.();resetMovement();clearAttackCount();clearShieldCount();$('shieldState').textContent='Lowered';$('shieldState').classList.remove('active');$('shieldDecision').textContent='Raise your free hand in front of your chest.';attackUntil=0;lastDecision='';lastTracked=false;calibrated=false;wasGuard=false;lastUi=-Infinity;$('attacks').textContent='0';$('guards').textContent='0';$('power').textContent='—';$('events').replaceChildren();['attack','guard','left','right'].forEach(id=>$(id).classList.remove('on'));event('Reset — hold neutral for calibration');}
 function error(e){$('error').hidden=false;$('error').textContent=String(e?.message||e);}
 async function createModel(){
  const {FilesetResolver,PoseLandmarker}=await import('./node_modules/@mediapipe/tasks-vision/vision_bundle.mjs');
@@ -138,7 +206,7 @@ async function start(){
  }catch(e){if(token===epoch){stop();error(e);}}finally{starting=false;if(!running){$('start').disabled=false;$('stop').disabled=true;}}
 }
 function stop(){
- epoch++;running=false;hideAttackToast();hideShieldToast();$('shieldState').textContent='Camera off';$('shieldState').classList.remove('active');cancelAnimationFrame(loop);stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;if(model){model.close();model=null;}ctx.clearRect(0,0,canvas.width,canvas.height);$('placeholder').hidden=false;$('status').textContent='Camera off';$('decision').textContent='Camera off';$('decision').classList.remove('good');$('start').disabled=starting;$('stop').disabled=true;['attack','guard','left','right'].forEach(id=>$(id).classList.remove('on'));$('fps').textContent='—';$('latency').textContent='—';
+ epoch++;running=false;relative.reset();relativeState='neutral';for(const id of ['advance','retreat','neutral'])$(id).classList.remove('on');put('relativeState','Camera off');put('movementHint','Camera off');hideAttackToast();hideShieldToast();$('shieldState').textContent='Camera off';$('shieldState').classList.remove('active');cancelAnimationFrame(loop);stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;if(model){model.close();model=null;}ctx.clearRect(0,0,canvas.width,canvas.height);$('placeholder').hidden=false;$('status').textContent='Camera off';$('decision').textContent='Camera off';$('decision').classList.remove('good');$('start').disabled=starting;$('stop').disabled=true;['attack','guard','left','right'].forEach(id=>$(id).classList.remove('on'));$('fps').textContent='—';$('latency').textContent='—';
 }
 function draw(points){
  const w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);
@@ -166,6 +234,7 @@ function tick(now){
    const m=JSON.parse(window.knightsPoseFrame(JSON.stringify({timestamp,latency:Math.round(latency),age:Math.round(latency),sensorAge:false,width:canvas.width,height:canvas.height,points})));
    const uiStart=begin+latency;draw(points);
    const updateUi=now-lastUi>=200;
+   updateMovement(points,m,timestamp,updateUi);
    put('status',!m.tracked?'Tracking lost':!m.calibrated?'Calibrating '+Math.round(m.progress*100)+'%':'Tracking active');
    if(m.tracked!==lastTracked){event(m.tracked?'Body tracked':'Body tracking lost');lastTracked=m.tracked;}
    if(m.calibrated&&!calibrated)event('Calibration complete');calibrated=m.calibrated;
@@ -184,14 +253,15 @@ function tick(now){
  }
  $('attack').classList.toggle('on',now<attackUntil);loop=requestAnimationFrame(tick);
 }
-$('start').onclick=start;$('stop').onclick=stop;$('reset').onclick=reset;$('clearAttacks').onclick=()=>{clearAttackCount();clearShieldCount();event('Attack and shield counters cleared');};$('testToast').onclick=()=>flashAttackToast(0,true);
+$('start').onclick=start;$('stop').onclick=stop;$('reset').onclick=reset;$('clearAttacks').onclick=()=>{clearAttackCount();clearShieldCount();clearMovementCounts();event('All counters cleared');};$('testToast').onclick=()=>flashAttackToast(0,true);
 for(const id of ['mode','hand','recovery','shieldMode'])$(id).onchange=()=>{settings();reset();};
 for(const id of ['swing','movement'])$(id).oninput=settings;
+$('relativeMode').onchange=()=>resetMovement();$('pauseMove').onchange=()=>{relative.suppressUntil=0;};
 $('cap').onchange=()=>{if(running)resetPerformance();};$('overlayEnabled').onchange=()=>{ctx.clearRect(0,0,canvas.width,canvas.height);if(running)resetPerformance();};
 // Reload only after a successful build. Resume the webcam if it was running.
 const revision=document.querySelector('meta[name="playground-revision"]').content;
 const reloadKey='little-knights-playground-reload';
-const reloadSettings=['mode','hand','recovery','shieldMode','swing','movement','combatRule','cap','overlayEnabled'];
+const reloadSettings=['mode','hand','recovery','shieldMode','swing','movement','combatRule','cap','overlayEnabled','relativeMode','pauseMove'];
 let reloadTimer=0,unloading=false;
 try{
  const saved=sessionStorage.getItem(reloadKey);
