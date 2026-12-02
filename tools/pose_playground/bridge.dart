@@ -15,8 +15,9 @@ final engine = PoseEngine()
   ..debugEnabled = true
   ..fastConfirm = true
   ..anyDirection = true
-  ..rearmMs = 600;
-final guard = GuardEngine();
+  ..rearmMs = 600
+  ..requireSwingRecovery = true;
+final guard = GuardEngine()..upperBody = true;
 
 void reset() {
   engine.reset();
@@ -27,10 +28,15 @@ String configure(String raw) {
   final settings = jsonDecode(raw) as Map<String, dynamic>;
   final upper = settings['upperBody'] == true;
   final right = settings['rightHand'] != false;
-  if (engine.requirePosition == upper || engine.rightHand != right) {
+  final recovery = settings['recovery'] != false;
+  final upperGuard = settings['upperGuard'] != false;
+  if (engine.requirePosition == upper || engine.rightHand != right ||
+      engine.requireSwingRecovery != recovery || guard.upperBody != upperGuard) {
     reset();
   }
   engine.requirePosition = !upper;
+  engine.requireSwingRecovery = recovery;
+  guard.upperBody = upperGuard;
   engine.rightHand = right;
   engine.swingSensitivity = (settings['swingSensitivity'] as num).toDouble();
   engine.movementSensitivity = (settings['movementSensitivity'] as num).toDouble();
@@ -52,6 +58,7 @@ String process(String raw) {
     'swing': motion.swing,
     'swingDetectMs': motion.swingDetectMs,
     'guard': shield,
+    'guardDecision': guard.decision,
     'guardPending': guard.since != null && !shield,
     ...engine.debugSnapshot,
   });
