@@ -10,19 +10,20 @@
 .shield-toast{top:auto;bottom:24px;border-color:#88c9ff;background:#173750;color:#e7f5ff}.shield-toast .toast-check,.shield-toast .toast-copy span{color:#b5dcff}.shield-total{background:#182e45;border-color:#436e97;color:#b5dcff}.shield-total strong{color:#c8e9ff}.shield-state{font-weight:700;color:#a9cce7}.shield-state.active{color:#8dcdff}.action#guard.on{background:#1b4263;border-color:#80c9ff;color:#c8e9ff}
 .blocked-total{background:#392c19;border-color:#99713b;color:#f5d59b}.blocked-total strong{color:#ffdf9c}.attack-toast.blocked{background:#49351b;border-color:#e6b45c;color:#fff3d4}.attack-toast.blocked .toast-check,.attack-toast.blocked .toast-copy span{color:#ffdb92}.perf-warning{color:#f2c77a}.perf-panel .row{font-size:13px}.perf-panel .row b{text-align:right}.perf-panel .metrics{margin-top:0}
 .relative-movement{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}.relative-movement .action.on{background:#23435c;color:#c4e8ff;border-color:#77c1f1}.relative-movement #neutral.on{background:#263440;color:#d4e3ec;border-color:#607789}.movement-gauge{height:12px;border-radius:6px;background:#101923;position:relative;margin-top:10px;overflow:hidden}.movement-center{position:absolute;left:50%;height:100%;width:2px;background:#798a9a}#movementNeedle{position:absolute;top:1px;bottom:1px;left:50%;width:10px;border-radius:4px;transform:translateX(-50%);background:#77c1f1}
+.blocked-inline{display:block;font-size:12px;font-weight:500;color:#e6b45c;margin-top:4px}
 </style>
 <script defer src="./bridge.js"></script>
 </head>
 <body><main>
 <header><div><h1>Little Knights · Pose Playground</h1><p>Webcam movement debugger — no game, TV or phone required. <span id="buildVersion" style="color:#7ae4b1">UI v7 · Advance / retreat</span> · <span id="reloadStatus" class="small">Checking live reload…</span></p></div>
-<div class="controls"><div class="attack-total" id="attackTotal"><span>Attacks allowed</span><strong id="totalAttacks">0</strong></div><div class="attack-total shield-total"><span>Shields raised</span><strong id="totalGuards">0</strong></div><div class="attack-total blocked-total"><span>Blocked attacks</span><strong id="blockedCount">0</strong></div><button id="clearAttacks">Clear counts</button><button id="testToast">Test notification</button><button id="start" class="primary">Start webcam</button><button id="stop" disabled>Stop</button><button id="reset">Reset / recalibrate</button></div></header>
+<div class="controls"><button id="clearAttacks">Clear counts</button><button id="testToast">Test notification</button><button id="start" class="primary">Start webcam</button><button id="stop" disabled>Stop</button><button id="reset">Reset / recalibrate</button></div></header>
 <p id="error" role="alert" hidden></p>
 <div id="attackToast" class="attack-toast" role="status" aria-live="polite" aria-atomic="true" hidden><span class="toast-check" aria-hidden="true">✓</span><div class="toast-copy"><strong>ATTACK DETECTED</strong><span id="toastDetail"></span></div><span id="toastNumber" class="toast-number"></span></div>
 <div id="shieldToast" class="attack-toast shield-toast" role="status" aria-live="polite" hidden><span class="toast-check" aria-hidden="true">⬟</span><div class="toast-copy"><strong>SHIELD RAISED</strong><span id="shieldDetail">Free hand detected</span></div><span id="shieldNumber" class="toast-number"></span></div>
 <div class="layout"><section>
 <div class="panel">
 <div class="stage" id="stage"><video id="video" autoplay muted playsinline></video><canvas id="overlay"></canvas><div id="placeholder">Start webcam to begin</div><div class="pill" id="status">Camera off</div></div>
-<div class="actions"><div class="action" id="attack">ATTACK<strong id="attacks">0</strong></div><div class="action" id="guard">SHIELD<strong id="guards">0</strong></div><div class="action" id="left">LEFT<strong>←</strong></div><div class="action" id="right">RIGHT<strong>→</strong></div></div>
+<div class="actions"><div class="action" id="attack">ATTACK<strong id="attacks">0</strong><small class="blocked-inline">Blocked: <span id="blockedCount">0</span></small></div><div class="action" id="guard">SHIELD<strong id="guards">0</strong></div><div class="action" id="left">LEFT<strong>←</strong></div><div class="action" id="right">RIGHT<strong>→</strong></div></div>
 <div class="relative-movement" aria-label="Relative movement controls"><div class="action" id="retreat">RETREAT<strong id="retreatCount">0</strong></div><div class="action on" id="neutral">NEUTRAL<strong>●</strong></div><div class="action" id="advance">ADVANCE<strong id="advanceCount">0</strong></div></div><div class="movement-gauge"><div class="movement-center"></div><div id="movementNeedle"></div></div><p class="small" id="movementHint">Hold a comfortable neutral position to calibrate movement.</p>
 <div class="metrics"><div class="metric">Pose results / sec<strong id="fps">—</strong></div><div class="metric">Inference<strong id="latency">—</strong></div><div class="metric">Last attack power<strong id="power">—</strong></div></div>
 </div>
@@ -165,16 +166,16 @@ function event(message){const li=document.createElement('li'),t=document.createE
 function settings(){if(!window.knightsPoseConfigure)return;window.knightsPoseConfigure(JSON.stringify({upperBody:$('mode').value==='upper',rightHand:$('hand').value==='right',recovery:$('recovery').value==='recovery',upperGuard:$('shieldMode').value==='upper',swingSensitivity:+$('swing').value,movementSensitivity:+$('movement').value}));$('swingValue').value=(+$('swing').value).toFixed(2);$('movementValue').value=(+$('movement').value).toFixed(2);}
 let toastTimer,shieldTimer;
 function hideShieldToast(){clearTimeout(shieldTimer);$('shieldToast').hidden=true;$('shieldToast').classList.remove('show');}
-function showShield(){guards++;$('guards').textContent=guards;$('totalGuards').textContent=guards;$('shieldDetail').textContent=($('hand').value==='right'?'Left':'Right')+' hand · Guard active';$('shieldNumber').textContent='#'+guards;const t=$('shieldToast');clearTimeout(shieldTimer);t.hidden=false;t.classList.remove('show');t.classList.add('show');shieldTimer=setTimeout(hideShieldToast,1800);}
-function clearShieldCount(){guards=0;$('guards').textContent='0';$('totalGuards').textContent='0';hideShieldToast();}
+function showShield(){guards++;$('guards').textContent=guards;$('shieldDetail').textContent=($('hand').value==='right'?'Left':'Right')+' hand · Guard active';$('shieldNumber').textContent='#'+guards;const t=$('shieldToast');clearTimeout(shieldTimer);t.hidden=false;t.classList.remove('show');t.classList.add('show');shieldTimer=setTimeout(hideShieldToast,1800);}
+function clearShieldCount(){guards=0;$('guards').textContent='0';hideShieldToast();}
 function hideAttackToast(){clearTimeout(toastTimer);$('attackToast').hidden=true;$('attackToast').classList.remove('show');}
-function clearAttackCount(){attacks=0;blocked=0;put('blockedCount',0);attackUntil=0;$('attacks').textContent='0';$('totalAttacks').textContent='0';$('power').textContent='—';$('attack').classList.remove('on');hideAttackToast();}
+function clearAttackCount(){attacks=0;blocked=0;put('blockedCount',0);attackUntil=0;$('attacks').textContent='0';$('power').textContent='—';$('attack').classList.remove('on');hideAttackToast();}
 function showAttack(power){
- attacks++;$('attacks').textContent=attacks;$('totalAttacks').textContent=attacks;
+ attacks++;$('attacks').textContent=attacks;
  flashAttackToast(power,false,false);
 }
 function flashAttackToast(power,test,denied=false){
- const toast=$('attackToast'),total=$('attackTotal');
+ const toast=$('attackToast'),total=$('attack');
  toast.classList.toggle('blocked',denied);toast.querySelector('.toast-check').textContent=denied?'!':'✓';toast.querySelector('.toast-copy strong').textContent=test?'TEST NOTIFICATION':denied?'ATTACK BLOCKED':'ATTACK DETECTED';
  $('toastDetail').textContent=test?'UI test only · no attack counted':denied?'Lower your shield before attacking':($('hand').value==='right'?'Right':'Left')+' hand · Power '+Math.round(power*100)+'%';
  $('toastNumber').textContent=test?'TEST':denied?'#'+blocked:'#'+attacks;
