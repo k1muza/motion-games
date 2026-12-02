@@ -50,3 +50,15 @@ Save index.html to refresh the browser without recompiling Dart. Changes to brid
     python tools/pose_playground.py --no-watch
 
 Changes to the Python launcher itself require restarting it. No additional Python dependencies are required.
+
+## Opponent-relative movement (UI v7)
+
+The playground now independently classifies ADVANCE, NEUTRAL and RETREAT, with a live movement gauge, reason text and one counter increment per directional entry. Return to the calibrated neutral position to stop, rather than stepping back further. No game movement commands have been changed.
+
+- Shoulder scale (default): lean or step toward the webcam to advance and away from it to retreat. Only both shoulders need to be visible. The same signal cannot reliably distinguish leaning from stepping or body rotation.
+- Torso scale: uses shoulder-to-hip distance; requires visible hips. Compare with shoulder mode.
+- Sideways shift: shift your shoulders to the right in the mirrored preview to advance, left to retreat, and center to stop. This does not require legs, but does not distinguish leaning from stepping sideways.
+
+Stand in a comfortable neutral position for about 650 ms to calibrate. Reset/recalibrate when you change position or camera angle. The direction requires approximately 140 ms of sustained evidence after smoothing, with a smaller release threshold to prevent flicker. At default sensitivity, entry is a 9% scale change for depth or 28% of the calibrated shoulder width for sideways shift. Movement sensitivity adjusts the threshold. The default sword-motion suppression pauses movement while the recognizer detects fast sword motion and for 250 ms afterwards. This is heuristic and can be disabled for comparison; shield movement is permitted. Loss of required landmarks or a long sample gap stops movement. The original left/right indicators remain for comparison with production controls.
+
+Test ten advance/neutral/retreat cycles in each mode, then ten stationary sword swings, including while guarding. Look for missed transitions or unintended movement. Synthetic JavaScript checks passed; physical sensitivity and reliability have not been verified on a webcam.
