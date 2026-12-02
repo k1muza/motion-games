@@ -43,7 +43,7 @@ function onPipeline(d) {
     case 'status': lastStatus = d; onStatus(d); break;
     case 'event': onEvent(d); break;
     case 'landmarks': drawSkeleton(d.points); break;
-    case 'perf': posePerf = {...d, pipeline: pipelineMode}; toShell({type: 'perf', pose: posePerf, render: renderPerf, latency: latencyStats()}); updateHud(); break;
+    case 'perf': posePerf = {...d, pipeline: pipelineMode}; toShell({type: 'perf', pose: posePerf, render: renderPerf, latency: latencyStats(), ...(settings.diagnostics ? {player: gameState()?.players?.[0]?.x} : {})}); updateHud(); break;
     case 'ready': model = 'ready'; delegate = d.delegate; toShell({type: 'model', state: 'ready', delegate: d.delegate, loadMs: d.loadMs, pipeline: pipelineMode}); break;
     case 'configured': if (d.result?.reset) calibrate(view === 'play' ? 2500 : 600); break;
     case 'error':

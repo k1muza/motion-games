@@ -53,6 +53,9 @@ class MotionInterpreter {
     final recalibrate = profile.needsRecalibration(_profile);
     _profile = profile;
     profile.applyTo(engine, guardEngine);
+    movement
+      ..baselineAdaptMs = profile.stepAdaptMs
+      ..holdDuringSwing = profile.holdMovementDuringSwing;
     if (recalibrate) reset();
     return recalibrate;
   }

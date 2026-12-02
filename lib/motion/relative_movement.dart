@@ -41,6 +41,17 @@ class RelativeMovement {
   double sensitivity = 1;
   bool suppressDuringSwing = true;
 
+  /// Step control: the neutral position follows the player with this time constant, so a step
+  /// toward the camera advances and a step back retreats wherever the player stands, and holding a
+  /// new spot settles into neutral. Null keeps a fixed calibrated position (distance control).
+  int? baselineAdaptMs;
+
+  /// Keep the current movement through sword and shield motion instead of stopping it.
+  bool holdDuringSwing = false;
+
+  /// Advance/retreat threshold for step control (log scale ratio); tuning hook.
+  double stepEntry = .11;
+
   /// Landmark confidence required for the shoulders (and hips in torso mode).
   static const minVisibility = .65;
 
@@ -70,6 +81,7 @@ class RelativeMovement {
     _last = null;
     _suppressUntil = 0;
     _mode = null;
+    _lastGood = null;
     stopMotion();
   }
 
@@ -90,7 +102,9 @@ class RelativeMovement {
       _mode = mode;
     }
     final s = sensitivity.clamp(.5, 1.5).toDouble();
-    final entry = (mode == RelativeMovementMode.side ? .42 : .16) / s, exit = entry * .60;
+    // Step control compares against a following reference, so steps read smaller than distances.
+    final step = baselineAdaptMs != null;
+    final entry = (mode == RelativeMovementMode.side ? (step ? .30 : .42) : (step ? stepEntry : .16)) / s, exit = entry * .60;
     RelativeMovementResult result(String reason, [bool valid = true]) => RelativeMovementResult(
         state: state, signal: _filtered, entry: entry, exit: exit, reason: reason, valid: valid, calibrated: _base != null);
     bool visible(int i) =>
@@ -146,11 +160,28 @@ class RelativeMovement {
       return result('Calibrating movement — hold neutral');
     }
     if (blocked) {
-      stopMotion();
-      return result('Movement paused during sword motion');
+      if (!holdDuringSwing) {
+        stopMotion();
+        return result('Movement paused during sword motion');
+      }
+      // Arm motion distorts the shoulders: keep the current movement, and let a following reference
+      // settle toward the last undistorted position so standing still mid-fight still stops.
+      _pending = null;
+      _pendingCount = 0;
+      final adapt = baselineAdaptMs, good = _lastGood, base = _base;
+      if (adapt != null && good != null && base != null) _follow(base, good.scale, good.cx, good.width, dt, adapt);
+      return result('Movement held during sword motion');
     }
     final base = _base!;
-    final raw = mode == RelativeMovementMode.side ? (base.cx - cx) / base.width : scale / base.scale - 1;
+    // Step control uses the log ratio so a step back reads as strongly as the same step forward.
+    final raw = mode == RelativeMovementMode.side
+        ? (base.cx - cx) / base.width
+        : step
+            ? math.log(scale / base.scale)
+            : scale / base.scale - 1;
+    final adapt = baselineAdaptMs;
+    if (adapt != null) _follow(base, scale, cx, width, dt, adapt);
+    _lastGood = (scale: scale, cx: cx, width: width);
     // A three-sample median rejects isolated landmark spikes before smoothing.
     _history.add(raw);
     if (_history.length > 3) _history.removeAt(0);
@@ -195,10 +226,19 @@ class RelativeMovement {
     return result(p != null
         ? (p == MovementState.neutral ? 'Confirming stop' : 'Confirming ${p.name}')
         : switch (state) {
-            MovementState.neutral => 'Neutral — return here to stop',
-            MovementState.advance => 'Advancing — return to neutral to stop',
-            MovementState.retreat => 'Retreating — return to neutral to stop',
+            MovementState.neutral => step ? 'Ready — step forward or back' : 'Neutral — return here to stop',
+            MovementState.advance => step ? 'Advancing — stand still to stop' : 'Advancing — return to neutral to stop',
+            MovementState.retreat => step ? 'Retreating — stand still to stop' : 'Retreating — return to neutral to stop',
           });
+  }
+
+  ({double scale, double cx, double width})? _lastGood;
+
+  static void _follow(_Seed base, double scale, double cx, double width, int dt, int adaptMs) {
+    final k = 1 - math.exp(-dt / adaptMs);
+    base.scale += (scale - base.scale) * k;
+    base.cx += (cx - base.cx) * k;
+    base.width += (width - base.width) * k;
   }
 
   static double _hypot(double x, double y) => math.sqrt(x * x + y * y);

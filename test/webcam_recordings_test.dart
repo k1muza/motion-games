@@ -71,11 +71,13 @@ void main() {
       expect(r.moves, isEmpty);
     });
 
-    test('two steps toward the camera advance and return to neutral', () {
+    test('step control: each step forward advances, each step back retreats', () {
       final r = replay('advance_retreat');
-      expect(r.moves.map((m) => m.$2).toList(),
-          [MovementState.advance, MovementState.neutral, MovementState.advance, MovementState.neutral]);
-      expectEvents([for (final m in r.moves) m.$1], [2900, 4700, 6800, 8400], tolerance: 400, what: 'movement change');
+      // Twice: step toward the camera (~2.5 s, ~6.3 s), hold, step back to the start (~4.2 s, ~8.0 s).
+      const a = MovementState.advance, n = MovementState.neutral, b = MovementState.retreat;
+      expect(r.moves.map((m) => m.$2).toList(), [a, n, b, n, a, n, b]);
+      expectEvents([for (final m in r.moves.where((m) => m.$2 != n)) m.$1], [2900, 4700, 6800, 8400],
+          tolerance: 500, what: 'step');
       expect(r.attacks, isEmpty);
     });
 

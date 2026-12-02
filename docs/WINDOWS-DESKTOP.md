@@ -129,7 +129,7 @@ The webcam profile for Little Knights and KayKit Brawl adopts the playground exp
 | Adaptive attack recovery | yes | Natural combos without duplicate attacks from follow-through |
 | Upper-body shield | yes | |
 | Shield blocks attacks | yes | A swing confirmed with the shield raised is dropped, not sent |
-| Opponent-relative advance/retreat | yes (default) | Ported to Dart (`lib/motion/relative_movement.dart`), with movement suppressed during swings. Calibrates in the background so restless players can still attack and guard |
+| Opponent-relative advance/retreat | yes (default), as step control | Ported to Dart (`lib/motion/relative_movement.dart`). Calibrates in the background so restless players can still attack and guard. On the webcam the neutral position follows the player (1.5 s time constant, log scale ratio, threshold 0.11): a step toward the camera advances, a step back retreats wherever the player stands, and standing still settles to a stop. Movement in progress is held through attacks and shields instead of stopping. Changed after playtesting showed players step back to retreat, which the fixed-position rule read as "stop" |
 | Classic side-step position | selectable | Movement style › Classic |
 
 Tennis keeps its validated phone configuration (Family: upper body, either arm). The phone profiles are unchanged, which a test asserts.

@@ -42,6 +42,10 @@ class MotionProfile {
   final bool shieldBlocksAttacks;
   final MovementControl movement;
 
+  /// See [RelativeMovement.baselineAdaptMs] (step control) and [RelativeMovement.holdDuringSwing].
+  final int? stepAdaptMs;
+  final bool holdMovementDuringSwing;
+
   const MotionProfile({
     this.requirePosition = true,
     this.anyHand = false,
@@ -58,6 +62,8 @@ class MotionProfile {
     this.upperBodyGuard = false,
     this.shieldBlocksAttacks = false,
     this.movement = MovementControl.position,
+    this.stepAdaptMs,
+    this.holdMovementDuringSwing = false,
   });
 
   /// [assisted] selects Family tennis (automatic positioning). [movement] overrides the default
@@ -81,6 +87,8 @@ class MotionProfile {
         upperBodyGuard: true,
         shieldBlocksAttacks: true,
         movement: movement ?? MovementControl.relative,
+        stepAdaptMs: 1500,
+        holdMovementDuringSwing: true,
       );
     }
     // Phone tuning (and tennis on any source) — identical to the original AppController setup.
@@ -131,9 +139,11 @@ class MotionProfile {
       other.guard == guard &&
       other.upperBodyGuard == upperBodyGuard &&
       other.shieldBlocksAttacks == shieldBlocksAttacks &&
-      other.movement == movement;
+      other.movement == movement &&
+      other.stepAdaptMs == stepAdaptMs &&
+      other.holdMovementDuringSwing == holdMovementDuringSwing;
 
   @override
   int get hashCode => Object.hash(requirePosition, anyHand, fastConfirm, anyDirection, rearmMs, windUpUpward, restartOnReversal, confirmOnDeceleration, wristInFrameOnly, swingRecovery,
-      adaptiveRecovery, guard, upperBodyGuard, shieldBlocksAttacks, movement);
+      adaptiveRecovery, guard, upperBodyGuard, shieldBlocksAttacks, movement, stepAdaptMs, holdMovementDuringSwing);
 }
