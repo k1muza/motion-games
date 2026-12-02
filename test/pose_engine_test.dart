@@ -57,4 +57,26 @@ void main(){
            [y.tracked,y.calibrated,y.x,y.z,y.swing,y.swingLagMs,y.swingDetectMs]);
   }
  });
+ test('recovery gate blocks continuous follow-through beyond the old timeout',(){
+  final e=calibrated()..anyDirection=true..rearmMs=600..requireSwingRecovery=true..debugEnabled=true;
+  var count=0;
+  void feed(int t,double wrist){if(e.update(frame(t,wrist:wrist)).swing!=null)count++;}
+  feed(1100,0);feed(1225,-.10);feed(1350,-.21);
+  expect(count,1);
+  for(final (t,w) in [(1475,-.30),(1600,-.40),(1725,-.31),(1850,-.20),(1975,-.10),(2100,0.0)]){feed(t,w);}
+  expect(count,1);
+  expect(e.debugSnapshot['armed'],false);
+  feed(2225,0);feed(2350,0);
+  expect(e.debugSnapshot['armed'],true);
+  feed(2475,-.10);feed(2600,-.21);
+  expect(count,2);
+ });
+ test('tracking loss does not count as quiet recovery',(){
+  final e=calibrated()..anyDirection=true..requireSwingRecovery=true..debugEnabled=true;
+  e.update(frame(1100));e.update(frame(1225,wrist:-.10));
+  expect(e.update(frame(1350,wrist:-.21)).swing,isNotNull);
+  e.update(frame(1475,wrist:-.21));e.update(frame(1600,visible:false));
+  e.update(frame(2500,wrist:-.21));e.update(frame(2625,wrist:-.10));
+  expect(e.debugSnapshot['armed'],false);
+ });
 }
