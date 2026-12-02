@@ -17,7 +17,7 @@
 <script defer src="./bridge.js"></script>
 </head>
 <body><main>
-<header><div><h1>Little Knights · Pose Playground</h1><p>Webcam movement debugger — no game, TV or phone required. <span id="buildVersion" style="color:#7ae4b1">UI v8 · Stable movement</span> · <span id="reloadStatus" class="small">Checking live reload…</span></p></div>
+<header><div><h1>Little Knights · Pose Playground</h1><p>Webcam movement debugger — no game, TV or phone required. <span id="buildVersion" style="color:#7ae4b1">UI v9 · Responsive attacks</span> · <span id="reloadStatus" class="small">Checking live reload…</span></p></div>
 <div class="controls"><button id="clearAttacks">Clear counts</button><button id="testToast">Test notification</button><button id="start" class="primary">Start webcam</button><button id="stop" disabled>Stop</button><button id="reset">Reset / recalibrate</button></div></header>
 <p id="error" role="alert" hidden></p>
 <div id="attackToast" class="attack-toast" role="status" aria-live="polite" aria-atomic="true" hidden><span class="toast-check" aria-hidden="true">✓</span><div class="toast-copy"><strong>ATTACK DETECTED</strong><span id="toastDetail"></span></div><span id="toastNumber" class="toast-number"></span></div>
@@ -43,7 +43,7 @@
 <div class="panel"><h2>Landmark visibility</h2><div id="landmarks" class="landmarks"></div><p class="small">Green = meets the displayed pose confidence threshold; red = below. Legs are not needed by the current game.</p></div>
 <div class="panel"><h2>Settings</h2>
 <label>Tracking <select id="mode"><option value="production">Production · shoulders + hips</option><option value="upper">Experiment · upper-body swing</option></select></label>
-<label>Attack re-arm <select id="recovery"><option value="recovery">Recovery required (experiment)</option><option value="legacy">Original timeout (600 ms)</option></select></label>
+<label>Attack re-arm <select id="recovery"><option value="recovery">Adaptive recovery (recommended)</option><option value="strict">Strict quiet recovery (v4)</option><option value="legacy">Original timeout (600 ms)</option></select></label>
 <label>Combat rule <select id="combatRule"><option value="exclusive">Shield blocks attacks</option><option value="allow">Allow both (comparison)</option></select></label>
 <label>Shield tracking <select id="shieldMode"><option value="upper">Upper-body shield (experiment)</option><option value="legacy">Original hip-dependent shield</option></select></label>
 <p class="small">Upper-body shield tracking works independently of swing calibration. Raise the non-sword wrist above its elbow, near the chest, and hold briefly. Original mode still requires hips.</p>
@@ -175,7 +175,7 @@ function displayPerformance(now,latency){
  }
 }
 function event(message){const li=document.createElement('li'),t=document.createElement('time');t.textContent=new Date().toLocaleTimeString();li.append(t,document.createTextNode(message));$('events').prepend(li);while($('events').children.length>80)$('events').lastChild.remove();}
-function settings(){if(!window.knightsPoseConfigure)return;window.knightsPoseConfigure(JSON.stringify({upperBody:$('mode').value==='upper',rightHand:$('hand').value==='right',recovery:$('recovery').value==='recovery',upperGuard:$('shieldMode').value==='upper',swingSensitivity:+$('swing').value,movementSensitivity:+$('movement').value}));$('swingValue').value=(+$('swing').value).toFixed(2);$('movementValue').value=(+$('movement').value).toFixed(2);}
+function settings(){if(!window.knightsPoseConfigure)return;window.knightsPoseConfigure(JSON.stringify({upperBody:$('mode').value==='upper',rightHand:$('hand').value==='right',recovery:$('recovery').value!=='legacy',adaptiveRecovery:$('recovery').value==='recovery',upperGuard:$('shieldMode').value==='upper',swingSensitivity:+$('swing').value,movementSensitivity:+$('movement').value}));$('swingValue').value=(+$('swing').value).toFixed(2);$('movementValue').value=(+$('movement').value).toFixed(2);}
 let toastTimer,shieldTimer;
 function hideShieldToast(){clearTimeout(shieldTimer);$('shieldToast').hidden=true;$('shieldToast').classList.remove('show');}
 function showShield(){guards++;$('guards').textContent=guards;$('shieldDetail').textContent=($('hand').value==='right'?'Left':'Right')+' hand · Guard active';$('shieldNumber').textContent='#'+guards;const t=$('shieldToast');clearTimeout(shieldTimer);t.hidden=false;t.classList.remove('show');t.classList.add('show');shieldTimer=setTimeout(hideShieldToast,1800);}
@@ -260,7 +260,7 @@ function tick(now){
    $('guard').classList.toggle('on',m.guard);$('shieldState').textContent=m.guard?'RAISED':m.guardPending?'HOLDING…':'Lowered';$('shieldState').classList.toggle('active',m.guard);put('shieldDecision',m.guardDecision);$('left').classList.toggle('on',m.tracked&&m.calibrated&&m.x<-.12);$('right').classList.toggle('on',m.tracked&&m.calibrated&&m.x>.12);
    put('decision',denied?'Attack detected — blocked by shield':m.decision);$('decision').classList.toggle('good',m.swing!==null&&!denied);
    if(m.decision!==lastDecision&&now-lastLog>=250&&(/expired|reversed|missing|not visible|re-arm|Recovery|too low|insufficient/.test(m.decision))){event(m.decision);lastLog=now;}lastDecision=m.decision;
-   if(updateUi){lastUi=now;drawDiagnostics(points);put('speed',m.speed.toFixed(2)+' / '+m.threshold.toFixed(2));put('samples',m.samples+' / '+m.travel.toFixed(2));put('rearm',m.armed?'Ready':m.recoveryRequired?'Waiting for recovery':m.rearmRemaining+' ms');put('x',m.x.toFixed(2));put('z',m.z.toFixed(2));}
+   if(updateUi){lastUi=now;drawDiagnostics(points);put('speed',m.speed.toFixed(2)+' / '+m.threshold.toFixed(2));put('samples',m.samples+' / '+m.travel.toFixed(2));put('rearm',m.armed?'Ready':m.recoveryRequired?(m.adaptiveRecovery?'Waiting for new stroke':'Waiting for quiet wrist'):m.rearmRemaining+' ms');put('x',m.x.toFixed(2));put('z',m.z.toFixed(2));}
    measure(begin,latency,performance.now()-uiStart);if(updateUi)displayPerformance(performance.now(),latency);
   }catch(e){stop();error(e);return;}
  }
