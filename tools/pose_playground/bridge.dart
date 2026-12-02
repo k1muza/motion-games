@@ -16,7 +16,8 @@ final engine = PoseEngine()
   ..fastConfirm = true
   ..anyDirection = true
   ..rearmMs = 600
-  ..requireSwingRecovery = true;
+  ..requireSwingRecovery = true
+  ..adaptiveSwingRecovery = true;
 final guard = GuardEngine()..upperBody = true;
 
 void reset() {
@@ -29,13 +30,15 @@ String configure(String raw) {
   final upper = settings['upperBody'] == true;
   final right = settings['rightHand'] != false;
   final recovery = settings['recovery'] != false;
+  final adaptive = recovery && settings['adaptiveRecovery'] != false;
   final upperGuard = settings['upperGuard'] != false;
   if (engine.requirePosition == upper || engine.rightHand != right ||
-      engine.requireSwingRecovery != recovery || guard.upperBody != upperGuard) {
+      engine.requireSwingRecovery != recovery || engine.adaptiveSwingRecovery != adaptive || guard.upperBody != upperGuard) {
     reset();
   }
   engine.requirePosition = !upper;
   engine.requireSwingRecovery = recovery;
+  engine.adaptiveSwingRecovery = adaptive;
   guard.upperBody = upperGuard;
   engine.rightHand = right;
   engine.swingSensitivity = (settings['swingSensitivity'] as num).toDouble();
