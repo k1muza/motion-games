@@ -1,0 +1,307 @@
+# My Family's Games — Product specification
+
+**Status:** Product direction and proposed requirements; not a statement of implemented features  
+**Date:** 2026-12-02  
+**Working product name:** My Family's Games (branding provisional)  
+**Existing repository:** motion-games  
+**Primary platform:** Windows desktop, built on the existing Flutter application
+
+## 1. Vision
+
+Turn the devices a household already owns into an accessible, enjoyable family gaming console. A Windows PC or laptop hosts games; its screen, a smart TV, smartphones, a webcam and eventually wearable devices can participate according to the game and the players' preferences.
+
+The product combines physical motion-controlled play, traditional social games and future family-friendly experiences. It is not limited to motion games, and it must not require specialised gaming hardware, a paid subscription, or a cloud service to play locally. The product should work for a solo player as well as a family or group sharing a room.
+
+The aim is not to reproduce a specific commercial console, but to make shared play easy, responsive and enjoyable using ordinary hardware. The platform should grow by adding games and device capabilities rather than by rebuilding its foundations.
+
+### 1.1 Product principles
+
+- Fun and responsiveness take precedence over visual complexity and technical novelty.
+- The Windows host is the only mandatory device for console use. Each game declares any additional capabilities needed for a particular control mode.
+- Local play first: no account or internet dependency for core gameplay after installation. Casting discovery or launch may have external dependencies; a direct local browser connection must remain available.
+- Phones can join through a browser without mandatory app installation. Native mobile apps remain valid alternatives where browser capabilities are inadequate.
+- TV and phone connections are optional, not global prerequisites.
+- A single, ungrouped game library for now. Do not introduce categories, collections or sub-apps on the home screen prematurely.
+- Family-friendly, approachable content for children, teenagers and adults; preserve Zimbabwean/African relevance while welcoming international audiences.
+- Reuse existing working games, assets, recognizers, tests and platform code. Incremental evolution, not a rewrite.
+- Hardware capability and game compatibility determine the available configurations. Do not promise every input method for every game.
+
+### 1.2 Scope boundaries
+
+Windows is the initial console platform. Existing Android standalone/phone-hosted functionality should be preserved; this proposal does not require retiring it. Game Night integration and smartwatches are future work, not prerequisites to shipping the initial console. Online multiplayer, cloud accounts, commercial storefronts, extensive player profiles, tournaments and dedicated hardware are not required for the initial release.
+
+## 2. Current baseline and migration implications
+
+The current repository README and technical documents describe:
+
+- A Windows Flutter shell with native WebView2 game hosting, webcam capture, MediaPipe Tasks Web and shared Dart motion recognizers compiled to JavaScript.
+- Three existing games: Smash Tennis, Little Knights and KayKit Brawl. All support CPU opponents; the combat games have existing duel/control modes. Preserve these games, modes and artwork.
+- Shared Three.js/web game assets and display hosting code. Windows can render locally or move the game to another attached display. Optional Windows Cast support starts the shared local display server and relays motion packets to a TV game page.
+- The current browser game owns its simulation. The display server and TV shell are designed around a single active display session, rather than independent simultaneous player renderers. The existing architecture documentation notes same-origin checking without an explicit pairing code; that is not sufficient for a multi-client role model.
+- Existing TV audio is generated at simulation events and rendered through Web Audio. Bundled assets and autoplay fallback already exist.
+- Existing Android secure-display setup, wake lock, and local HTTP browser support; Windows virtual-host HTTPS is only for the embedded local WebView, not automatically a trusted HTTPS endpoint for external phones.
+- Existing family-assisted tennis timing, player movement and latency compensation. Two-human tennis is not yet wired according to the family tennis documentation.
+- Existing performance diagnostics and replay tests; documented Windows testing found GPU contention and substantial sustained-play degradation on one integrated-GPU laptop. The documented 10-minute test fell from 29.6 to 11.3 pose results/s and from 36 to 11.5 render FPS. The cause was unresolved. The Cast test with Edge acting as a receiver measured about 90 ms recognition-to-animation; this is not a physical-TV motion-to-photon measurement.
+
+These are repository-documented observations, not fresh validation by this specification. Some older documentation may lag code changes. Before implementation, inspect the current code and reconcile discrepancies.
+
+References: [README](../README.md), [Windows desktop](WINDOWS-DESKTOP.md), [architecture](ARCHITECTURE.md), [casting](CAST.md), [audio](AUDIO.md), [family tennis](FAMILY-TENNIS.md), [asset provenance](ASSETS.md).
+
+## 3. User experience
+
+### 3.1 Library and navigation
+
+On launch, show one responsive library containing all installed games. Each game has artwork, title, a short description and supported player count. Selecting a game shows its setup and instructions. Keep the existing visual quality and make navigation suitable for mouse, keyboard and touch where applicable. Scale layouts across laptop resolutions, not simply a copy of the mobile UI. Do not group games into Motion Games, Party Games or other sections at this stage.
+
+Keep connection status visible without allowing device configuration to dominate the home screen. Provide a shared settings/device-management area, a clear back-to-library action, and pause/resume/restart/exit behavior. Remember non-sensitive preferences locally. Pair devices once per host session and reuse their connections when changing games where practical.
+
+### 3.2 Session setup
+
+1. Choose a game from the library.
+2. Choose opponent mode, player count and game-specific options.
+3. Select each human player's available input method.
+4. Choose where to play (PC, TV, or independent displays for supported games).
+5. Connect any required phones/TV and assign roles.
+6. Calibrate relevant input devices; show a short interactive tutorial or practice check.
+7. Verify all required devices, assets and audio are ready, then start.
+
+For laptop-only single player, skip network setup and pairing entirely. Do not ask users to connect hardware that the chosen configuration does not need. For previously connected devices, allow quick setup. Show actionable guidance for failures (permission denied, weak signal, no sensor, unsupported browser, player out of frame).
+
+### 3.3 Required configurations
+
+| Configuration | Player 1 | Player 2 | Gameplay display |
+| --- | --- | --- | --- |
+| Solo hands-free | Laptop webcam | CPU | PC or optional TV |
+| Solo phone | One phone browser motion controller | CPU | PC or optional TV |
+| Human vs human tennis | Phone 1 | Phone 2 | PC for P1, TV for P2 |
+| Human vs human combat | Two phone controllers where supported | Human | Shared PC or TV view |
+| Existing combat duel | Existing supported camera/keyboard configuration | Human | Existing supported display |
+| Party game (future) | One or more phones with game-specific UI | Players/teams | Shared PC or TV view |
+
+The first three configurations are key product requirements. Existing solo and combat modes must not regress. Hybrid webcam + phone and two-person camera extensions can be evaluated game by game; they are not required to make two-phone tennis work. A game-specific fallback such as keyboard or touch can be offered when suitable. Never silently replace a disconnected human player with a CPU.
+
+In single player there is one human perspective; a TV can be the gameplay display with the PC available for setup/control. A duplicate or spectator view is optional rather than mandatory. In two-human tennis, independent player perspectives are the intended experience, not a shared single camera or a split-screen substitute.
+
+## 4. Platform and device architecture
+
+### 4.1 Desired topology
+
+The Windows Flutter application remains the console shell and local session host. It starts network services only when needed, serves bundled browser assets, coordinates device connections and manages an authoritative match. Retain the existing native WebView2 rendering approach if it remains suitable.
+
+For two-player tennis with a TV, there are three external browser instances:
+
+- Phone A: controller for player 1.
+- Phone B: controller for player 2.
+- TV: player 2 game view and primary audio renderer.
+
+The PC also renders player 1's view using the existing embedded renderer or an equivalent approach. The two phones should use the same controller implementation, parameterised by authenticated role and game. This is three browser instances, not a requirement for three separate codebases. Example conceptual routes are /controller and /display; exact paths and protocol choices are implementation decisions.
+
+```mermaid
+flowchart TD
+    P1[Phone 1 browser] -->|Player 1 input| H[Windows console host]
+    P2[Phone 2 browser] -->|Player 2 input| H
+    C[Optional webcam tracking] --> H
+    W[Future smartwatch adapter] --> H
+    H -->|Authoritative state| PC[PC player view]
+    H -->|Authoritative state and audio events| TV[TV player view]
+```
+
+### 4.2 Single authoritative simulation
+
+Each match has exactly one authority for rules, physics, collision/contact decisions, score, CPU behavior, match lifecycle and accepted gameplay actions. The authority runs on the Windows host for the new console multi-display modes. It may reside in an existing host-side browser simulation rather than be rewritten into Dart. Select the least disruptive architecture after inspecting the game engines.
+
+Both display renderers observe the same match. They may interpolate or predict visual motion but cannot independently decide hits, scoring or winners. Never run two independently authoritative copies of the same game. A TV reconnection must restore a snapshot of the ongoing match rather than launch a divergent simulation.
+
+Existing single-renderer games need not be migrated all at once. Introduce a host-authoritative mode incrementally, using tennis as the first multi-view game; keep legacy paths working until their replacements are validated.
+
+### 4.3 Shared platform capabilities
+
+The console should provide reusable game registration, session lifecycle, player/team assignment, device discovery/pairing, input routing, display role assignment, asset delivery, audio routing, diagnostics and persistence of settings.
+
+A game supplies its metadata, supported control and display modes, game-specific setup, controller interface, simulation and render views, tutorial and assets. Games should not need their own network server or independent device-pairing implementation. Shared platform services should not contain tennis/combat rules. Avoid speculative plugin frameworks or an exhaustive game-engine rewrite; introduce abstractions at demonstrated integration boundaries.
+
+### 4.4 Device and player model
+
+Separate player identity, physical device, connection, capability and role. A player may use zero external controllers (webcam/keyboard), one controller or several complementary sensors. A shared camera may track multiple players where validated. A TV is a display/audio endpoint, not necessarily a player-owned controller. A future party game may use teams, private clue screens and referee devices.
+
+Device records should support negotiated capabilities (motion sensors, camera, touch, display, audio, haptics), connection readiness, ownership/assignment, calibration and connection health. Reconnecting restores the correct role through a scoped session credential. Phone screens should indicate player identity and connection/calibration status.
+
+## 5. Phone motion controllers
+
+The browser controller must be usable as a full-screen or low-distraction motion interface. Provide QR-based pairing, sensor permission and readiness checks, handedness/calibration where relevant, and clear start/pause/reconnect states. Do not require players to stare at or repeatedly touch a moving phone during gameplay.
+
+Acquire accelerometer and gyroscope/orientation data, normalise units and coordinate frames, use monotonic timestamps, filter noise with minimal lag, recognise game-relevant gestures locally, and send compact player input events to the host promptly. Stream continuous values only when a game needs them. Debug mode may expose raw traces locally for calibration and diagnostics.
+
+Support both discrete actions (swing, attack, release) and continuous state (guard, movement intent, orientation). Gesture onset, update, commit and end are possible stages; recognise intention early when safe, use later samples to refine direction and power, and ensure one committed action per physical gesture. Avoid speculative actions that can score before confirmation. Use hysteresis and game-appropriate rearming, not a blanket long cooldown that suppresses valid combos. A held block must not repeatedly fire or remain stuck after connection loss.
+
+For phone controllers, avoid requiring camera pose inference when inertial sensors suffice. Retain existing webcam recognition for hands-free modes. Motion power is a calibrated gameplay estimate, not a physical force measurement.
+
+### 5.1 Browser feasibility gate
+
+Mobile motion APIs, permission prompts, sampling rates, background throttling and haptic support vary by OS/browser. Test real target phones early. Browser sensor access generally needs a trusted secure context; a LAN HTTP page or untrusted self-signed HTTPS certificate must not be assumed to work. The Windows virtual WebView origin does not solve external phone TLS.
+
+Design a secure local onboarding solution with minimal friction, document certificate trust and expiry if applicable, and avoid asking users to bypass warnings or install broad-trust roots casually. If browser controllers cannot deliver adequate sensor access or responsiveness, offer a native controller fallback while retaining the same device/input protocol. Keep offline requirements explicit. Do not make unvalidated 100–200 Hz browser sampling a requirement for all devices.
+
+Phone screen sleep, orientation changes, interruptions and browser visibility must be handled. Request supported wake lock while active; explain OS limitations and recover safely when foregrounded. Do not continue using stale movement when a controller loses focus or connection.
+
+## 6. Displays and tennis
+
+### 6.1 Casting
+
+Prefer remote rendering: launch the locally hosted display page using the existing DashCast integration or a TV browser, not video mirroring. The TV receives state, events and bundled assets, and renders its own camera locally. No HDMI is required for this configuration. Wired/HDMI modes remain useful alternatives and latency baselines.
+
+Preload game resources before readiness; avoid asset fetches at gameplay-critical moments. Provide TV-compatible graphics quality profiles, adaptive render resolution and simpler effects. Aim for smooth frame pacing even if that requires 720p or lower detail. Report unsupported WebGL or browser features and use a supported fallback. Keep the TV awake using supported mechanisms; TV firmware sleep timers and third-party receiver behavior cannot be guaranteed by a certificate or wake-lock API. Test on physical TVs.
+
+### 6.2 Two-player Smash Tennis
+
+- Both human players control their own character through independent phones for the target configuration. PC and TV show opposite behind-player views of the same court.
+- Both players see themselves near the camera and the opponent across the net; screen-relative left/right and shot intent must transform correctly into shared world coordinates.
+- Ball trajectory, contact, score, service, point resets and match result are authoritative and consistent. View-specific overlays, cue timing and camera placement may differ.
+- Preserve Family-assisted play and Advanced manual movement. Extend assisted movement/timing to each player independently rather than applying CPU logic to a human. CPU is absent in human-vs-human mode.
+- Render swing acknowledgement promptly, preserve believable contact timing and provide clear feedback for early/late/missed hits. Do not require a child to master calibration or manual positioning before enjoying Family mode.
+- Measure both players' end-to-end latency and the view-to-view difference. Use bounded, validated timestamp-based timing compensation and per-display calibration if needed. No arbitrary timing advantage for PC or TV, no double contact and no scoring from a prediction.
+- On loss of a required controller or TV, pause the match and offer reconnect or explicit supported display/mode change. Do not silently switch to CPU or leave a player unable to see the court.
+
+### 6.3 Other games
+
+Combat titles can share a side-on view on a single PC or TV. Retain the existing attack, guard, movement and CPU mechanics while improving responsiveness. Respect game rules such as blocking attacks while guarding where applicable; maintain valid animation transitions and collision timing. Preserve existing duel modes during migration. Support separate viewpoints only if a future game meaningfully benefits from them.
+
+## 7. Audio
+
+There is exactly one active primary audio renderer for a session.
+
+| Display configuration | Audio owner |
+| --- | --- |
+| PC only | PC |
+| TV active, including dual-view tennis | TV |
+| TV unavailable or audio cannot initialise | PC fallback |
+
+The match authority emits sound-relevant events (racket contact, bounce, hit, block, point, round, match end). The chosen audio renderer plays bundled, preloaded sound effects, music, ambience and announcer clips locally; no continuous audio streaming or duplicate speaker playback. Reuse existing Web Audio and asset handling where feasible. Play impact audio in alignment with the receiving view's displayed contact, not merely on receipt of a motion gesture. Phones are silent by default; optional haptic feedback is distinct from room audio.
+
+Provide master/music/effects volume and mute. Handle browser autoplay denial with an explicit TV-side enable sound action, status reporting and PC fallback. Use a readiness/ownership handoff so that PC and TV never play the same music or event simultaneously. When the TV is lost, resume PC audio; when it reconnects and confirms readiness, transfer ownership cleanly. Avoid replaying old impacts or restarting music repeatedly during reconnects. Audio/visual skew on PC during TV-first audio should be measured rather than assumed negligible.
+
+## 8. Networking, latency and stability
+
+### 8.1 Networking requirements
+
+All real-time traffic stays on the private LAN. A normal home Wi-Fi 5 dual-band router should have sufficient bandwidth for compact input/state messages; satellite/WAN latency is not the relevant metric for local gameplay. Strong 5 GHz signal is preferred when available, but measure actual jitter and device capabilities. Do not require router replacement or high internet throughput.
+
+Start by extending the existing WebSocket transport if adequate. Separate reliable lifecycle/score/committed-action messages from replaceable high-frequency state. Track sequence IDs, timestamps, role and session identity; deduplicate discrete events and discard stale snapshots. Bound queues and coalesce continuous inputs rather than replaying delayed movement. Handle reconnect with a fresh snapshot and clear obsolete pending gestures. Consider alternative transport only when profiling establishes a need.
+
+Clock alignment must use monotonic clocks and estimated offsets/uncertainty; do not directly subtract wall-clock timestamps across devices. RTT/2 is an estimate, not a measured one-way delay. Limit compensation to plausible measured bounds and avoid trusting arbitrary client timestamps for match outcomes.
+
+### 8.2 Initial performance objectives
+
+These are proposed engineering objectives for a capable reference setup, not achieved metrics or universal hardware guarantees.
+
+| Metric | Initial target |
+| --- | --- |
+| LAN RTT, each external client | Median <10 ms; investigate sustained P95 >20 ms |
+| Host simulation | Stable 60 Hz or an equivalent validated fixed-step design |
+| State updates | Start at 30–60 Hz; tune payload and pacing |
+| Rendering | 60 FPS preferred; stable 30 FPS fallback if responsiveness remains acceptable |
+| Phone motion sampling | Aim for 100 Hz or higher if supported; measure actual delivered cadence |
+| Motion-to-first-visible-response | Median <50 ms, P95 <80 ms aspirational; establish measured per-mode baselines before release commitments |
+| Dual-display fairness | Measure inter-view skew, avoid persistent advantage; set supported-hardware limits from testing |
+| Sustained play | At least 60 minutes with no progressive performance collapse, unbounded queues or unrecovered stalls |
+
+Prioritise gesture onset, frame pacing and responsiveness over visual fidelity. An immediate visual acknowledgement and authoritative contact are separate milestones. Track both rather than claiming a low gesture-to-animation number is the total input-to-display latency. Retain realistic input timing and CPU difficulty tuning from Family tennis.
+
+### 8.3 Performance laboratory
+
+Expose optional developer diagnostics, not distracting normal-game overlays. Measure delivered sensor frequency and sample age, capture/inference time for camera, gesture detection latency/accuracy, controller RTT/jitter, host processing and queue age, simulation ticks, PC/TV frame times and dropped updates, animation response and contact events, memory/GPU trends where accessible, disconnects and audio readiness. Record percentiles and time series rather than averages alone. Use unique correlation IDs across stages.
+
+Run 5/15/30/60-minute tests, both controllers active, single and dual displays, on mains and battery where applicable. Investigate the documented sustained Windows regression and GPU contention; isolate camera-only, renderer-only and combined workloads. Profile actual TV performance, not just a desktop browser emulation. Film physical controller movement and both screens using a high-frame-rate camera to measure motion-to-photon and relative display lag; internal telemetry is insufficient for the display stage.
+
+## 9. Future smartwatches and sensor fusion
+
+Wearable support is a planned extension, not a release blocker. A smartwatch worn on the wrist can provide accelerometer, gyroscope and orientation information for rapid movements while leaving the hands free. It can improve recognition of swing speed, wrist rotation and attack timing. It does not provide reliable absolute hand position or finger tracking by itself, and one watch observes only one wrist.
+
+Support multiple sources assigned to one player from the start of the input model. A watch may be a standalone controller for compatible games, or complement webcam body tracking. Webcam data provides posture, body position and limb context; inertial data supplies high-frequency wrist motion. Fusion must align timestamps and coordinate frames, support handedness/calibration, handle confidence and missing samples, and prevent both sensors from generating duplicate actions for the same movement. Avoid simply integrating acceleration into an unbounded position estimate.
+
+A future prototype should evaluate Wear OS (native companion app likely), direct LAN or phone-relayed/Bluetooth transport, effective sensor rates, battery, pairing/reconnect and end-to-end timing. watchOS and other wearable platforms are optional later work and require their own feasibility checks. A generic smartwatch cannot be assumed to expose motion sensors. Do not implement vendor-specific integrations until target hardware is selected.
+
+The same input extension model should leave room for gamepads, additional cameras and other sensors without changing every game's simulation.
+
+## 10. Future Game Night integration
+
+Gradually bring the existing Game Night games from [k1muza/game-night](https://github.com/k1muza/game-night) into the same console and flat library. Preserve the standalone mobile experience, existing gameplay rules, content quality and assets. Review licensing and import boundaries before copying content.
+
+| Game | Private phone interface | Public display |
+| --- | --- | --- |
+| 30 Seconds | Five terms, team/hinter actions, optional referee | Timer, score, quest progress |
+| Charades | Acting prompts and relevant controls | Timer, team progress |
+| Trivia | Answer entry/selection when appropriate | Questions, scores and results |
+| Taboo | Target and forbidden clues, referee controls | Timer, scores and penalties |
+
+Reuse existing illustrated Quest progress maps for team-based play where appropriate. Support more than two controllers/teams for these games; do not hard-code two players into shared session infrastructure. Private clues, correct answers and referee-only information must not be broadcast to every client or public TV state. Per-role projections and access control are required. Keep games in one library without category grouping; decide whether grouping becomes useful only as the catalogue grows.
+
+Game Night is a later migration, not justification to destabilise motion gameplay today. Import games individually and reuse pairing, display, audio, session and content infrastructure.
+
+## 11. Security, privacy, accessibility and safety
+
+- Bind local services only as necessary; request private-network firewall access when needed. No internet-facing listener, port forwarding, or mandatory cloud authentication.
+- Use explicit session pairing (QR/code and scoped credentials), authenticated role assignment, strict origin checks as applicable, input validation, rate/size limits and credential expiry/revocation. Same-origin is not player authentication. A display cannot submit player commands merely because it is on the LAN.
+- Keep camera frames and raw motion data local, do not record or upload by default, and request relevant permissions only. Diagnostic recordings are opt-in, minimal and deletable; avoid children's identifying data. Do not persist sensitive tokens in logs.
+- Give players clear camera framing, calibration, handedness, sensitivity, volume and pause controls. Keep family-friendly instructions simple and UI legible at television viewing distance. Provide alternatives to motion controls when suitable.
+- Provide safe play-space reminders, phone grip/wrist strap guidance and breaks; no requirement to swing harder than comfortable or contact another player. Avoid rapid flashing or excessive sound levels.
+- Do not release or publicly distribute bundled assets until third-party redistribution rights and attributions are verified. Existing asset documentation identifies unresolved Smash Tennis and other licensing checks. Review repository visibility/access separately; this document does not change it.
+- Keep working product branding provisional pending availability/trademark review. No package ID, installer identity, repository rename or destructive asset change is implied by this specification.
+
+## 12. Delivery roadmap and acceptance criteria
+
+### P0 — Baseline, discovery and feasibility
+
+Review current Windows and Android paths, preserve existing tests, reproduce the sustained-play regression, and measure current controller/display/audio pipelines. Validate secure browser sensor onboarding, physical phone sensor delivery and real TV remote rendering/audio. Decide how to retain a single host-side authority without a premature engine rewrite. Document measured baselines and any hardware restrictions.
+
+Exit: existing modes exercised; external browser sensor and TV feasibility demonstrated or an explicit fallback selected; performance bottlenecks identified with evidence.
+
+### P1 — Windows console foundation and solo configurations
+
+Evolve the current Flutter shell and flat game library under provisional branding. Extend local session/device pairing, role and input routing. Implement one browser phone controller and retain webcam solo. Support PC-only play, optional TV and TV-first audio, connection status and recovery.
+
+Exit: a player can start a CPU match using only laptop/webcam or laptop plus phone; neither mode requires TV; optional TV works and audio has one owner; existing Android and Windows modes pass regression tests.
+
+### P2 — Two-human tennis with dual views
+
+Implement two independent browser controllers, host-authoritative tennis, PC player 1 and remote TV player 2 views. Keep Family and Advanced semantics, role-relative controls and correct score/contact behavior. Add diagnostics, fair timing and reconnection.
+
+Exit: two real players play the same match from opposite perspectives; no CPU, divergent scores or duplicate collisions; both controllers work concurrently; TV plays audio exclusively with fallback; measure end-to-end latency and verify sustained stability on physical hardware.
+
+### P3 — Motion catalogue and platform hardening
+
+Bring existing combat games into the shared input/session/display model as appropriate, preserve existing camera/keyboard options, improve motion responsiveness, animation and audio quality. Improve setup, calibration, automatic recovery, accessibility and offline installation. Validate multiple resolutions and devices, and run extended family playtests.
+
+Exit: each supported mode is documented, game selection/switching preserves connections, failures recover safely, regressions are covered, and the reference hardware meets agreed performance and usability gates.
+
+### P4 — Game Night expansion
+
+Integrate games individually from the existing project. Add team and private-information roles, phone UI switching and quest progression views. Retain a single library and avoid forcing motion-specific controls onto party games.
+
+Exit: each imported game preserves rules and content; private information stays private; players can switch game types without unnecessary re-pairing.
+
+### P5 — Wearables and future hardware
+
+Prototype selected smartwatch hardware and standalone wrist tracking, then test webcam + watch fusion. Add other hardware or game types only against demonstrated needs. Consider distribution and broader platform support after stability, rights verification and onboarding tests.
+
+Exit: measurable improvement in gesture recognition or player experience over existing input modes, without unacceptable latency, false positives or battery cost.
+
+## 13. Test and release approach
+
+Use existing Flutter, Node and browser smoke tests, recorded motion fixtures and deterministic simulations where applicable. Add protocol tests for concurrent clients, role isolation, duplicate/stale events, snapshot recovery, display divergence, authority invariants, orientation transforms, audio ownership and reconnect. Test controller permission denial, backgrounding, rotation, screen sleep, Wi-Fi interruptions, browser incompatibility, TV casting failure, pause/restart and switching games. Verify offline play with WAN unavailable and local network functioning; document any receiver launch dependency.
+
+Physical acceptance includes a solo webcam session, solo phone session, PC/TV dual-human tennis, game switches, audio transfer, and extended play by representative adults and children with suitable supervision. Evaluate comfort, learning time, false gestures, missed valid gestures, rally success, perceived responsiveness and fairness. A benchmark or headless browser test does not establish playability. Record tested hardware and software versions and explicitly label untested configurations.
+
+Do not regress functioning features just to reach a theoretical architecture. Each delivery should include a measured or reproducible acceptance report and remaining limitations.
+
+## 14. Open decisions
+
+- Final product name and distribution identity; My Family's Games is the working name.
+- Secure, low-friction offline phone onboarding and supported browser/OS matrix.
+- How to extract or host authoritative game state while preserving existing browser engines and their timing semantics.
+- TV compatibility, stable graphics profiles and achievable latency targets on real hardware.
+- Whether hybrid camera/phone multiplayer offers a fair and enjoyable experience.
+- Watch hardware, companion app and transport for a later prototype.
+- Commercial distribution, third-party asset rights and release strategy.
+
+These are decisions to resolve through evidence and user experience. This product specification describes the desired direction and measurable behavior, not a mandate to implement every suggested subsystem or future feature at once.
