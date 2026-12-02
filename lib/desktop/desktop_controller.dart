@@ -168,7 +168,10 @@ class DesktopController extends ChangeNotifier {
   final String? perfLogPath;
   IOSink? _perfLog;
 
-  DesktopController({required this.platform, required this.store, this.perfLogPath}) : settings = store.load() {
+  /// Developer practice mode (`--practice`): no damage, no round clock, passive opponent.
+  final bool practice;
+
+  DesktopController({required this.platform, required this.store, this.perfLogPath, this.practice = false}) : settings = store.load() {
     if (perfLogPath != null) _perfLog = File(perfLogPath!).openWrite(mode: FileMode.append);
     selected = desktopGameById(settings.lastGame);
     _sub = platform.events.listen(_onPlatform);
@@ -275,6 +278,7 @@ class DesktopController extends ChangeNotifier {
         status = TrackingStatus.fromMessage(m);
       case 'event':
         _onGestureEvent(m);
+        _perfLog?.writeln(jsonEncode({'t': DateTime.now().toIso8601String(), 'event': m['kind'], ...m}));
       case 'perf':
         perf.add(PerfSample.fromMessage(m));
         _perfLog?.writeln(jsonEncode({'t': DateTime.now().toIso8601String(), 'playing': playing?.id, 'tracked': status.tracked, ...m}));
@@ -401,7 +405,7 @@ class DesktopController extends ChangeNotifier {
   Map<String, Object?> _options(DesktopGame g) => switch (g.id) {
         'tennis' => {'style': settings.tennisStyle, 'level': settings.tennisLevel},
         'brawl' => {'player1': settings.brawlP1, 'player2': settings.brawlP2, 'cpu': settings.brawlCpu},
-        'fight' => {'cpu': settings.fightCpu},
+        'fight' => practice ? {'cpu': false, 'practice': true} : {'cpu': settings.fightCpu},
         _ => const {},
       };
 

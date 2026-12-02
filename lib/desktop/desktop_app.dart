@@ -29,10 +29,13 @@ class DesktopApp extends StatelessWidget {
 enum Section { games, camera, settings, diagnostics }
 
 /// Developer and support launch arguments, e.g. `motion_games.exe --section=camera --play=fight`.
+/// `--practice` plays combat games without damage, round clock or an active opponent (scripted
+/// recognition runs).
 class DesktopLaunchOptions {
   final Section section;
   final String? play, perfLog;
-  const DesktopLaunchOptions({this.section = Section.games, this.play, this.perfLog});
+  final bool practice;
+  const DesktopLaunchOptions({this.section = Section.games, this.play, this.perfLog, this.practice = false});
   static DesktopLaunchOptions parse(List<String> args) {
     String? value(String key) {
       for (final a in args) {
@@ -45,6 +48,7 @@ class DesktopLaunchOptions {
       section: Section.values.firstWhere((s) => s.name == value('section'), orElse: () => Section.games),
       play: value('play'),
       perfLog: value('perf-log'),
+      practice: args.contains('--practice'),
     );
   }
 }

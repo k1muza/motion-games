@@ -96,6 +96,18 @@ Recognizer tuning for the webcam profile was checked against real recordings of 
 
 `test/webcam_recordings_test.dart` holds five such clips as reduced landmark fixtures (`test/fixtures/webcam/`: nine joints per frame, no images). It found what the synthetic tests had not: the raised arm before an overhead chop counted as a second attack; at 15 FPS a fast strike can appear in a single frame; a change of direction mid-combo dropped a strike; and seated, the hands resting below the image were guessed by the model and jittered into false attacks. Current results: 15/15 standing chops, 8/8 seated chops, 9/9 shields, 2/2 advances, no false or duplicate attacks, and an attack made with the shield raised is reported as blocked.
 
+**End to end in the app.** The same clips were then played through the release build as a Chromium fake camera (`MOTION_GAMES_BROWSER_ARGS`), Little Knights in `--practice` mode (no damage, no round clock, passive opponent), once each with an 8 s still lead-in so loading, calibration and the countdown finish first. `--perf-log` records every recognised event and whether the knight started a swing.
+
+| Clip | Recognised | Knight swung |
+|---|---|---|
+| Standing chops | 15/15 attacks | 15/15 |
+| Shield | 5/5 | — |
+| Advance and return | 2/2 | — |
+| Mixed | 6/6 attacks, 5/5 shields, 1/1 blocked | 7/7 (one extra attack at the lead-in splice) |
+| Seated | 7/8 attacks, 2/2 shields, 1/1 lean | 7/7 |
+
+The one live miss is the first of two seated chops 0.4 s apart. These runs also exposed two game-side faults, now fixed. A queued camera attack expired after 0.4 s while the 1 s swing was still playing, so in quick combos about every second attack was lost: a camera attack during the recovery after the strike now starts the next swing at once, and an earlier one waits up to 0.9 s. Separately, session options (Player 2, Brawl fighters, tennis style and level) were sent before the game packet and dropped on the first game after launch (`tools/display_core_test.mjs`).
+
 The test webcam delivered **15 FPS** in normal indoor light for four of the five clips (30 FPS for the fifth). Many webcams halve their frame rate in dim light to lengthen exposure. Recognition copes with 15 FPS, but attacks feel sharper at 30, so the pose rate in Settings › Developer tools is worth checking in a dim room.
 
 ## Desktop experience
@@ -146,7 +158,7 @@ Tennis keeps its validated phone configuration (Family: upper body, either arm).
 
 The CMake build downloads the pinned WebView2 SDK (SHA-256 checked) and runs `tools/build_desktop_web.dart`, which compiles `desktop_web/bridge/motion_bridge.dart` with `dart compile js` and stages the host. The release bundle includes the Flutter engine, the app-local MSVC runtime, the game assets, the pose model and the MediaPipe runtime. The packaging script makes a portable ZIP and, if Inno Setup 6 is installed, a per-user installer (`tools/windows/motion_games.iss`) that installs WebView2 when missing.
 
-Developer launch options: `--section=camera|settings|diagnostics`, `--play=fight|brawl|tennis`, `--perf-log=FILE`. The environment variable `MOTION_GAMES_BROWSER_ARGS` appends Chromium flags to WebView2 (for example a fake camera for automated tests).
+Developer launch options: `--section=camera|settings|diagnostics`, `--play=fight|brawl|tennis`, `--perf-log=FILE` (performance each second, every recognised event, and whether the game acted on each attack; the latter needs Developer tools on), `--practice` (Little Knights without damage, round clock or an active opponent). The environment variable `MOTION_GAMES_BROWSER_ARGS` appends Chromium flags to WebView2 (for example a fake camera for automated tests).
 
 ## Testing
 

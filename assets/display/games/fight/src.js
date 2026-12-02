@@ -16,7 +16,7 @@ const loader=new GLTFLoader(), players=[], keys=new Set(), ext=[{},{}], effects=
 const config=[{name:'Axe knight',url:'axe-knight',color:0x60baff,keys:{left:'KeyA',right:'KeyD',attack:'KeyW',guard:'KeyS',dodge:'KeyQ'}},{name:'Sword knight',url:'sword-knight',color:0xffbd54,keys:{left:'ArrowLeft',right:'ArrowRight',attack:'ArrowUp',guard:'ArrowDown',dodge:'Slash'}}];
 const manualTest=new URLSearchParams(location.search).has('test');
 let paused=false,cameraMove=null;
-let cameraLive=false,cameraX=0,cameraGuard=false,attackPending=null,lastShot=0,cpu=true,aiClock=0,aiAction={},aiAttack=false;let phase='loading',phaseTime=0,remaining=60,round=1,wins=[0,0],last=performance.now(),ready=false,lastCount=0;
+let cameraLive=false,practice=false,cameraX=0,cameraGuard=false,attackPending=null,lastShot=0,cpu=true,aiClock=0,aiAction={},aiAttack=false;let phase='loading',phaseTime=0,remaining=60,round=1,wins=[0,0],last=performance.now(),ready=false,lastCount=0;
 const gameSound=gameAudio('fight',{test:manualTest});
 const sound=(kind,power=.65)=>gameSound.effect(kind,power);
 const unlock=()=>gameSound.unlock();
@@ -59,11 +59,12 @@ function inputs(i){
   // calibrated side-step position maps onto the arena (phone).
   const dir=cameraMove==='advance'?p.face:cameraMove==='retreat'?-p.face:0;
   const target=cameraMove?undefined:THREE.MathUtils.clamp(-1.8+cameraX*4.0,-2.75,2.75),delta=cameraMove?dir:target-p.x;
-  // A swing made while the knight is still finishing an attack or reaction is queued briefly instead of lost.
-  const free=!['attack','dodge','hit_reaction','defeat'].includes(p.state);
-  if(attackPending&&performance.now()-attackPending.at>400)attackPending=null;
+  // A camera swing made during the recovery after a strike starts the next swing at once (natural
+  // combos); one made earlier, or during a dodge or reaction, waits until the knight is free.
+  const free=!['attack','dodge','hit_reaction','defeat'].includes(p.state)||p.state==='attack'&&p.time<=COMBO_RECOVERY;
+  if(attackPending&&performance.now()-attackPending.at>900)attackPending=null;
   const shot=free?attackPending:null;if(shot)attackPending=null;
-  return {...keyboard,left:delta<-.10,right:delta>.10,target,attack:!!shot||keyboard.attack,guard:cameraGuard&&!shot||keyboard.guard,power:shot?.power??.65};
+  return {...keyboard,left:delta<-.10,right:delta>.10,target,attack:!!shot||keyboard.attack,combo:!!shot,guard:cameraGuard&&!shot||keyboard.guard,power:shot?.power??.65};
  }
  if(i===1&&cpu){
   const gap=Math.abs(other.x-p.x);
@@ -79,7 +80,7 @@ addEventListener('message',e=>{
  const d=e.data.packet;
  if(d?.type==='restart'){if(ready)resetMatch();return}
  if(d?.type==='pause'){paused=d.paused===true;keys.clear();return}
- if(d?.type==='options'){if(typeof d.options?.cpu==='boolean'&&d.options.cpu!==cpu){cpu=d.options.cpu;aiAction={};$('opponent').textContent=cpu?'Use keyboard P2':'Use CPU P2'}return}
+ if(d?.type==='options'){if(typeof d.options?.practice==='boolean')practice=d.options.practice;if(typeof d.options?.cpu==='boolean'&&d.options.cpu!==cpu){cpu=d.options.cpu;aiAction={};$('opponent').textContent=cpu?'Use keyboard P2':'Use CPU P2'}return}
  if(d?.type!=='motion')return;
  cameraLive=d.tracked===true&&d.calibrated===true;cameraX=Number(d.x)||0;cameraMove=['advance','retreat','neutral'].includes(d.move)?d.move:null;cameraGuard=cameraLive&&d.guard===true;
  if(!cameraLive){attackPending=null;ext[0]={}}
@@ -95,6 +96,8 @@ function endRound(winner){phase='end';phaseTime=3; if(winner!==null){wins[winner
 // Weapon reach measured from evaluated Blender mesh during the strike, in arena units.
 // A 2.5D body envelope accounts for the opponent's torso and armour.
 const attackReachProfiles=[[[0.333333, 0.3821], [0.366667, 0.7538], [0.4, 1.9984], [0.433333, 1.9252], [0.466667, 1.372], [0.5, 0.8322]], [[0.333333, 0.2913], [0.366667, 0.7037], [0.4, 2.0984], [0.433333, 2.1152], [0.466667, 0.97], [0.5, 0.8638]]];
+// Seconds left in a 1 s swing once the strike (0.33–0.5 s) is over: the recovery a camera combo may cut.
+const COMBO_RECOVERY=.45;
 function strikeReach(p,t){
  const a=attackReachProfiles[p.i];
  if(t<a[0][0]||t>a[a.length-1][0])return 0;
@@ -108,9 +111,9 @@ function update(dt){if(!ready)return;
  // Without live tracking the match waits, but the scene keeps animating so a restart shows at once.
  if(!cameraLive){}
  else if(phase==='countdown'){phaseTime-=dt;const count=Math.ceil(phaseTime);$('notice').textContent=phaseTime>0?count:'GO!';if(phaseTime<=0){sound('go');phase='fight';phaseTime=.65}else if(count!==lastCount){lastCount=count;sound('count')}}
- else if(phase==='fight'){phaseTime-=dt;if(phaseTime<=0)$('notice').textContent='';remaining=Math.max(0,remaining-dt);
+ else if(phase==='fight'){phaseTime-=dt;if(phaseTime<=0)$('notice').textContent='';if(!practice)remaining=Math.max(0,remaining-dt);
  aiClock-=dt;if(cpu&&aiClock<=0){const p=players[1],o=players[0],gap=Math.abs(p.x-o.x);aiClock=.25+Math.random()*.3;aiAction={guard:o.state==='attack'&&gap<2.2&&Math.random()<.65,attack:gap<1.9&&p.state!=='attack'&&Math.random()<.65}}const commands=players.map(p=>inputs(p.i));const hits=[];
- players.forEach((p,i)=>{const a=commands[i],other=players[1-i];p.face=other.x>=p.x?1:-1;const locked=['attack','dodge','hit_reaction','defeat'].includes(p.state);p.guard=false;
+ players.forEach((p,i)=>{const a=commands[i],other=players[1-i];p.face=other.x>=p.x?1:-1;const chain=a.combo&&p.state==='attack'&&p.time<=COMBO_RECOVERY,locked=!chain&&['attack','dodge','hit_reaction','defeat'].includes(p.state);p.guard=false;
  if(locked){p.time-=dt;if(p.state==='attack'&&!p.hit){const reach=strikeReach(p,1-p.time);if(reach>0&&Math.abs(p.x-other.x)<=reach&&other.state!=='dodge'){p.hit=true;hits.push([p,other])}}
  if(p.state==='dodge'&&p.time>.9)p.x-=p.face*dt*1.45;if(p.time<=0&&p.state!=='defeat')setState(p,'idle')}
  else if(a.attack&&!p.held.attack){p.attackPower=a.power??.65;setState(p,'attack',1);sound('swing',p.attackPower)}
@@ -118,7 +121,7 @@ function update(dt){if(!ready)return;
  else if(a.guard){p.guard=true;if(p.state!=='guard')setState(p,'guard')}
  else {const v=(a.right?1:0)-(a.left?1:0);const backwards=v*p.face<0;const target=backwards?'retreat':'run';const speed=backwards?.90:1.65;const travel=a.target===undefined?speed*dt:Math.min(speed*dt,Math.abs(a.target-p.x));const nextX=THREE.MathUtils.clamp(p.x+v*travel,-2.75,2.75);if(v&&Math.abs(nextX-p.x)>1e-6&&(!(!backwards&&Math.abs(other.x-p.x)<=.801))){p.x=nextX;if(p.state!==target)setState(p,target)}else if(p.state!=='idle')setState(p,'idle')}
  p.held=a;p.x=THREE.MathUtils.clamp(p.x,-2.75,2.75)});
- for(const [p,o] of hits){const blocked=o.guard;const damage=Math.round(6+14*(p.attackPower??.43));o.hp=Math.max(0,o.hp-(blocked?Math.max(1,Math.round(damage*.25)):damage));o.x=THREE.MathUtils.clamp(o.x+p.face*(blocked?.08:.28),-2.75,2.75);if(blocked){play(o,'block_impact');o.blockRecoil=.33}else{setState(o,'hit_reaction',.7);o.shake=.18}spark(o.x-p.face*.24,blocked);sound(blocked?'block':'hit',p.attackPower??.43)}
+ for(const [p,o] of hits){const blocked=o.guard;const damage=Math.round(6+14*(p.attackPower??.43));if(!practice)o.hp=Math.max(0,o.hp-(blocked?Math.max(1,Math.round(damage*.25)):damage));o.x=THREE.MathUtils.clamp(o.x+p.face*(blocked?.08:.28),-2.75,2.75);if(blocked){play(o,'block_impact');o.blockRecoil=.33}else{setState(o,'hit_reaction',.7);o.shake=.18}spark(o.x-p.face*.24,blocked);sound(blocked?'block':'hit',p.attackPower??.43)}
  const l=players[0],r=players[1];if(r.x-l.x<.8){let m=(l.x+r.x)/2;l.x=Math.max(-2.75,m-.4);r.x=Math.min(2.75,m+.4);if(r.x-l.x<.8){if(l.x===-2.75)r.x=l.x+.8;else l.x=r.x-.8}}
  if(l.hp<=0||r.hp<=0||remaining<=0)endRound(l.hp===r.hp?null:l.hp>r.hp?0:1);
  }else if(phase==='end'){phaseTime-=dt;if(phaseTime<=0){if(Math.max(...wins)>=2){phase='match';$('notice').textContent=config[wins[0]>wins[1]?0:1].name.toUpperCase()+'\nCHAMPION!'}else{round++;resetRound()}}}

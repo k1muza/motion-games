@@ -250,7 +250,11 @@ function onStatus(d) {
 }
 function onEvent(d) {
   toShell({type: 'event', ...d});
-  if (d.kind === 'attack' && settings.diagnostics) pendingAttack = {t: d.t, id: d.id};
+  if (d.kind === 'attack' && settings.diagnostics) {
+    if (pendingAttack) toShell({type: 'event', kind: 'gameIgnored', id: pendingAttack.id, reason: 'superseded'});
+    const p = gameState()?.players?.[0];
+    pendingAttack = {t: d.t, id: d.id, swinging: SWINGS.has(p?.state), clipTime: p?.animationTime ?? 0};
+  }
   if (d.kind === 'calibrated' && view === 'play') toast('Calibrated · let’s go!');
 }
 function updateBanner() {
@@ -316,13 +320,22 @@ function raf(t) {
 }
 requestAnimationFrame(raf);
 // Diagnostics only: time from the camera frame reaching the worker to the knight's attack animation starting.
+// Also reports each outcome to the shell (perf log), so scripted runs can tell recognised attacks
+// that the knight acted on from ones the game ignored (already mid-swing, between rounds).
+const SWINGS = new Set(['attack', 'punchA', 'punchB', 'kick']);
+function gameState() {
+  try { const w = frame.contentWindow; return game === 'fight' ? w.fightController?.state() : game === 'brawl' ? w.brawl?.state() : null; } catch { return null; }
+}
 function measureAttack() {
-  const age = abs() - pendingAttack.t;
-  if (age > 800) { pendingAttack = null; return; }
-  try {
-    const w = frame.contentWindow, s = game === 'fight' ? w.fightController?.state().players[0].state : game === 'brawl' ? w.brawl?.state().players[0].state : null;
-    if (s === 'attack' || s === 'punchA' || s === 'punchB' || s === 'kick') { attackLatency.push(age); if (attackLatency.length > 50) attackLatency.shift(); pendingAttack = null; }
-  } catch { pendingAttack = null; }
+  const age = abs() - pendingAttack.t, st = gameState(), p = st?.players?.[0];
+  if (age > 800) { toShell({type: 'event', kind: 'gameIgnored', id: pendingAttack.id, phase: st?.phase, state: p?.state, cpu: st?.cpu}); pendingAttack = null; return; }
+  if (!p) { pendingAttack = null; return; }
+  // A new swing: the knight was not swinging when the attack was recognised, or the clip restarted.
+  if (SWINGS.has(p.state) && (!pendingAttack.swinging || (p.animationTime ?? 0) < pendingAttack.clipTime)) {
+    attackLatency.push(age); if (attackLatency.length > 50) attackLatency.shift();
+    toShell({type: 'event', kind: 'gameAttack', id: pendingAttack.id, ms: Math.round(age), cpu: st.cpu, p2: st.players[1]?.state});
+    pendingAttack = null;
+  }
 }
 const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
 function latencyStats() { return {deliverMs: mean(deliverLag), attackMs: mean(attackLatency), attackSamples: attackLatency.length, heapMb: performance.memory ? performance.memory.usedJSHeapSize / 1048576 : null}; }
@@ -356,8 +369,9 @@ function play(g, options, opts = {}) {
   if (game && game !== g) { display.packet({type: 'game', game: null, revision: ++revision, hostSession}); }
   game = g; gameReady = false; paused = false; $('pause').hidden = true;
   gameHasDepth = !!opts.depth;
-  if (options) display.packet({type: 'options', game: g, options});
   revision++; deliverGame();
+  // After the game packet: a new host session makes display-core drop options stored before it.
+  if (options) display.packet({type: 'options', game: g, options});
   setView('play');
   calibrate(opts.calibrateMs ?? 3000);
 }

@@ -18,7 +18,7 @@ void main(List<String> args) {
   if (!kIsWeb && Platform.isWindows) {
     final launch = DesktopLaunchOptions.parse(args);
     final controller = DesktopController(
-        platform: MethodChannelDesktopPlatform(), store: SettingsStore.standard(), perfLogPath: launch.perfLog);
+        platform: MethodChannelDesktopPlatform(), store: SettingsStore.standard(), perfLogPath: launch.perfLog, practice: launch.practice);
     runApp(DesktopApp(controller: controller, initialSection: launch.section));
     controller.start().then((_) {
       if (launch.play != null) controller.play(desktopGameById(launch.play!));
