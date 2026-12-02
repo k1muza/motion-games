@@ -92,6 +92,27 @@ class PoseEngine {
   /// Re-arm this long (ms) after a swing even if the arm never comes to rest. Null waits for a rest.
   int? rearmMs;
 
+  /// Optional developer-only diagnostics. Disabled for normal gameplay.
+  bool debugEnabled = false;
+  String debugDecision = 'Waiting for pose';
+  double debugSpeed = 0;
+  Map<String, Object?> get debugSnapshot {
+    final a = rightHand ? _right : _left;
+    return {
+      'decision': debugDecision, 'speed': debugSpeed,
+      'threshold': 2.4 / swingSensitivity, 'armed': _armed,
+      'samples': a.count, 'travel': a.travel.abs(), 'peak': a.peak,
+      'rearmRemaining': rearmMs == null || _armed || _last == null
+          ? 0 : math.max(0, rearmMs! - (_last! - _lastShot)),
+    };
+  }
+
+  void _debug(String reason, [double? speed]) {
+    if (!debugEnabled) return;
+    debugDecision = reason;
+    if (speed != null) debugSpeed = speed;
+  }
+
   bool get calibrated => _baseX != null;
   void reset() {
     _baseX = _baseScale = null;
@@ -106,11 +127,13 @@ class PoseEngine {
   }
 
   Motion update(PoseFrame f, {bool allowCalibration = true}) {
+    _debug('Waiting for movement', 0);
     final p = f.points;
     bool visible(int i, [double confidence = .55]) => p.length > i && p[i].length >= 4 && p[i][0].isFinite && p[i][1].isFinite && p[i][3] >= confidence;
     final aspect = f.width / math.max(1, f.height);
     final shoulders = visible(11) && visible(12), hips = visible(23) && visible(24);
     if (!shoulders || (requirePosition && !hips)) {
+      _debug(!shoulders ? 'Shoulder landmarks missing' : 'Hip landmarks missing');
       lost(); _samples.clear(); return Motion(calibrated: calibrated);
     }
     final shoulderX = (p[11][0] + p[12][0]) * aspect / 2;
@@ -127,17 +150,19 @@ class PoseEngine {
       wristX = hipX; wristY = hipY;
       if (!requirePosition) { scale = _torso!; wristX = shoulderX; wristY = shoulderY + scale; }
     } else if (requirePosition) {
+      _debug('Torso scale invalid');
       lost(); _samples.clear(); return Motion(calibrated: calibrated);
     } else {
       // Upper body only (hips out of frame or unreliable): estimate the torso from the shoulders.
       final width = (p[11][0] - p[12][0]).abs() * aspect;
       scale = _torso ?? width * 1.3;
-      if (scale < .07) { lost(); _samples.clear(); return Motion(calibrated: calibrated); }
+      if (scale < .07) { _debug('Body scale too small'); lost(); _samples.clear(); return Motion(calibrated: calibrated); }
       refX = shoulderX; refY = shoulderY + scale;
       wristX = refX; wristY = refY;
     }
     final center = refX;
     if (!calibrated) {
+      _debug('Calibrating — show body and hold neutral');
       if (!allowCalibration) return const Motion(tracked: true);
       if (requirePosition && _samples.isNotEmpty && ((center-_samples.first.$1).abs() > .13*scale || (scale/_samples.first.$2-1).abs() > .14)) _samples.clear();
       _samples.add((center,scale,f.timestamp));
@@ -184,7 +209,7 @@ class PoseEngine {
 
   Motion? _swing(_Arm a, PoseFrame f, bool Function(int, [double]) visible, double aspect, double refX, double refY, double scale) {
     final p = f.points, w = a.wrist;
-    if (!visible(w,.45)) { a.clear(); return null; }
+    if (!visible(w,.45)) { _debug('Sword wrist not visible'); a.clear(); return null; }
     final wx = (p[w][0]*aspect-refX)/scale, wy = (p[w][1]-refY)/scale;
     final elbow = visible(a.elbow,.45);
     final ex = elbow ? (p[a.elbow][0]*aspect-refX)/scale : null, ey = elbow ? (p[a.elbow][1]-refY)/scale : null;
@@ -193,10 +218,12 @@ class PoseEngine {
       final dt = ((f.timestamp-a.t!)/1000).clamp(.016,.35).toDouble();
       final ddx=wx-a.x!, ddy=wy-a.y!, vx=ddx/dt, vy=ddy/dt;
       final speed=math.sqrt(vx*vx+vy*vy), threshold=2.4/swingSensitivity;
+      _debug('Below movement threshold', speed);
       if (speed < 1.5) {
         a.rest ??= f.timestamp;
         if (f.timestamp-a.rest!>90 && f.timestamp-_lastShot>380 && (_fired == null || _fired == a)) _armed=true;
       } else { a.rest=null; }
+      if (!_armed) _debug('Waiting to re-arm', speed);
       if (_armed) {
         // Begin tracking on the slower wind-up frame (75% of threshold) so confirmation
         // lands one pose frame earlier; firing still requires a full-threshold peak.
@@ -208,6 +235,7 @@ class PoseEngine {
           // Fast path: one large, fast, coherent frame. The elbow must move the same way, which
           // rejects single-landmark glitches where only the wrist jumps.
           final axis=_axis(a,ddx,ddy), elbowAxis=a.ex==null||ex==null ? null : _axis(a,ex-a.ex!,ey!-a.ey!);
+          _debug('Candidate — checking fast confirmation', speed);
           if (fastConfirm && speed>=threshold*1.5 && axis.abs()>=.30/swingSensitivity && dt<=.2 &&
               elbowAxis != null && elbowAxis.sign==axis.sign && elbowAxis.abs()>=axis.abs()*.25) {
             shot = _fire(a, f, speed);
@@ -216,17 +244,19 @@ class PoseEngine {
         if (shot == null && (a.count>0 || starting)) {
           final axis=_axis(a,ddx,ddy);
           if (a.count>0 && (f.timestamp-a.start>360 || (axis.sign!=a.travel.sign && axis.abs()>.10))) {
+            _debug(f.timestamp-a.start>360 ? 'Candidate expired' : 'Candidate reversed', speed);
             a.count=0; a.travel=0;
           } else {
             a.travel+=axis; a.peak=math.max(a.peak,speed);
             if (speed>=start*.55 && axis.abs()>.035) a.count++;
+            _debug(a.count<2 ? 'Candidate — needs another sample' : a.peak<threshold ? 'Candidate — peak velocity too low' : a.travel.abs()<=.25/swingSensitivity ? 'Candidate — insufficient travel' : 'Candidate — confirming timing', speed);
             if (a.count>=2 && a.peak>=threshold &&f.timestamp-a.start>=25 && a.travel.abs()>.25/swingSensitivity) {
               shot = _fire(a, f, a.peak);
             }
           }
         }
       }
-    } else { a.count=0; }
+    } else { _debug('Waiting for previous wrist sample'); a.count=0; }
     a.x=wx; a.y=wy; a.ex=ex; a.ey=ey; a.t=f.timestamp;
     return shot;
   }
@@ -247,6 +277,7 @@ class PoseEngine {
     // Negative when the swing peak is still ahead (fast frame rates confirm before the peak).
     final lag=((f.timestamp-intent)+f.age+(f.sensorAge?0:exposureMs)).round().clamp(-150, 600);
     final detect=f.timestamp-a.startPrev;
+    _debug('Attack detected');
     _lastShot=f.timestamp; _armed=false; _fired=a; a.rest=null; a.count=0; a.travel=0;
     return Motion(swing: power, swingLagMs: lag, swingDetectMs: detect);
   }
