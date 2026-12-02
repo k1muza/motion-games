@@ -17,7 +17,8 @@ void main(List<String> args) {
   // displays); everything else keeps the phone controller with the TV display.
   if (!kIsWeb && Platform.isWindows) {
     final launch = DesktopLaunchOptions.parse(args);
-    final controller = DesktopController(platform: MethodChannelDesktopPlatform(), store: SettingsStore.standard());
+    final controller = DesktopController(
+        platform: MethodChannelDesktopPlatform(), store: SettingsStore.standard(), perfLogPath: launch.perfLog);
     runApp(DesktopApp(controller: controller, initialSection: launch.section));
     controller.start().then((_) {
       if (launch.play != null) controller.play(desktopGameById(launch.play!));

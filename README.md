@@ -1,6 +1,9 @@
 # Motion Games
 
-An offline Android motion-gaming platform with Smash Tennis, Little Knights and KayKit Brawl. One Flutter controller, native CameraX/MediaPipe pose tracking, and a shared TV browser display.
+An offline motion-gaming platform with Smash Tennis, Little Knights and KayKit Brawl, from one Flutter codebase:
+
+- **Android**: the phone is the camera and controller; games play on a TV browser display (native CameraX/MediaPipe pose tracking).
+- **Windows**: the computer's webcam is the controller and games play directly on the computer, in a window, full screen or on a TV connected over HDMI. See [Windows desktop](docs/WINDOWS-DESKTOP.md).
 
 ## Setup
 
@@ -13,7 +16,16 @@ All runtime assets are included in the repository. From a fresh clone:
 
 Optional integrity check: run python tools/restore_assets.py --check. No separate tennis or fight checkout is required. See [asset provenance](docs/ASSETS.md). Keep access restricted pending verification of third-party redistribution rights; private hosting does not itself establish a licence.
 
-## Play
+## Windows
+
+Requirements: Flutter SDK with Windows desktop support (Visual Studio 2022 Build Tools, "Desktop development with C++"). The first build downloads the pinned WebView2 SDK from NuGet.
+
+    flutter build windows --release        # build\windows\x64\runner\Release\motion_games.exe
+    powershell -ExecutionPolicy Bypass -File tools\windows\package_windows.ps1   # portable ZIP (+ installer with Inno Setup 6)
+
+Players need Windows 10/11 x64, a webcam and the Microsoft Edge WebView2 Runtime (built into Windows 11). Details, measurements and limitations: [docs/WINDOWS-DESKTOP.md](docs/WINDOWS-DESKTOP.md).
+
+## Play (Android + TV)
 
 Install the locally signed APK, start the display server, open its local address on the TV/computer on the same private, trusted Wi-Fi network; it connects automatically, with no pairing code, and shows a waiting screen until you pick a game on the phone. Enable the camera, place the phone on a stand and step back. Smash Tennis defaults to Family play: your player runs to the ball and you swing when the ring closes on it; switch to Advanced on the motion page for manual movement ([details](docs/FAMILY-TENNIS.md)). All three games support solo against CPU; Little Knights and KayKit Brawl also support a second keyboard-controlled opponent. Brawl supports selectable fighters, camera-based punching and guarding, and dedicated touch punch/uppercut/kick/dodge controls. Camera kicks are not implemented.
 

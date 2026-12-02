@@ -1,6 +1,10 @@
 # Architecture
 
-- lib/main.dart: app entry point.
+- lib/main.dart: app entry point and the only platform branch (Windows → desktop shell, otherwise the phone controller).
+- lib/motion/: platform-neutral recognition shared by phone and desktop — per-game `MotionProfile`, `MotionInterpreter` (swing + guard + movement) and the opponent-relative `RelativeMovement` recognizer. Pure Dart; compiled to JavaScript for the desktop pose pipeline.
+- lib/desktop/ and windows/runner/: Windows desktop shell and native WebView2 game host — see [WINDOWS-DESKTOP.md](WINDOWS-DESKTOP.md).
+- desktop_web/: desktop game host page, pose pipeline (MediaPipe + Dart recognizers) and vendored MediaPipe runtime.
+- assets/display/display-core.js: game hosting shared by the TV shell and the desktop host (iframe, options, audio, packets).
 - lib/app_controller.dart: shared state; display server, camera/motion input and touch input (only one drives the TV at a time).
 - lib/games.dart: per-game UI metadata and position ranges.
 - lib/ui/: home page (game, TV connection, play mode), motion page (camera + gesture settings), touch page (landscape on-screen controller).

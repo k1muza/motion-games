@@ -128,3 +128,11 @@ add_dependencies(${BINARY_NAME} desktop_web)
 install(DIRECTORY "${DESKTOP_WEB_OUT}/"
   DESTINATION "${INSTALL_BUNDLE_DATA_DIR}/${FLUTTER_ASSET_DIR_NAME}/assets/display/desktop"
   COMPONENT Runtime)
+
+# === Microsoft C++ runtime ===
+# Deploy the MSVC runtime DLLs next to the executable (app-local), so players do not need to
+# install the Visual C++ Redistributable separately.
+set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION "${INSTALL_BUNDLE_LIB_DIR}")
+set(CMAKE_INSTALL_SYSTEM_RUNTIME_COMPONENT Runtime)
+set(CMAKE_INSTALL_UCRT_LIBRARIES FALSE)
+include(InstallRequiredSystemLibraries)

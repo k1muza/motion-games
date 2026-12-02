@@ -10,7 +10,8 @@ body:not([data-view="play"]) #game{visibility:hidden}
 #cam video,#cam canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
 body[data-view="setup"] #cam{inset:0;border-radius:0}
 body[data-view="setup"] #cam video,body[data-view="setup"] #cam canvas{object-fit:contain}
-body[data-view="play"] #cam{left:calc(var(--u)*1.2);bottom:calc(var(--u)*1.2);width:clamp(150px,17vw,300px);aspect-ratio:4/3;border-radius:calc(var(--u)*.8);border:2px solid var(--line);box-shadow:0 6px 24px rgba(0,0,0,.45)}
+/* Left edge, above the games' footers and below their health bars. */
+body[data-view="play"] #cam{left:calc(var(--u)*1.2);top:52%;width:clamp(150px,17vw,300px);aspect-ratio:4/3;border-radius:calc(var(--u)*.8);border:2px solid var(--line);box-shadow:0 6px 24px rgba(0,0,0,.45)}
 /* Hidden previews stay (barely) composited: requestVideoFrameCallback only fires for rendered videos. */
 body[data-view="play"]:not([data-pip="on"]) #cam{opacity:.01;pointer-events:none;width:4px;border:0;box-shadow:none}
 body[data-view="idle"] #cam{opacity:.01;width:4px;height:4px;left:0;top:0}

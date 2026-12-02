@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:ui' show Rect;
 
 import 'package:flutter/foundation.dart';
@@ -162,7 +164,12 @@ class DesktopController extends ChangeNotifier {
   StreamSubscription<PlatformEvent>? _sub;
   Timer? _saveTimer;
 
-  DesktopController({required this.platform, required this.store}) : settings = store.load() {
+  /// Developer option (`--perf-log=FILE`): appends one JSON line per second of pipeline performance.
+  final String? perfLogPath;
+  IOSink? _perfLog;
+
+  DesktopController({required this.platform, required this.store, this.perfLogPath}) : settings = store.load() {
+    if (perfLogPath != null) _perfLog = File(perfLogPath!).openWrite(mode: FileMode.append);
     selected = desktopGameById(settings.lastGame);
     _sub = platform.events.listen(_onPlatform);
   }
@@ -270,6 +277,7 @@ class DesktopController extends ChangeNotifier {
         _onGestureEvent(m);
       case 'perf':
         perf.add(PerfSample.fromMessage(m));
+        _perfLog?.writeln(jsonEncode({'t': DateTime.now().toIso8601String(), 'playing': playing?.id, 'tracked': status.tracked, ...m}));
         if (perf.length > 1800) perf.removeAt(0);
       case 'gameReady':
         gameReady = true;
@@ -616,6 +624,7 @@ class DesktopController extends ChangeNotifier {
     _saveTimer?.cancel();
     store.save(settings);
     _sub?.cancel();
+    _perfLog?.close();
     super.dispose();
   }
 }
