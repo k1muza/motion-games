@@ -45,6 +45,8 @@ class _Arm {
   double? x, y, ex, ey;
   int? t, rest;
   int count = 0, start = 0, startPrev = 0;
+  double recoveryValley = double.infinity;
+  int? valleyAt;
   double travel = 0, peak = 0;
   /// Unit direction of the swing being tracked (any-direction mode).
   double dirX = 1, dirY = 0;
@@ -52,6 +54,8 @@ class _Arm {
   void clear() {
     x = y = ex = ey = null;
     t = null;
+    valleyAt = null;
+    recoveryValley = double.infinity;
     count = 0;
     travel = 0;
     peak = 0;
@@ -96,6 +100,10 @@ class PoseEngine {
   /// another one. A timeout alone must not turn follow-through into a new attack.
   /// Off by default so existing games retain their original behavior.
   bool requireSwingRecovery = false;
+  /// Allow a fresh acceleration after an observed speed valley. Opt-in only.
+  bool adaptiveSwingRecovery = false;
+  static const adaptiveMinimumMs = 180;
+  static const adaptiveHoldMs = 65;
   static const recoverySpeed = 1.0;
   static const recoveryHoldMs = 110;
   static const recoveryMinimumMs = 250;
@@ -111,6 +119,7 @@ class PoseEngine {
       'threshold': 2.4 / swingSensitivity, 'armed': _armed,
       'samples': a.count, 'travel': a.travel.abs(), 'peak': a.peak,
       'recoveryRequired': requireSwingRecovery,
+      'adaptiveRecovery': adaptiveSwingRecovery,
       'rearmRemaining': requireSwingRecovery || rearmMs == null || _armed || _last == null
           ? 0 : math.max(0, rearmMs! - (_last! - _lastShot)),
     };
@@ -231,20 +240,45 @@ class PoseEngine {
       _debug('Below movement threshold', speed);
       if (requireSwingRecovery) {
         if (!_armed && (_fired == null || _fired == a)) {
-          if (speed < recoverySpeed) {
+          final quiet = adaptiveSwingRecovery ? math.min(1.6, threshold*.62) : recoverySpeed;
+          final minMs = adaptiveSwingRecovery ? adaptiveMinimumMs : recoveryMinimumMs;
+          final holdMs = adaptiveSwingRecovery ? adaptiveHoldMs : recoveryHoldMs;
+          final elapsed = f.timestamp-_lastShot;
+          if (adaptiveSwingRecovery && elapsed >= 45 && speed < quiet) {
+            a.valleyAt = f.timestamp;
+            a.recoveryValley = speed;
+          }
+          final elbowDx = ex == null || a.ex == null ? 0.0 : ex-a.ex!;
+          final elbowDy = ey == null || a.ey == null ? 0.0 : ey-a.ey!;
+          final wristTravel = math.sqrt(ddx*ddx+ddy*ddy);
+          final coherentElbow = elbow && a.ex != null && a.ey != null &&
+              wristTravel > .035 &&
+              (elbowDx*ddx+elbowDy*ddy) >= wristTravel*wristTravel*.20;
+          // A new acceleration after a genuine slowdown can begin a new stroke
+          // without demanding multiple completely stationary frames.
+          final renewed = adaptiveSwingRecovery && elapsed >= minMs &&
+              a.valleyAt != null && f.timestamp-a.valleyAt! <= 220 &&
+              speed >= threshold && speed >= a.recoveryValley*2.0 &&
+              coherentElbow;
+          if (speed < quiet) {
             a.rest ??= f.timestamp;
-            if (f.timestamp-a.rest! >= recoveryHoldMs &&
-                f.timestamp-_lastShot >= recoveryMinimumMs) {
+          } else {
+            a.rest = null;
+          }
+          final settled = a.rest != null && f.timestamp-a.rest! >= holdMs && elapsed >= minMs;
+          if (settled || renewed) {
               _armed = true;
               _fired = null;
               a.rest = null;
               a.count = 0;
               a.travel = 0;
               a.peak = 0;
+              a.valleyAt = null;
+              a.recoveryValley = double.infinity;
+            } else if (a.valleyAt != null && f.timestamp-a.valleyAt! > 220) {
+              a.valleyAt = null;
+              a.recoveryValley = double.infinity;
             }
-          } else {
-            a.rest = null;
-          }
         }
       } else if (speed < 1.5) {
         a.rest ??= f.timestamp;
@@ -283,7 +317,7 @@ class PoseEngine {
           }
         }
       }
-    } else { _debug('Waiting for previous wrist sample'); a.count=0; if (requireSwingRecovery) a.rest=null; }
+    } else { _debug('Waiting for previous wrist sample'); a.count=0; if (requireSwingRecovery) { a.rest=null; a.valleyAt=null; a.recoveryValley=double.infinity; } }
     a.x=wx; a.y=wy; a.ex=ex; a.ey=ey; a.t=f.timestamp;
     return shot;
   }
@@ -305,7 +339,7 @@ class PoseEngine {
     final lag=((f.timestamp-intent)+f.age+(f.sensorAge?0:exposureMs)).round().clamp(-150, 600);
     final detect=f.timestamp-a.startPrev;
     _debug('Attack detected');
-    _lastShot=f.timestamp; _armed=false; _fired=a; a.rest=null; a.count=0; a.travel=0;
+    _lastShot=f.timestamp; _armed=false; _fired=a; a.rest=null; a.valleyAt=null; a.recoveryValley=double.infinity; a.count=0; a.travel=0;
     return Motion(swing: power, swingLagMs: lag, swingDetectMs: detect);
   }
 }
