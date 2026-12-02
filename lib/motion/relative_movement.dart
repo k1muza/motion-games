@@ -156,7 +156,7 @@ class RelativeMovement {
     if (_history.length > 3) _history.removeAt(0);
     final sorted = [..._history]..sort();
     final sample = sorted.length == 3 ? sorted[1] : sorted.reduce((x, y) => x + y) / sorted.length;
-    _filtered += (sample - _filtered) * (1 - math.exp(-dt / 145));
+    _filtered += (sample - _filtered) * (1 - math.exp(-dt / 80));
     final v = _filtered;
     final target = state == MovementState.advance && v > exit
         ? MovementState.advance
@@ -179,8 +179,12 @@ class RelativeMovement {
         _pendingCount = 1;
       } else {
         _pendingCount++;
-        final hold = next == MovementState.neutral ? 100 : 220;
-        if (t - _since >= hold && _pendingCount >= 3) {
+        // A deliberate step or lean far past the threshold confirms quickly; marginal signals keep
+        // the longer hold that prevents flicker. Calibrated on webcam recordings at 15 FPS, where the
+        // fixed 220 ms / 3-sample hold added about 400 ms before the character moved.
+        final strong = next != MovementState.neutral && v.abs() >= entry * 1.8;
+        final hold = next == MovementState.neutral ? 100 : strong ? 90 : 220;
+        if (t - _since >= hold && _pendingCount >= (strong || next == MovementState.neutral ? 2 : 3)) {
           state = next;
           _pending = null;
           _pendingCount = 0;

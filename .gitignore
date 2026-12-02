@@ -50,3 +50,6 @@ artifacts/
 app.*.map.json
 
 # Required runtime GLBs and pose model are versioned.
+
+# Personal webcam recordings used for local recognizer calibration. Never commit.
+/training_videos/

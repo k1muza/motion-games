@@ -27,6 +27,12 @@ class MotionProfile {
   final bool requirePosition, anyHand, fastConfirm, anyDirection;
   final int? rearmMs;
 
+  /// See [PoseEngine.windUpUpward].
+  final double? windUpUpward;
+
+  /// See [PoseEngine.restartOnReversal] and [PoseEngine.confirmOnDeceleration].
+  final bool restartOnReversal, confirmOnDeceleration, wristInFrameOnly;
+
   /// Require an observed recovery between attacks (no timeout re-arm), optionally with adaptive
   /// renewed-acceleration re-arming. Validated in the webcam playground at ~30 FPS.
   final bool swingRecovery, adaptiveRecovery;
@@ -42,6 +48,10 @@ class MotionProfile {
     this.fastConfirm = false,
     this.anyDirection = false,
     this.rearmMs,
+    this.windUpUpward,
+    this.restartOnReversal = false,
+    this.confirmOnDeceleration = false,
+    this.wristInFrameOnly = false,
     this.swingRecovery = false,
     this.adaptiveRecovery = false,
     this.guard = false,
@@ -61,6 +71,10 @@ class MotionProfile {
         fastConfirm: true,
         anyDirection: true,
         rearmMs: 600,
+        windUpUpward: .35,
+        restartOnReversal: true,
+        confirmOnDeceleration: true,
+        wristInFrameOnly: true,
         swingRecovery: true,
         adaptiveRecovery: true,
         guard: true,
@@ -87,6 +101,10 @@ class MotionProfile {
       ..fastConfirm = fastConfirm
       ..anyDirection = anyDirection
       ..rearmMs = rearmMs
+      ..windUpUpward = windUpUpward
+      ..restartOnReversal = restartOnReversal
+      ..confirmOnDeceleration = confirmOnDeceleration
+      ..wristInFrameOnly = wristInFrameOnly
       ..requireSwingRecovery = swingRecovery
       ..adaptiveSwingRecovery = swingRecovery && adaptiveRecovery;
     guardEngine?.upperBody = upperBodyGuard;
@@ -104,6 +122,10 @@ class MotionProfile {
       other.fastConfirm == fastConfirm &&
       other.anyDirection == anyDirection &&
       other.rearmMs == rearmMs &&
+      other.windUpUpward == windUpUpward &&
+      other.restartOnReversal == restartOnReversal &&
+      other.confirmOnDeceleration == confirmOnDeceleration &&
+      other.wristInFrameOnly == wristInFrameOnly &&
       other.swingRecovery == swingRecovery &&
       other.adaptiveRecovery == adaptiveRecovery &&
       other.guard == guard &&
@@ -112,6 +134,6 @@ class MotionProfile {
       other.movement == movement;
 
   @override
-  int get hashCode => Object.hash(requirePosition, anyHand, fastConfirm, anyDirection, rearmMs, swingRecovery,
+  int get hashCode => Object.hash(requirePosition, anyHand, fastConfirm, anyDirection, rearmMs, windUpUpward, restartOnReversal, confirmOnDeceleration, wristInFrameOnly, swingRecovery,
       adaptiveRecovery, guard, upperBodyGuard, shieldBlocksAttacks, movement);
 }

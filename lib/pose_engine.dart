@@ -96,6 +96,26 @@ class PoseEngine {
   /// horizontal swings and overhead smashes.
   bool anyDirection = false;
 
+  /// In any-direction mode, a swing whose direction is more upward than this (the upward component of
+  /// its unit direction, 0–1) is a wind-up, not an attack: overhead chops raise the arm quickly
+  /// before striking down. Null accepts upward swings. Calibrated on webcam recordings, where every
+  /// chop otherwise produced two attacks (direction about -0.6 to -1.0 up, then +0.6 to +1.0 down).
+  double? windUpUpward;
+
+  /// Webcam combos (opt-in): when a candidate reverses direction, the reversing frame starts the next
+  /// candidate instead of being discarded, so its speed counts toward the next strike.
+  bool restartOnReversal = false;
+
+  /// Low frame rates (opt-in): a strike seen in one fast frame is confirmed when the next frame shows
+  /// it slowing down, if its peak and travel are clearly attack-sized. At 15 FPS a fast chop often
+  /// spans a single frame and otherwise never collects the two samples normal confirmation needs.
+  bool confirmOnDeceleration = false;
+
+  /// Treat a sword wrist outside the image as not visible (opt-in). MediaPipe extrapolates hands below
+  /// the frame edge (seen with laptop webcams while seated, at y 1.04–1.17, confidence 0.6–0.7), and
+  /// those guesses jitter enough to look like swings.
+  bool wristInFrameOnly = false;
+
   /// Re-arm this long (ms) after a swing even if the arm never comes to rest. Null waits for a rest.
   int? rearmMs;
 
@@ -236,7 +256,8 @@ class PoseEngine {
 
   Motion? _swing(_Arm a, PoseFrame f, bool Function(int, [double]) visible, double aspect, double refX, double refY, double scale) {
     final p = f.points, w = a.wrist;
-    if (!visible(w,.45)) { if (a == (rightHand ? _right : _left)) wristSpeed = 0; _debug('Sword wrist not visible'); a.clear(); if (requireSwingRecovery) a.rest = null; return null; }
+    final outside = wristInFrameOnly && visible(w,.45) && (p[w][1]>1.0 || p[w][0]<0 || p[w][0]>1.0);
+    if (!visible(w,.45) || outside) { if (a == (rightHand ? _right : _left)) wristSpeed = 0; _debug(outside ? 'Sword wrist outside the frame' : 'Sword wrist not visible'); a.clear(); if (requireSwingRecovery) a.rest = null; return null; }
     final wx = (p[w][0]*aspect-refX)/scale, wy = (p[w][1]-refY)/scale;
     final elbow = visible(a.elbow,.45);
     final ex = elbow ? (p[a.elbow][0]*aspect-refX)/scale : null, ey = elbow ? (p[a.elbow][1]-refY)/scale : null;
@@ -298,7 +319,9 @@ class PoseEngine {
         // Begin tracking on the slower wind-up frame (75% of threshold) so confirmation
         // lands one pose frame earlier; firing still requires a full-threshold peak.
         final start=threshold*.75;
-        final starting=speed>start && (anyDirection || vx.abs()>speed*.55 || (vy>start && a.y!<-.9));
+        final windUp = anyDirection && windUpUpward != null && a.count == 0 && vy < -speed*windUpUpward!;
+        final starting=speed>start && !windUp && (anyDirection || vx.abs()>speed*.55 || (vy>start && a.y!<-.9));
+        if (windUp && speed>start) _debug('Wind-up (upward) ignored', speed);
         if (a.count==0 && starting) {
           a.overhead=vy>start && a.y!<-.9; a.start=f.timestamp; a.startPrev=a.t!; a.travel=0; a.peak=0;
           if (anyDirection) { a.dirX=vx/speed; a.dirY=vy/speed; }
@@ -313,14 +336,23 @@ class PoseEngine {
         }
         if (shot == null && (a.count>0 || starting)) {
           final axis=_axis(a,ddx,ddy);
-          if (a.count>0 && (f.timestamp-a.start>360 || (axis.sign!=a.travel.sign && axis.abs()>.10))) {
+          final reversed = a.count>0 && f.timestamp-a.start<=360 && axis.sign!=a.travel.sign && axis.abs()>.10;
+          final upward = anyDirection && windUpUpward != null && vy < -speed*windUpUpward!;
+          if (reversed && restartOnReversal && speed>start && !upward) {
+            // The reversal itself is the start of the next stroke.
+            _debug('Candidate reversed — new stroke', speed);
+            a.start=f.timestamp; a.startPrev=a.t!; a.dirX=vx/speed; a.dirY=vy/speed; a.overhead=false;
+            a.travel=_axis(a,ddx,ddy); a.peak=speed; a.count=1;
+          } else if (a.count>0 && (f.timestamp-a.start>360 || reversed)) {
             _debug(f.timestamp-a.start>360 ? 'Candidate expired' : 'Candidate reversed', speed);
             a.count=0; a.travel=0;
           } else {
             a.travel+=axis; a.peak=math.max(a.peak,speed);
             if (speed>=start*.55 && axis.abs()>.035) a.count++;
+            final decelerating = confirmOnDeceleration && a.count==1 && speed<start*.55 && f.timestamp-a.start>=25 &&
+                a.peak>=threshold*1.2;
             _debug(a.count<2 ? 'Candidate — needs another sample' : a.peak<threshold ? 'Candidate — peak velocity too low' : a.travel.abs()<=.25/swingSensitivity ? 'Candidate — insufficient travel' : 'Candidate — confirming timing', speed);
-            if (a.count>=2 && a.peak>=threshold &&f.timestamp-a.start>=25 && a.travel.abs()>.25/swingSensitivity) {
+            if ((a.count>=2 || decelerating) && a.peak>=threshold &&f.timestamp-a.start>=25 && a.travel.abs()>.25/swingSensitivity) {
               shot = _fire(a, f, a.peak);
             }
           }
