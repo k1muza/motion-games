@@ -27,6 +27,7 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
   desktop_host_ = std::make_unique<DesktopHost>(flutter_controller_->engine()->messenger(), GetHandle());
+  cast_discovery_ = std::make_unique<CastDiscovery>(flutter_controller_->engine()->messenger(), GetHandle());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
@@ -41,6 +42,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  cast_discovery_ = nullptr;
   desktop_host_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -53,6 +55,10 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (cast_discovery_) {
+    std::optional<LRESULT> handled = cast_discovery_->HandleMessage(hwnd, message, wparam, lparam);
+    if (handled) return *handled;
+  }
   if (desktop_host_) {
     std::optional<LRESULT> handled = desktop_host_->HandleMessage(hwnd, message, wparam, lparam);
     if (handled) return *handled;

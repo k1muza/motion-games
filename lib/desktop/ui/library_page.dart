@@ -681,7 +681,9 @@ class _Readiness extends StatelessWidget {
         const SizedBox(height: 8),
         StatusLine(
           color: Ui.cyan,
-          label: display != null
+          label: c.tvReady
+              ? 'Plays on ${c.tvName}'
+              : display != null
               ? 'Plays on ${display.name.isNotEmpty ? display.name : 'Display ${display.index}'}'
               : c.settings.startFullscreen
               ? 'Plays full screen'

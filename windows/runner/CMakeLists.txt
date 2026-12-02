@@ -7,6 +7,7 @@ project(runner LANGUAGES CXX)
 #
 # Any new source files that you add to the application should be added here.
 add_executable(${BINARY_NAME} WIN32
+  "cast_discovery.cpp"
   "desktop_host.cpp"
   "flutter_window.cpp"
   "game_view.cpp"
@@ -35,7 +36,7 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # Add dependency libraries and include directories. Add any application-specific
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
-target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib" "shcore.lib" "shell32.lib" "version.lib")
+target_link_libraries(${BINARY_NAME} PRIVATE "dnsapi.lib" "dwmapi.lib" "shcore.lib" "shell32.lib" "version.lib")
 
 # Microsoft Edge WebView2 SDK (headers + static loader, so no extra DLL ships). Pinned and verified.
 set(WEBVIEW2_VERSION "1.0.2903.40")

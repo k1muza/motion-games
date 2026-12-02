@@ -225,6 +225,7 @@ class DisplayServer extends ChangeNotifier {
     }
     // Never replay a swing or stale live tracking on reconnection.
     if (gameSelected) send({..._latest,'tracked':false,'game':game,'revision':revision});
+    if (gameSelected && _paused) send(_pausePacket);
   }
   bool _send(Map<String, dynamic> packet) {
     try {
@@ -321,6 +322,7 @@ class DisplayServer extends ChangeNotifier {
         ws.add(jsonEncode(selection));
         for (final id in _options.keys) { _sendOptions(id); }
         if (gameSelected) ws.add(jsonEncode({..._latest,'game':game,'revision':revision}));
+        if (gameSelected && _paused) ws.add(jsonEncode(_pausePacket));
         ws.listen((data) {
           try {
             final b=jsonDecode(data as String);
@@ -366,6 +368,32 @@ class DisplayServer extends ChangeNotifier {
     final packet={..._latest,if(swing!=null && tracked && calibrated) 'shot':{'id':++_id,'power':swing,'stroke':stroke,'age':swingAge}};
     _send(packet);
   }
+  /// Forwards a motion packet recognised elsewhere (the Windows desktop host runs pose recognition
+  /// in its own page) under this server's game and revision. A swing gets this server's next shot
+  /// id, so the TV's duplicate check stays consistent across reconnections.
+  void relayMotion(Map<String, dynamic> p) {
+    final tracked = p['tracked'] == true, calibrated = p['calibrated'] == true, live = tracked && calibrated;
+    final z = p['z'], move = p['move'], shot = p['shot'];
+    _latest = {'type':'motion','tracked':tracked,'calibrated':calibrated,'x':(p['x'] as num?)?.toDouble() ?? 0,
+      if (z is num) 'z':z.toDouble(), 'guard':live && p['guard'] == true, if (move is String) 'move':move,
+      'game':game,'revision':revision};
+    _send({..._latest, if (shot is Map && live) 'shot':{...Map<String, dynamic>.from(shot),'id':++_id}});
+  }
+  bool _paused = false;
+  Map<String, dynamic> get _pausePacket => {'type':'pause','game':game,'paused':_paused};
+  /// Freezes or resumes the match on the TV (games that support pausing).
+  void pause(bool paused) {
+    _paused = paused;
+    if (gameSelected) _send(_pausePacket);
+  }
+  /// Returns the TV to its waiting screen.
+  void clearGame() {
+    if (!gameSelected) return;
+    gameSelected = false; _paused = false; revision++;
+    _latest = {'type':'motion','tracked':false,'calibrated':false,'x':0,'guard':false};
+    _send(selection);
+    notifyListeners();
+  }
   /// Asks the TV to start a fresh match of the current game. Returns false when no TV is connected.
   bool restart() {
     if(!connected||!gameSelected)return false;
@@ -373,7 +401,7 @@ class DisplayServer extends ChangeNotifier {
   }
   void selectGame(String id) {
     if (!['tennis','fight','brawl'].contains(id)||(gameSelected&&id==game)) return;
-    game=id;gameSelected=true;revision++;
+    game=id;gameSelected=true;revision++;_paused=false;
     _latest={'type':'motion','tracked':false,'calibrated':false,'x':0,'guard':false,'game':game,'revision':revision};
     _send(selection);_send(_latest);
     notifyListeners();

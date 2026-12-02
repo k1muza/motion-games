@@ -3,11 +3,13 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../cast/cast.dart';
 import 'catalog.dart';
 import 'desktop_controller.dart';
 import 'ui/camera_setup_page.dart';
 import 'ui/desktop_theme.dart';
 import 'ui/diagnostics_page.dart';
+import 'ui/game_view_slot.dart';
 import 'ui/library_page.dart';
 import 'ui/settings_page.dart';
 
@@ -30,12 +32,13 @@ enum Section { games, camera, settings, diagnostics }
 
 /// Developer and support launch arguments, e.g. `motion_games.exe --section=camera --play=fight`.
 /// `--practice` plays combat games without damage, round clock or an active opponent (scripted
-/// recognition runs).
+/// recognition runs). `--tv` starts the TV connection at launch; with `--play`, the game waits up to
+/// 30 s for a Cast TV or TV browser to connect.
 class DesktopLaunchOptions {
   final Section section;
   final String? play, perfLog;
-  final bool practice;
-  const DesktopLaunchOptions({this.section = Section.games, this.play, this.perfLog, this.practice = false});
+  final bool practice, tv;
+  const DesktopLaunchOptions({this.section = Section.games, this.play, this.perfLog, this.practice = false, this.tv = false});
   static DesktopLaunchOptions parse(List<String> args) {
     String? value(String key) {
       for (final a in args) {
@@ -49,6 +52,7 @@ class DesktopLaunchOptions {
       play: value('play'),
       perfLog: value('perf-log'),
       practice: args.contains('--practice'),
+      tv: args.contains('--tv'),
     );
   }
 }
@@ -82,7 +86,7 @@ class _DesktopShellState extends State<DesktopShell> {
               if (section == Section.games && c.playing == null) c.play();
             },
             const SingleActivator(LogicalKeyboardKey.escape): () {
-              if (c.playingOn != null) c.setPaused(!c.paused);
+              if (c.playingOn != null || c.castPlaying) c.setPaused(!c.paused);
             },
           },
           child: Focus(
@@ -90,7 +94,7 @@ class _DesktopShellState extends State<DesktopShell> {
             child: Scaffold(
               body: UiScale(child: Stack(fit: StackFit.expand, children: [
                 _Backdrop(c: c, dim: section != Section.games),
-                if (c.playing != null && c.playingOn == null)
+                if (c.playing != null && c.playingOn == null && !c.castPlaying)
                   _Launching(c: c)
                 else if (c.playing != null)
                   _PlayingElsewhere(c: c)
@@ -364,21 +368,19 @@ class _PlayingElsewhere extends StatelessWidget {
   const _PlayingElsewhere({required this.c});
   @override
   Widget build(BuildContext context) {
-    final g = c.playing!, d = c.playingOn!;
+    final g = c.playing!, d = c.playingOn, tv = c.castPlaying;
     final s = c.status;
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 640),
-        child: Panel(
+    final name = tv ? c.tvName : (d!.name.isNotEmpty ? d.name : 'Display ${d.index}');
+    final reconnecting = c.castPlaying && c.cast?.status == CastStatus.reconnecting;
+    final controls = Panel(
           border: Ui.line,
           padding: const EdgeInsets.all(32),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
-              Icon(d.isTv ? Icons.tv_rounded : Icons.monitor_rounded, color: Ui.cyan, size: 34),
+              Icon(tv ? Icons.cast_connected_rounded : d!.isTv ? Icons.tv_rounded : Icons.monitor_rounded, color: Ui.cyan, size: 34),
               const SizedBox(width: 14),
               Expanded(
-                child: Text('Playing on ${d.name.isNotEmpty ? d.name : 'Display ${d.index}'}',
-                    style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900)),
+                child: Text('Playing on $name', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900)),
               ),
             ]),
             const SizedBox(height: 6),
@@ -392,6 +394,7 @@ class _PlayingElsewhere extends StatelessWidget {
                       ? (s.calibrated ? 'Tracking you' : 'Calibrating…')
                       : 'Step into the camera’s view',
             ),
+            if (reconnecting) ...[const SizedBox(height: 8), const StatusLine(color: Ui.warn, label: 'Reconnecting to the TV…')],
             if (c.paused) ...[const SizedBox(height: 8), const StatusLine(color: Ui.gold, label: 'Paused')],
             const SizedBox(height: 24),
             Wrap(spacing: 12, runSpacing: 12, children: [
@@ -407,11 +410,34 @@ class _PlayingElsewhere extends StatelessWidget {
               GlowButton(label: 'Exit game', icon: Icons.logout_rounded, onPressed: c.exitGame),
             ]),
             const SizedBox(height: 18),
-            const Text('Esc pauses · Alt+F4 on the game screen returns the game to this window.',
-                style: TextStyle(color: Ui.muted, fontWeight: FontWeight.w700)),
+            Text(
+                tv
+                    ? 'Esc pauses · Stay where the camera can see you; the game plays on the TV.'
+                    : 'Esc pauses · Alt+F4 on the game screen returns the game to this window.',
+                style: const TextStyle(color: Ui.muted, fontWeight: FontWeight.w700)),
           ]),
+        );
+    if (!tv) {
+      return Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640), child: controls));
+    }
+    // Casting: the camera page must stay on screen to keep tracking, so it is shown as a preview.
+    return Padding(
+      padding: const EdgeInsets.all(32),
+      child: Row(children: [
+        Expanded(
+          child: Center(
+            child: AspectRatio(
+              aspectRatio: c.cameraWidth > 0 && c.cameraHeight > 0 ? c.cameraWidth / c.cameraHeight : 4 / 3,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: GameViewSlot(c: c, placeholder: const ColoredBox(color: Colors.black)),
+              ),
+            ),
+          ),
         ),
-      ),
+        const SizedBox(width: 28),
+        SizedBox(width: 520, child: controls),
+      ]),
     );
   }
 }

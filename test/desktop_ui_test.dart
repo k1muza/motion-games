@@ -99,6 +99,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     final play = platform.posted.lastWhere((m) => m['type'] == 'play');
     expect(play['game'], 'brawl');
+    // Casting is opt-in: without it the game plays on this computer and no TV server exists.
+    expect(play['remote'], false);
+    expect(c.cast, isNull);
+    expect(c.castPlaying, false);
     expect((play['options'] as Map)['cpu'], false);
     expect((play['settings'] as Map)['movementControl'], 'relative');
     expect(platform.posted.any((m) => m['type'] == 'camera' && m['action'] == 'start'), true);

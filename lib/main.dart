@@ -20,7 +20,12 @@ void main(List<String> args) {
     final controller = DesktopController(
         platform: MethodChannelDesktopPlatform(), store: SettingsStore.standard(), perfLogPath: launch.perfLog, practice: launch.practice);
     runApp(DesktopApp(controller: controller, initialSection: launch.section));
-    controller.start().then((_) {
+    controller.start().then((_) async {
+      if (launch.tv && await controller.enableCast() != null && launch.play != null) {
+        for (var i = 0; i < 300 && !controller.tvReady; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+      }
       if (launch.play != null) controller.play(desktopGameById(launch.play!));
     });
     return;

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../cast/cast.dart';
 import '../desktop_controller.dart';
 import '../desktop_settings.dart';
 import 'desktop_theme.dart';
@@ -46,6 +47,8 @@ class SettingsPage extends StatelessWidget {
               child: Text('Connect a TV or monitor (for example over HDMI) to play on the big screen while this screen keeps the controls.',
                   style: TextStyle(color: Ui.muted, fontWeight: FontWeight.w700, fontSize: 13)),
             ),
+          const SizedBox(height: 16),
+          _CastSection(c: c),
         ],
       );
       final graphics = _Section(
@@ -217,4 +220,125 @@ class _DisplayOption extends StatelessWidget {
           ),
         ),
       );
+}
+
+/// Google Cast: the TV loads the games from this computer over Wi-Fi; motion stays on this PC.
+/// Looking for devices starts the local display server, so Windows may ask to allow network access.
+class _CastSection extends StatefulWidget {
+  final DesktopController c;
+  const _CastSection({required this.c});
+  @override
+  State<_CastSection> createState() => _CastSectionState();
+}
+
+class _CastSectionState extends State<_CastSection> {
+  CastController? _scanning;
+
+  @override
+  void initState() {
+    super.initState();
+    final cast = widget.c.cast;
+    if (cast != null) _scan(cast);
+  }
+
+  void _scan(CastController cast) {
+    if (_scanning != null) return;
+    _scanning = cast..startScan();
+  }
+
+  Future<void> _enable() async {
+    final cast = await widget.c.enableCast();
+    if (cast != null && mounted) setState(() => _scan(cast));
+  }
+
+  @override
+  void dispose() {
+    _scanning?.stopScan();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.c, cast = c.cast;
+    const note = TextStyle(color: Ui.muted, fontWeight: FontWeight.w700, fontSize: 13);
+    final children = <Widget>[
+      Row(children: [
+        const Expanded(child: SectionLabel('Cast to a TV (Google Cast)')),
+        if (cast != null && cast.scanning) const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+      ]),
+    ];
+    if (cast == null) {
+      children
+        ..add(const Text(
+            'For Chromecast and TVs with Google Cast on the same Wi-Fi. The TV runs the game; your camera and controls stay on this computer. '
+            'Windows may ask once to allow Motion Games on your private network.',
+            style: note))
+        ..add(const SizedBox(height: 10))
+        ..add(Align(
+          alignment: Alignment.centerLeft,
+          child: GlowButton(label: 'Find Cast devices', icon: Icons.cast_rounded, onPressed: _enable),
+        ));
+      if (c.castError.isNotEmpty) children.add(Padding(padding: const EdgeInsets.only(top: 8), child: Text(c.castError, style: const TextStyle(color: Ui.bad, fontWeight: FontWeight.w700))));
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
+    }
+    final active = cast.device;
+    if (active != null && cast.status != CastStatus.idle) {
+      final label = switch (cast.status) {
+        CastStatus.connecting => 'Opening the game display on the TV…',
+        CastStatus.reconnecting => 'Reconnecting…',
+        _ => c.castPlaying ? 'Playing on the TV' : 'Connected · press Play and the game opens on the TV',
+      };
+      children.add(_DisplayOption(
+        icon: Icons.cast_connected_rounded,
+        title: active.name,
+        detail: label,
+        selected: true,
+        onTap: () {},
+      ));
+      children.add(Align(
+        alignment: Alignment.centerLeft,
+        child: GlowButton(label: 'Stop casting', icon: Icons.cancel_presentation_rounded, onPressed: cast.disconnect),
+      ));
+    } else {
+      final devices = cast.devices;
+      for (final d in devices) {
+        children.add(_DisplayOption(
+          icon: Icons.cast_rounded,
+          title: d.name,
+          detail: '${d.model.isNotEmpty ? '${d.model} · ' : ''}${d.host}',
+          selected: false,
+          onTap: () => cast.connect(d),
+        ));
+      }
+      if (devices.isEmpty) {
+        children.add(Text(cast.scanning ? 'Looking for Cast devices on this network…' : 'No Cast devices found. Check the TV is on and on the same Wi-Fi.', style: note));
+      }
+    }
+    final url = c.tvUrl;
+    if (url != null && !c.castReady) {
+      children.add(Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: SelectableText(
+            c.tvReady ? 'A TV browser is connected · press Play and the game opens there.' : 'No Cast? Open $url in the TV’s web browser instead.',
+            style: note),
+      ));
+    }
+    final error = cast.error;
+    if (error != null && error.isNotEmpty) {
+      children.add(Padding(padding: const EdgeInsets.only(top: 8), child: Text(error, style: const TextStyle(color: Ui.warn, fontWeight: FontWeight.w700, fontSize: 13))));
+    }
+    children.add(Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        onPressed: () {
+          _scanning?.stopScan();
+          _scanning = null;
+          c.disableCast();
+        },
+        icon: const Icon(Icons.power_settings_new_rounded, size: 18),
+        label: const Text('Turn off TV connection · play on this computer'),
+      ),
+    ));
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
+  }
 }

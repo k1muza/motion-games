@@ -6,6 +6,7 @@
 
 #include <memory>
 
+#include "cast_discovery.h"
 #include "desktop_host.h"
 #include "win32_window.h"
 
@@ -32,6 +33,7 @@ class FlutterWindow : public Win32Window {
 
   // Game view, full screen and display services for the desktop shell.
   std::unique_ptr<DesktopHost> desktop_host_;
+  std::unique_ptr<CastDiscovery> cast_discovery_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

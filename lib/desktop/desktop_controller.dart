@@ -5,6 +5,11 @@ import 'dart:ui' show Rect;
 
 import 'package:flutter/foundation.dart';
 
+import '../cast/cast.dart';
+import '../cast/cast_discovery.dart';
+import '../cast/cast_session_io.dart';
+import '../cast/cast_store.dart';
+import '../display_server.dart';
 import 'catalog.dart';
 import 'desktop_settings.dart';
 import 'platform/desktop_platform.dart';
@@ -243,7 +248,13 @@ class DesktopController extends ChangeNotifier {
         this.fullscreen = fullscreen;
         notifyListeners();
       case MinimizedChanged(:final minimized):
-        if (minimized && playing != null && playingOn == null) setPaused(true, reason: 'Paused while the window was minimised.');
+        if (minimized && playing != null && playingOn == null) {
+          // Casting too: a minimised window stops the camera page, so tracking would stop anyway.
+          setPaused(true,
+              reason: castPlaying
+                  ? 'Paused: keep Motion Games open on this computer while casting; it tracks your movement.'
+                  : 'Paused while the window was minimised.');
+        }
       case DisplaysChanged():
         unawaited(refreshDisplays());
       case GameWindowClosed():
@@ -283,6 +294,9 @@ class DesktopController extends ChangeNotifier {
         perf.add(PerfSample.fromMessage(m));
         _perfLog?.writeln(jsonEncode({'t': DateTime.now().toIso8601String(), 'playing': playing?.id, 'tracked': status.tracked, ...m}));
         if (perf.length > 1800) perf.removeAt(0);
+      case 'tv':
+        if (m['packet'] case final Map<String, dynamic> p) _relayToTv(p);
+        return; // ~30 per second; nothing on screen depends on them.
       case 'gameReady':
         gameReady = true;
         _log('Game ready: ${m['game']}');
@@ -367,6 +381,7 @@ class DesktopController extends ChangeNotifier {
   void _log(String text) {
     log.add(LogEntry(DateTime.now(), text));
     if (log.length > 300) log.removeAt(0);
+    _perfLog?.writeln(jsonEncode({'t': DateTime.now().toIso8601String(), 'log': text}));
   }
 
   void _post(Map<String, Object?> m) {
@@ -504,6 +519,7 @@ class DesktopController extends ChangeNotifier {
       'depth': g.id == 'tennis' && settings.tennisStyle == 'advanced',
       'quality': _graphicsQuery,
       'calibrateMs': 3000,
+      'remote': castPlaying,
     });
   }
 
@@ -517,8 +533,17 @@ class DesktopController extends ChangeNotifier {
     settings.lastGame = g.id;
     _save();
     _post({'type': 'quality', 'query': _graphicsQuery});
+    castPlaying = tvReady;
     _sendPlay(g);
     startCamera();
+    if (castPlaying) {
+      // The TV renders the game; this window keeps the controls and a live camera preview.
+      playingOn = null;
+      _setPlacement(ViewPlacement.slot, view: 'play');
+      _log('Playing ${g.title} on $tvName');
+      notifyListeners();
+      return;
+    }
     final target = await _gameDisplay();
     if (target != null && await platform.openGameWindow(target.device)) {
       playingOn = target;
@@ -551,6 +576,8 @@ class DesktopController extends ChangeNotifier {
     playing = null;
     paused = false;
     gameReady = false;
+    if (castPlaying) _tv?.clearGame(); // The TV returns to its waiting screen.
+    castPlaying = false;
     stopCamera();
     if (playingOn != null) {
       playingOn = null;
@@ -593,6 +620,108 @@ class DesktopController extends ChangeNotifier {
     }
   }
 
+  // ---------------------------------------------------------------- Google Cast
+  // The TV loads the shared display shell and games from [DisplayServer] (HTTP on the LAN) through
+  // DashCast, exactly as from the Android phone (docs/CAST.md). Pose recognition stays in this app;
+  // the host page sends its game packets here while casting and they are relayed to the TV.
+  DisplayServer? _tv;
+  IoCastController? cast;
+  String castError = '';
+
+  /// True while the game is being played on a Cast TV.
+  bool castPlaying = false;
+
+  /// A Cast TV is connected and showing the display.
+  bool get castReady => cast?.device != null && cast!.status == CastStatus.connected;
+
+  /// A TV is ready (Google Cast, or a TV's web browser opened at [tvUrl]): Play sends the game there.
+  bool get tvReady => castReady || (_tv?.browserConnected ?? false);
+  String get tvName => castReady ? cast!.device!.name : 'TV browser';
+
+  /// Address a TV's web browser can open instead of casting.
+  String? get tvUrl => _tv?.url;
+
+  /// Starts the local display server (Windows asks once to allow network access) and the Cast
+  /// controller. Called when the player first looks for Cast devices.
+  Future<IoCastController?> enableCast() async {
+    if (cast != null) return cast;
+    castError = '';
+    final server = DisplayServer();
+    try {
+      await server.start();
+    } catch (e) {
+      castError = 'Could not start the TV connection on this computer (port 8787 may be in use): $e';
+      _log(castError);
+      notifyListeners();
+      return null;
+    }
+    _tv = server;
+    cast = IoCastController(feed: server, discovery: PlatformCastDiscovery(), store: CastSessionStore(persist: false))
+      ..addListener(_onCastChanged);
+    server.addListener(notifyListeners);
+    _log('TV connection ready at ${server.url ?? 'no private network address'}');
+    notifyListeners();
+    return cast;
+  }
+
+  /// Turns the TV connection off again: stops casting, closes the local server (and its port) and
+  /// returns to playing on this computer. Ends a game being played on the TV.
+  Future<void> disableCast() async {
+    final c = cast, tv = _tv;
+    if (c == null) return;
+    if (castPlaying && playing != null) await exitGame();
+    c.removeListener(_onCastChanged);
+    if (c.status != CastStatus.idle) await c.disconnect();
+    c.dispose();
+    tv?.removeListener(notifyListeners);
+    await tv?.stop();
+    cast = null;
+    _tv = null;
+    _lastCastStatus = null;
+    _log('TV connection turned off');
+    notifyListeners();
+  }
+
+  CastStatus? _lastCastStatus;
+  void _onCastChanged() {
+    final c = cast!;
+    if (c.status != _lastCastStatus) {
+      final was = _lastCastStatus;
+      _lastCastStatus = c.status;
+      _log('Cast: ${c.status.name}${c.device != null ? ' · ${c.device!.name}' : ''}${c.error != null ? ' · ${c.error}' : ''}');
+      // The TV went away for good: end the session here rather than play to nobody.
+      // (Only a Cast session that was up; a TV browser connection never has a Cast status.)
+      final dropped = was == CastStatus.connected || was == CastStatus.reconnecting;
+      if (c.status == CastStatus.idle && dropped && castPlaying && playing != null) unawaited(exitGame());
+    }
+    notifyListeners();
+  }
+
+  void _relayToTv(Map<String, dynamic> p) {
+    final tv = _tv;
+    if (tv == null || !castPlaying) return;
+    switch (p['type']) {
+      case 'game':
+        final id = p['game'];
+        if (id is String) {
+          tv.selectGame(id);
+        } else {
+          tv.clearGame();
+        }
+      case 'options':
+        final id = p['game'], options = p['options'];
+        if (id is String && options is Map) {
+          tv.setOptions(id, {for (final e in options.entries) if (e.value != null) '${e.key}': e.value as Object});
+        }
+      case 'motion':
+        tv.relayMotion(p);
+      case 'pause':
+        tv.pause(p['paused'] == true);
+      case 'restart':
+        tv.restart();
+    }
+  }
+
   // ---------------------------------------------------------------- Displays
   Future<void> refreshDisplays() async {
     try {
@@ -625,6 +754,9 @@ class DesktopController extends ChangeNotifier {
 
   @override
   void dispose() {
+    cast?.removeListener(_onCastChanged);
+    cast?.dispose();
+    unawaited(_tv?.stop());
     _saveTimer?.cancel();
     store.save(settings);
     _sub?.cancel();

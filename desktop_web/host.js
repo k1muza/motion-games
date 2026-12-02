@@ -28,8 +28,12 @@ function hookGameKeys() {
   // The game iframe is same-origin: listen for shell keys there too, since it has focus during play.
   try { frame.contentWindow.addEventListener('keydown', onKey, true); } catch {}
 }
-function deliverGame() { display.packet({type: 'game', game, revision, hostSession}); }
-function sendPause() { if (game) display.packet({type: 'pause', game, paused: paused || view !== 'play'}); }
+// Casting (Google Cast from Windows): the game runs on the TV, loaded from the app's display server.
+// This page keeps the camera and recognition; game-bound packets go to Flutter, which relays them.
+let remote = false;
+function toGame(p) { if (remote) toShell({type: 'tv', packet: p}); else display.packet(p); }
+function deliverGame() { toGame({type: 'game', game, revision, hostSession}); }
+function sendPause() { if (game) toGame({type: 'pause', game, paused: paused || view !== 'play'}); }
 
 // ---------------------------------------------------------------- Pose pipeline
 // 'sync' (default): inference on this thread, once per new camera frame, interleaved with game rendering.
@@ -100,7 +104,7 @@ async function createSyncBackend() {
     frame() { p.process(video, video.videoWidth, video.videoHeight); },
   };
 }
-const wantLandmarks = () => settings.skeleton && (view === 'setup' || (view === 'play' && settings.pip));
+const wantLandmarks = () => settings.skeleton && (view === 'setup' || (view === 'play' && (settings.pip || remote)));
 let calibrateUntil = 0, backendQueue = [];
 // Commands issued before the backend loads are replayed once it exists.
 const pose = new Proxy({}, {get: (_, key) => (...args) => backend ? backend[key](...args) : backendQueue.push([key, args])});
@@ -122,7 +126,7 @@ function onMotion(d) {
   const packet = {type: 'motion', game, revision, ...p};
   if (gameHasDepth && typeof d.z === 'number') packet.z = d.z;
   if (paused) { packet.tracked = false; delete packet.shot; }
-  display.packet(packet);
+  toGame(packet);
   deliverLag.push(abs() - d.t);
   if (deliverLag.length > 120) deliverLag.shift();
 }
@@ -287,9 +291,9 @@ function setPaused(value, reason) {
   toShell({type: 'paused', paused});
   updateBanner();
 }
-function focusGame() { try { frame.contentWindow.focus(); } catch {} }
+function focusGame() { if (!remote) try { frame.contentWindow.focus(); } catch {} }
 $('resume').onclick = () => setPaused(false);
-$('restart').onclick = () => { display.packet({type: 'restart', game, revision}); setPaused(false); };
+$('restart').onclick = () => { toGame({type: 'restart', game, revision}); setPaused(false); };
 $('recalibrate').onclick = () => { setPaused(false); calibrate(3000); };
 $('exit').onclick = () => toShell({type: 'exit'});
 $('faultExit').onclick = () => toShell({type: 'exit'});
@@ -366,18 +370,21 @@ function applySettings(s) {
   return before;
 }
 function play(g, options, opts = {}) {
-  if (game && game !== g) { display.packet({type: 'game', game: null, revision: ++revision, hostSession}); }
-  game = g; gameReady = false; paused = false; $('pause').hidden = true;
+  if (game && (game !== g || remote !== !!opts.remote)) { toGame({type: 'game', game: null, revision: ++revision, hostSession}); }
+  remote = !!opts.remote; body.dataset.remote = remote ? 'on' : 'off';
+  game = g; gameReady = remote; paused = false; $('pause').hidden = true;
+  if (remote) toShell({type: 'gameReady', game: g});
   gameHasDepth = !!opts.depth;
   revision++; deliverGame();
   // After the game packet: a new host session makes display-core drop options stored before it.
-  if (options) display.packet({type: 'options', game: g, options});
+  if (options) toGame({type: 'options', game: g, options});
   setView('play');
   calibrate(opts.calibrateMs ?? 3000);
 }
 function exitGame() {
-  if (game) display.packet({type: 'game', game: null, revision: ++revision, hostSession});
-  game = null; gameReady = false; paused = false; setView(view === 'play' ? 'idle' : view);
+  if (game) toGame({type: 'game', game: null, revision: ++revision, hostSession});
+  game = null; gameReady = false; paused = false; remote = false; body.dataset.remote = 'off';
+  setView(view === 'play' ? 'idle' : view);
 }
 function handle(m) {
   if (!m || typeof m !== 'object') return;
@@ -388,11 +395,11 @@ function handle(m) {
     case 'view': setView(m.view); break;
     case 'play': applySettings(m.settings || {}); if (typeof m.quality === 'string') gameQuery = m.quality; play(m.game, m.options, m); break;
     case 'quality': if (typeof m.query === 'string') gameQuery = m.query; break;
-    case 'options': if (m.game) display.packet({type: 'options', game: m.game, options: m.options}); break;
+    case 'options': if (m.game) toGame({type: 'options', game: m.game, options: m.options}); break;
     case 'exitGame': exitGame(); break;
     case 'calibrate': calibrate(m.delayMs ?? 800); break;
     case 'pause': setPaused(m.paused === true, m.reason); break;
-    case 'restart': if (game) display.packet({type: 'restart', game, revision}); break;
+    case 'restart': if (game) toGame({type: 'restart', game, revision}); break;
     case 'audio': display.activate(); break;
   }
 }
