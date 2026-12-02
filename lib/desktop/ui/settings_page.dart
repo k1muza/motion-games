@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../cast/cast.dart';
@@ -48,7 +50,7 @@ class SettingsPage extends StatelessWidget {
                   style: TextStyle(color: Ui.muted, fontWeight: FontWeight.w700, fontSize: 13)),
             ),
           const SizedBox(height: 16),
-          _CastSection(c: c),
+          CastSection(c: c),
         ],
       );
       final graphics = _Section(
@@ -187,7 +189,10 @@ class _DisplayOption extends StatelessWidget {
   final String title, detail;
   final bool selected;
   final VoidCallback onTap;
-  const _DisplayOption({required this.icon, required this.title, required this.detail, required this.selected, required this.onTap});
+
+  /// A visible call to action (e.g. "Cast"), so a choice that starts something does not read as a label.
+  final String? action;
+  const _DisplayOption({required this.icon, required this.title, required this.detail, required this.selected, required this.onTap, this.action});
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(bottom: 8),
@@ -215,6 +220,12 @@ class _DisplayOption extends StatelessWidget {
                   ]),
                 ),
                 if (selected) const Icon(Icons.check_circle_rounded, color: Ui.cyan),
+                if (!selected && action != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    decoration: BoxDecoration(color: Ui.cyan, borderRadius: BorderRadius.circular(99)),
+                    child: Text(action!, style: const TextStyle(color: Color(0xff0b2233), fontWeight: FontWeight.w900, fontSize: 14)),
+                  ),
               ]),
             ),
           ),
@@ -224,15 +235,20 @@ class _DisplayOption extends StatelessWidget {
 
 /// Google Cast: the TV loads the games from this computer over Wi-Fi; motion stays on this PC.
 /// Looking for devices starts the local display server, so Windows may ask to allow network access.
-class _CastSection extends StatefulWidget {
+/// Shown in Settings › Display and, from the game setup panel, in a dialog.
+class CastSection extends StatefulWidget {
   final DesktopController c;
-  const _CastSection({required this.c});
+  const CastSection({super.key, required this.c});
   @override
-  State<_CastSection> createState() => _CastSectionState();
+  State<CastSection> createState() => _CastSectionState();
 }
 
-class _CastSectionState extends State<_CastSection> {
+class _CastSectionState extends State<CastSection> {
   CastController? _scanning;
+  Timer? _searchEnds;
+
+  /// How long one search for TVs runs. A search that never ends reads as "stuck loading".
+  static const searchFor = Duration(seconds: 15);
 
   @override
   void initState() {
@@ -244,6 +260,16 @@ class _CastSectionState extends State<_CastSection> {
   void _scan(CastController cast) {
     if (_scanning != null) return;
     _scanning = cast..startScan();
+    _searchEnds?.cancel();
+    _searchEnds = Timer(searchFor, _stopSearch);
+  }
+
+  void _stopSearch() {
+    _searchEnds?.cancel();
+    _searchEnds = null;
+    _scanning?.stopScan();
+    _scanning = null;
+    if (mounted) setState(() {});
   }
 
   Future<void> _enable() async {
@@ -253,6 +279,7 @@ class _CastSectionState extends State<_CastSection> {
 
   @override
   void dispose() {
+    _searchEnds?.cancel();
     _scanning?.stopScan();
     super.dispose();
   }
@@ -262,15 +289,12 @@ class _CastSectionState extends State<_CastSection> {
     final c = widget.c, cast = c.cast;
     const note = TextStyle(color: Ui.muted, fontWeight: FontWeight.w700, fontSize: 13);
     final children = <Widget>[
-      Row(children: [
-        const Expanded(child: SectionLabel('Cast to a TV (Google Cast)')),
-        if (cast != null && cast.scanning) const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
-      ]),
+      const SectionLabel('Cast to a TV (Google Cast)'),
     ];
     if (cast == null) {
       children
         ..add(const Text(
-            'For Chromecast and TVs with Google Cast on the same Wi-Fi. The TV runs the game; your camera and controls stay on this computer. '
+            'For Chromecast and TVs with Google Cast on the same Wi-Fi. The TV shows the game (in two-player Smash Tennis, Player 2’s view); your camera and controls stay on this computer. '
             'Windows may ask once to allow Motion Games on your private network.',
             style: note))
         ..add(const SizedBox(height: 10))
@@ -284,7 +308,7 @@ class _CastSectionState extends State<_CastSection> {
     final active = cast.device;
     if (active != null && cast.status != CastStatus.idle) {
       final label = switch (cast.status) {
-        CastStatus.connecting => 'Opening the game display on the TV…',
+        CastStatus.connecting => 'Opening the game display on the TV… this can take up to 30 seconds.',
         CastStatus.reconnecting => 'Reconnecting…',
         _ => c.castPlaying ? 'Playing on the TV' : 'Connected · press Play and the game opens on the TV',
       };
@@ -297,22 +321,49 @@ class _CastSectionState extends State<_CastSection> {
       ));
       children.add(Align(
         alignment: Alignment.centerLeft,
-        child: GlowButton(label: 'Stop casting', icon: Icons.cancel_presentation_rounded, onPressed: cast.disconnect),
+        child: GlowButton(
+          label: cast.status == CastStatus.connecting ? 'Cancel' : 'Stop casting',
+          icon: Icons.cancel_presentation_rounded,
+          onPressed: cast.disconnect,
+        ),
       ));
     } else {
-      final devices = cast.devices;
+      final devices = cast.devices, searching = _scanning != null;
+      if (devices.isNotEmpty) {
+        children.add(const Padding(
+          padding: EdgeInsets.only(bottom: 8),
+          child: Text('Choose your TV to start casting:', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+        ));
+      }
       for (final d in devices) {
         children.add(_DisplayOption(
           icon: Icons.cast_rounded,
           title: d.name,
           detail: '${d.model.isNotEmpty ? '${d.model} · ' : ''}${d.host}',
           selected: false,
-          onTap: () => cast.connect(d),
+          action: 'Cast',
+          onTap: () {
+            _stopSearch();
+            cast.connect(d);
+          },
         ));
       }
-      if (devices.isEmpty) {
-        children.add(Text(cast.scanning ? 'Looking for Cast devices on this network…' : 'No Cast devices found. Check the TV is on and on the same Wi-Fi.', style: note));
-      }
+      children.add(Row(children: [
+        if (searching) ...[
+          const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+          const SizedBox(width: 10),
+          const Expanded(child: Text('Searching for TVs on this Wi-Fi…', style: note)),
+        ] else ...[
+          Expanded(
+            child: Text(devices.isEmpty ? 'No Cast TVs found. Check the TV is on and on the same Wi-Fi.' : 'Not listed? Check the TV is on and on the same Wi-Fi.', style: note),
+          ),
+          TextButton.icon(
+            onPressed: () => setState(() => _scan(cast)),
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: const Text('Search again'),
+          ),
+        ],
+      ]));
     }
     final url = c.tvUrl;
     if (url != null && !c.castReady) {
@@ -331,8 +382,7 @@ class _CastSectionState extends State<_CastSection> {
       alignment: Alignment.centerLeft,
       child: TextButton.icon(
         onPressed: () {
-          _scanning?.stopScan();
-          _scanning = null;
+          _stopSearch();
           c.disableCast();
         },
         icon: const Icon(Icons.power_settings_new_rounded, size: 18),

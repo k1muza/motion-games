@@ -28,3 +28,7 @@
 .pair.family-hide{display:none}
 @keyframes ack{0%{transform:translateX(-50%) scale(1.12)}100%{transform:translateX(-50%) scale(1)}}
 .shotcue.family:is([data-kind=great],[data-kind=good],[data-kind=early],[data-kind=late],[data-kind=miss],[data-kind=hint]) .cuebar{display:none}
+
+/* Player 2's Family cue when both players share one screen: at the top, near Player 2's end of the court. */
+.shotcue.top,.shotcue.family.top{top:140px;bottom:auto}
+@media(max-width:850px){.shotcue.top,.shotcue.family.top{top:118px}}

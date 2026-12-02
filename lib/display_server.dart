@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import 'display_tls.dart';
+import 'pad_hub.dart';
 
 class DisplayServer extends ChangeNotifier {
   DisplayServer({Future<DisplayTlsMaterial> Function(List<String>)? tlsIssuer})
@@ -28,14 +29,47 @@ class DisplayServer extends ChangeNotifier {
   void _resetDisplayStatus() {
     displaySecure = null;
     wakeLockStatus = 'inactive';
+    displayAudio = null;
   }
+
+  /// The TV page's audio state (`running`, `locked`, `unsupported`, `disabled`), or null before it reports.
+  /// A host can let the TV be the only audio renderer while this is `running`.
+  String? displayAudio;
 
   Future<List<String>> _lanAddresses() async {
     final interfaces = await NetworkInterface.list(type:InternetAddressType.IPv4,includeLoopback:false);
-    return interfaces.expand((i)=>i.addresses).map((i)=>i.address)
-        .where((a)=>a.startsWith('192.168.')||a.startsWith('10.')||RegExp(r'^172\.(1[6-9]|2\d|3[01])\.').hasMatch(a))
-        .toSet().toList();
+    return rankAddresses([for (final i in interfaces) for (final a in i.addresses) (i.name, a.address)]);
   }
+
+  /// Private IPv4 addresses, most likely reachable from a phone or TV on the home network first.
+  /// A computer often has several: Wi-Fi or Ethernet, but also virtual adapters (WSL, Hyper-V, VPNs,
+  /// virtual machines), Windows Mobile Hotspot (192.168.137.x, only reachable from devices joined to
+  /// that hotspot) and, on a phone, mobile data (which can use 10.x addresses). Shown addresses and
+  /// QR codes use the first one, so a virtual or hotspot address must never come before the real LAN.
+  static List<String> rankAddresses(List<(String, String)> candidates) {
+    bool private(String a) => a.startsWith('192.168.') || a.startsWith('10.') || RegExp(r'^172\.(1[6-9]|2\d|3[01])\.').hasMatch(a);
+    int rank(String name, String address) {
+      final n = name.toLowerCase();
+      if (RegExp(r'vethernet|wsl|hyper-v|virtualbox|vbox|vmware|vmnet|docker|tailscale|zerotier|vpn|^tun|^tap|tap-windows|wireguard|utun|bluetooth|loopback').hasMatch(n)) return 4;
+      if (RegExp(r'rmnet|ccmni|pdp|wwan|cellular|mobile').hasMatch(n)) return 3;
+      // Windows Mobile Hotspot / Internet Connection Sharing, and the Wi-Fi Direct virtual adapters behind it.
+      if (address.startsWith('192.168.137.') || n.startsWith('local area connection*')) return 2;
+      if (RegExp(r'wi-?fi|wlan|wireless|ethernet|^eth|^en\d|^wl').hasMatch(n)) return 0;
+      return 1;
+    }
+    final seen = <String>{};
+    final ranked = [
+      for (final (name, address) in candidates)
+        if (private(address) && seen.add(address)) (rank(name, address), address),
+    ];
+    // Stable: interfaces of equal rank keep the operating system's order.
+    final ordered = [for (var i = 0; i < ranked.length; i++) (ranked[i].$1, i, ranked[i].$2)]..sort((a, b) => a.$1 != b.$1 ? a.$1 - b.$1 : a.$2 - b.$2);
+    return [for (final r in ordered) r.$3];
+  }
+
+  /// The address used in [url] (and so in QR codes), when the player picked one; else the best-ranked.
+  String? preferredAddress;
+  String? get host => addresses.isEmpty ? null : addresses.contains(preferredAddress) ? preferredAddress : addresses.first;
 
   // Renew the short-lived leaf when the IP changes or expiry approaches.
   Future<void> refreshSecure({bool force = false}) async {
@@ -78,6 +112,15 @@ class DisplayServer extends ChangeNotifier {
   }
   WebSocket? _display;
   final Map<String, ByteData> _assets = {};
+
+  /// Browser phone controllers (`/pad`), when the host app offers them (Windows desktop).
+  PadHub? pads;
+
+  /// Address a phone opens to control [player] (0 or 1), or null without a LAN address or [pads].
+  String? padUrl(int player) {
+    final base = url, hub = pads;
+    return base == null || hub == null ? null : hub.url(base, player);
+  }
   List<String> addresses = [];
   bool _castReserved = false;
   String? _dashToken;
@@ -251,6 +294,9 @@ class DisplayServer extends ChangeNotifier {
       final status = displaySecure == true ? b['status'] as String : 'insecure';
       if (wakeLockStatus != status) { wakeLockStatus = status; notifyListeners(); }
     }
+    if(b['type']=='audio' && b['state'] is String && const ['running','locked','unsupported','disabled'].contains(b['state'])) {
+      if (displayAudio != b['state']) { displayAudio = b['state'] as String; notifyListeners(); }
+    }
     if(b['type']=='telemetry' && b['data'] is Map) {telemetry=Map<String,dynamic>.from(b['data'] as Map);notifyListeners();}
   }
   int? displayRtt;
@@ -260,7 +306,10 @@ class DisplayServer extends ChangeNotifier {
   String game = 'tennis';
   bool gameSelected = false;
   int revision = 0;
-  Map<String,dynamic> get selection => {'type':'game','game':gameSelected?game:null,'revision':revision,'hostSession':hostSession};
+  /// Which player's point of view the TV renders (`p2`: Smash Tennis from Player 2's end, fed by
+  /// [mirror] snapshots of a match simulated elsewhere). Null for the normal, playable game.
+  String? view;
+  Map<String,dynamic> get selection => {'type':'game','game':gameSelected?game:null,'revision':revision,'hostSession':hostSession,if(gameSelected&&view!=null)'view':view};
   Map<String, dynamic> _latest = {'type':'motion','tracked':false,'calibrated':false,'x':0};
   /// Per-game options chosen on the phone (e.g. tennis play style and CPU level), forwarded to the TV.
   final Map<String, Map<String, Object>> _options = {};
@@ -276,7 +325,7 @@ class DisplayServer extends ChangeNotifier {
     if (o == null) return;
     _send({'type':'options','game':gameId,'options':o});
   }
-  String? get url => addresses.isEmpty || _server==null ? null : 'http://'+addresses.first+':'+_server!.port.toString()+'/';
+  String? get url => host == null || _server==null ? null : 'http://$host:${_server!.port}/';
   Future<void> start({int port=8787, int? securePort}) async {
     if (_server != null) return;
     final manifest=await AssetManifest.loadFromAssetBundle(rootBundle);
@@ -297,6 +346,12 @@ class DisplayServer extends ChangeNotifier {
   Future<void> _handle(HttpRequest r, {required bool secure}) async {
     try {
       if (_dashToken != null) _noteDashRequest(r, secure);
+      if (r.uri.path=='/pad-stream') {
+        final hub = pads;
+        if (hub == null) { r.response.statusCode=404; await r.response.close(); return; }
+        await hub.accept(r, secure: secure);
+        return;
+      }
       if (r.uri.path=='/stream') {
         final origin=r.headers.value('origin'), host=r.headers.value('host');
         // No pairing code: intended for a private, trusted Wi-Fi network. The same-origin check still
@@ -350,7 +405,7 @@ class DisplayServer extends ChangeNotifier {
         }
         await r.response.close(); return;
       }
-      final path=r.uri.path=='/'?'/index.html':r.uri.path;
+      final path=r.uri.path=='/'?'/index.html':r.uri.path=='/pad'&&pads!=null?'/pad.html':r.uri.path;
       final bytes=_assets[path];
       if(bytes==null){r.response.statusCode=404;await r.response.close();return;}
       final mime=path.endsWith('.js')?'text/javascript':path.endsWith('.html')?'text/html':path.endsWith('.css')?'text/css':path.endsWith('.json')?'application/json':path.endsWith('.glb')?'model/gltf-binary':path.endsWith('.png')?'image/png':path.endsWith('.jpg')?'image/jpeg':path.endsWith('.ttf')?'font/ttf':path.endsWith('.ogg')?'audio/ogg':path.endsWith('.mp3')?'audio/mpeg':path.endsWith('.wav')?'audio/wav':'application/octet-stream';
@@ -379,10 +434,25 @@ class DisplayServer extends ChangeNotifier {
   void relayMotion(Map<String, dynamic> p) {
     final tracked = p['tracked'] == true, calibrated = p['calibrated'] == true, live = tracked && calibrated;
     final z = p['z'], move = p['move'], shot = p['shot'];
+    final p2 = p['p2'] is Map ? Map<String, dynamic>.from(p['p2'] as Map) : null;
+    final second = p2 == null ? null : _relayPlayer(p2);
     _latest = {'type':'motion','tracked':tracked,'calibrated':calibrated,'x':(p['x'] as num?)?.toDouble() ?? 0,
       if (z is num) 'z':z.toDouble(), 'guard':live && p['guard'] == true, if (move is String) 'move':move,
-      'game':game,'revision':revision};
-    _send({..._latest, if (shot is Map && live) 'shot':{...Map<String, dynamic>.from(shot),'id':++_id}});
+      if (p['pad'] == true) 'pad':true, 'p2':?second, 'game':game,'revision':revision};
+    final p2Shot = p2?['shot'];
+    _send({..._latest, if (shot is Map && live) 'shot':{...Map<String, dynamic>.from(shot),'id':++_id},
+      if (second != null) 'p2':{...second, if (p2Shot is Map && second['tracked'] == true && second['calibrated'] == true)
+        'shot':{...Map<String, dynamic>.from(p2Shot),'id':++_id}}});
+  }
+  static Map<String, dynamic> _relayPlayer(Map<String, dynamic> p) {
+    final tracked = p['tracked'] == true, calibrated = p['calibrated'] == true, move = p['move'];
+    return {'tracked':tracked,'calibrated':calibrated,'x':(p['x'] as num?)?.toDouble() ?? 0,
+      'guard':tracked && calibrated && p['guard'] == true, if (move is String) 'move':move, if (p['pad'] == true) 'pad':true};
+  }
+  /// Forwards one snapshot of a match simulated elsewhere to a TV showing it from another [view].
+  void mirror(Map<String, dynamic> data) {
+    if (!gameSelected || view == null) return;
+    _send({'type':'mirror','game':game,'revision':revision,'data':data});
   }
   bool _paused = false;
   Map<String, dynamic> get _pausePacket => {'type':'pause','game':game,'paused':_paused};
@@ -394,7 +464,7 @@ class DisplayServer extends ChangeNotifier {
   /// Returns the TV to its waiting screen.
   void clearGame() {
     if (!gameSelected) return;
-    gameSelected = false; _paused = false; revision++;
+    gameSelected = false; _paused = false; revision++; view = null;
     _latest = {'type':'motion','tracked':false,'calibrated':false,'x':0,'guard':false};
     _send(selection);
     notifyListeners();
@@ -404,9 +474,9 @@ class DisplayServer extends ChangeNotifier {
     if(!connected||!gameSelected)return false;
     return _send({'type':'restart','game':game,'revision':revision});
   }
-  void selectGame(String id) {
-    if (!['tennis','fight','brawl'].contains(id)||(gameSelected&&id==game)) return;
-    game=id;gameSelected=true;revision++;_paused=false;
+  void selectGame(String id, {String? view}) {
+    if (!['tennis','fight','brawl'].contains(id)||(gameSelected&&id==game&&view==this.view)) return;
+    game=id;gameSelected=true;revision++;_paused=false;this.view=view;
     _latest={'type':'motion','tracked':false,'calibrated':false,'x':0,'guard':false,'game':game,'revision':revision};
     _send(selection);_send(_latest);
     notifyListeners();

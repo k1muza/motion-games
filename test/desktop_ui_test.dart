@@ -35,6 +35,21 @@ Future<(DesktopController, FakeDesktopPlatform)> pumpApp(WidgetTester tester, Si
 }
 
 void main() {
+  testWidgets('game setup offers Cast to TV, with the same controls as Settings', (tester) async {
+    final (c, _) = await pumpApp(tester, const Size(1280, 720));
+    expect(find.text('No TV connected'), findsOneWidget);
+    await tester.tap(find.text('Cast to TV'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cast to a TV (Google Cast)'.toUpperCase()), findsWidgets);
+    expect(find.text('Find Cast devices'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.text('Find Cast devices'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    c.dispose();
+  });
+
   for (final entry in sizes.entries) {
     testWidgets('library lays out without overflow at ${entry.key}', (tester) async {
       final (c, _) = await pumpApp(tester, entry.value);

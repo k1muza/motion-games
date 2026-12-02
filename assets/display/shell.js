@@ -20,6 +20,8 @@ const display=createDisplay({frame,send,audioEnabled:!audioTest,query:audioTest?
  // when the popup opened; the swing itself is not passed on (it would serve in tennis).
  onSwing:()=>{if(!again.hidden&&performance.now()-againAt>800){playAgain();return true}return false},
  onAudioChange:s=>{
+  // Deferred: this also runs while the display is being created. The host uses it to pick one audio renderer.
+  queueMicrotask(()=>send({type:'audio',state:s.state,muted:s.muted}));
   const button=$('audioToggle'),music=$('musicToggle'),fx=$('effectsToggle');
   if(button){button.textContent=s.state==='unsupported'?'Audio unavailable':s.muted?'Unmute':s.state==='running'?'Mute':'Enable sound';button.disabled=s.state==='unsupported';button.setAttribute('aria-pressed',String(s.muted))}
   if(music){music.textContent=s.music?'Music on':'Music off';music.setAttribute('aria-pressed',String(s.music))}
@@ -40,7 +42,7 @@ const wake=createScreenWakeLock({doc:document,nav:navigator,secure:window.isSecu
  send({type:'wakeLock',status});
 }});
 if(castTransport&&$('wakeStatus'))$('wakeStatus').hidden=true;
-function connected(){display.connected();send({type:'ping',t:performance.now()});if(!castTransport)wake.setEnabled(true)}
+function connected(){display.connected();send({type:'ping',t:performance.now()});{const s=display.audio.status();send({type:'audio',state:s.state,muted:s.muted})}if(!castTransport)wake.setEnabled(true)}
 function disconnected(opened=true){wake.setEnabled(false);display.disconnected(opened)}
 const packet=d=>display.packet(d);
 function connect(){

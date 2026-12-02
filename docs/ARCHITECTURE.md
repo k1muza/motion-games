@@ -9,7 +9,7 @@
 - lib/games.dart: per-game UI metadata and position ranges.
 - lib/ui/: home page (game, TV connection, play mode), motion page (camera + gesture settings), touch page (landscape on-screen controller).
 - lib/pose_engine.dart and lib/guard_engine.dart: body movement, swing and defensive gesture interpretation.
-- lib/display_server.dart: local HTTP asset host and authenticated single-display WebSocket session.
+- lib/display_server.dart: local HTTP asset host and authenticated single-display WebSocket session; on Windows also the phone controller page (`/pad`) and its socket, handled by lib/pad_hub.dart.
 - android/app/src/main/kotlin/: native CameraX and asynchronous MediaPipe integration.
 - assets/display/index.html and shell.js: shared TV connection, waiting screen and game switching. There is no pairing code; the socket only checks same-origin, so use a private Wi-Fi network.
 - assets/display/games/tennis/: Smash Tennis display, physics and game assets. assist.js holds the Family-play planner, swing timing and CPU model (see [Family and Advanced play](FAMILY-TENNIS.md)).
@@ -29,6 +29,12 @@ One phone camera tracks two people. With **2 Players** chosen (home screen Play 
 Player 2 travels in the same `motion` packet as a `p2` object (`tracked`, `calibrated`, `x`, `guard`, optional `shot` with its own id). The presence of `p2`, even untracked, turns off the CPU opponent; the round runs only while both players are tracked. The shell strips both swings from the state it re-delivers and marks both players untracked when packets stop. Tracking two people costs extra inference time and is less reliable when the players overlap, so they should stand apart, facing the camera.
 
 Two-person tracking regularly misses one player for a frame or two, most of all as the players step toward each other. In a duel each `PoseEngine` therefore holds the player's last position and guard for up to `AppController.duelHoldMs` (450 ms) before reporting them lost (`PoseEngine.holdMs`), and smooths side-to-side movement a little more. Without the hold, every miss snapped that character back to its starting spot and paused the round. The games also move a character only once its target is clearly away (hysteresis), so tracking noise does not flick it between walking and standing.
+
+## Phone controllers and Player 2's view (Windows)
+
+`lib/pad_hub.dart` accepts browser phone controllers (`assets/display/pad.html`) on the display server's `/pad-stream`, one token per player slot; see [Windows desktop](WINDOWS-DESKTOP.md#desktop-experience). The desktop host page merges phone players into the ordinary motion packet (Player 1) and `p2` (Player 2), marked `pad: true`, so the games treat a phone like a tracked player. A `p2` in Smash Tennis packets starts a two-person match (`state.mode = 'versus'`, both players Family when on phones); `tools/tennis_versus_test.mjs` plays one in a browser.
+
+The game selection can carry a `view` (`p2`). Smash Tennis loaded with `view=p2` renders `mirror` snapshots of a match simulated elsewhere, from Player 2's end, and runs no rules itself. `display-core.js` adds the view to the game URL, delivers `mirror` packets to such a page, and passes a game's outgoing snapshots to its host (`onMirror`).
 
 ## Play-again popup
 

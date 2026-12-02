@@ -33,6 +33,8 @@ test('windows narrow with difficulty', () => {
 test('intent time removes pipeline and network delay', () => {
  assert.equal(intentTime(10,150,20),10-.17);
  assert.equal(intentTime(10,undefined,-5),10);
+ // A reported network delay is an estimate: it is credited only up to MAX_NET_MS.
+ assert.equal(intentTime(10,0,2500),10-.25);
 });
 test('swing moment leads contact by expected lag, minimum lead and display lag', () => {
  assert.ok(Math.abs(swingMoment(5,.2)-(5-.2-FAMILY.minLead-DISPLAY_LAG-FAMILY.cueLead))<1e-9);

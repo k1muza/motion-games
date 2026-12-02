@@ -3,6 +3,7 @@
 #include <flutter/standard_method_codec.h>
 #include <windns.h>
 
+#include <memory>
 #include <mutex>
 #include <set>
 #include <vector>
@@ -27,6 +28,15 @@ struct Found {
   flutter::EncodableMap device;
 };
 
+// One DnsServiceBrowse. Windows keeps referring to the request (its callback pointer) and to the
+// cancel handle after DnsServiceBrowse returns, up to and during DnsServiceBrowseCancel, which
+// invokes the callback one last time. Both must therefore outlive the call: they used to be locals
+// of Start(), and cancelling a browse then called through a dangling callback pointer (crash at 0x0).
+struct BrowseOp {
+  DNS_SERVICE_BROWSE_REQUEST request{};
+  DNS_SERVICE_CANCEL cancel{};
+};
+
 // Shared with DNS callbacks, which can still arrive after a browse is cancelled. Lives for the
 // whole process so a late callback never touches freed memory; |window| is cleared on shutdown.
 struct Shared {
@@ -34,7 +44,10 @@ struct Shared {
   HWND window = nullptr;
   bool active = false;
   unsigned generation = 0;
-  DNS_SERVICE_CANCEL browse_cancel{};
+  BrowseOp* browse = nullptr;
+  // Every browse started, kept for the life of the process: a cancelled browse may still be
+  // referenced by Windows. A few hundred bytes per search.
+  std::vector<std::unique_ptr<BrowseOp>> browses;
   std::set<std::wstring> resolving;
   std::vector<Found> found;
 };
@@ -43,9 +56,13 @@ Shared& shared() {
   return *instance;
 }
 
+// Owned by the pending DnsServiceResolve and freed by its callback. The request and cancel handle
+// live here (not on the caller's stack) for the same reason as BrowseOp.
 struct ResolveContext {
   std::wstring instance;
   unsigned generation;
+  DNS_SERVICE_RESOLVE_REQUEST request{};
+  DNS_SERVICE_CANCEL cancel{};
 };
 
 void Post(Found found, unsigned generation) {
@@ -107,14 +124,12 @@ void Resolve(const std::wstring& name, unsigned generation) {
     if (!shared().active || generation != shared().generation || !shared().resolving.insert(name).second) return;
   }
   auto* ctx = new ResolveContext{name, generation};
-  DNS_SERVICE_RESOLVE_REQUEST request{};
-  request.Version = DNS_QUERY_REQUEST_VERSION1;
-  request.InterfaceIndex = 0;
-  request.QueryName = const_cast<PWSTR>(ctx->instance.c_str());
-  request.pResolveCompletionCallback = OnResolved;
-  request.pQueryContext = ctx;
-  DNS_SERVICE_CANCEL cancel{};
-  if (DnsServiceResolve(&request, &cancel) != DNS_REQUEST_PENDING) {
+  ctx->request.Version = DNS_QUERY_REQUEST_VERSION1;
+  ctx->request.InterfaceIndex = 0;
+  ctx->request.QueryName = const_cast<PWSTR>(ctx->instance.c_str());
+  ctx->request.pResolveCompletionCallback = OnResolved;
+  ctx->request.pQueryContext = ctx;
+  if (DnsServiceResolve(&ctx->request, &ctx->cancel) != DNS_REQUEST_PENDING) {
     std::lock_guard<std::mutex> lock(shared().mutex);
     shared().resolving.erase(name);
     delete ctx;
@@ -178,16 +193,20 @@ void CastDiscovery::Start() {
     shared().found.clear();
     shared().resolving.clear();
   }
-  DNS_SERVICE_BROWSE_REQUEST request{};
-  request.Version = DNS_QUERY_REQUEST_VERSION1;
-  request.InterfaceIndex = 0;
-  request.QueryName = kServiceType;
-  request.pBrowseCallback = OnBrowse;
-  request.pQueryContext = reinterpret_cast<PVOID>(static_cast<uintptr_t>(generation));
-  DNS_SERVICE_CANCEL cancel{};
-  if (DnsServiceBrowse(&request, &cancel) == DNS_REQUEST_PENDING) {
+  BrowseOp* op;
+  {
     std::lock_guard<std::mutex> lock(shared().mutex);
-    shared().browse_cancel = cancel;
+    shared().browses.push_back(std::make_unique<BrowseOp>());
+    op = shared().browses.back().get();
+  }
+  op->request.Version = DNS_QUERY_REQUEST_VERSION1;
+  op->request.InterfaceIndex = 0;
+  op->request.QueryName = const_cast<PWSTR>(kServiceType);
+  op->request.pBrowseCallback = OnBrowse;
+  op->request.pQueryContext = reinterpret_cast<PVOID>(static_cast<uintptr_t>(generation));
+  if (DnsServiceBrowse(&op->request, &op->cancel) == DNS_REQUEST_PENDING) {
+    std::lock_guard<std::mutex> lock(shared().mutex);
+    shared().browse = op;
     browsing_ = true;
   } else {
     std::lock_guard<std::mutex> lock(shared().mutex);
@@ -198,14 +217,17 @@ void CastDiscovery::Start() {
 void CastDiscovery::Stop() {
   if (!browsing_) return;
   browsing_ = false;
-  DNS_SERVICE_CANCEL cancel;
+  BrowseOp* op;
   {
     std::lock_guard<std::mutex> lock(shared().mutex);
     shared().active = false;
     shared().found.clear();
-    cancel = shared().browse_cancel;
+    op = shared().browse;
+    shared().browse = nullptr;
   }
-  DnsServiceBrowseCancel(&cancel);
+  // The same cancel handle Windows filled in, not a copy. The mutex is not held: Windows calls
+  // OnBrowse (which takes it) from inside this call.
+  if (op) DnsServiceBrowseCancel(&op->cancel);
   devices_.clear();
 }
 

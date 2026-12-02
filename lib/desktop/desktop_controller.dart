@@ -10,6 +10,7 @@ import '../cast/cast_discovery.dart';
 import '../cast/cast_session_io.dart';
 import '../cast/cast_store.dart';
 import '../display_server.dart';
+import '../pad_hub.dart';
 import 'catalog.dart';
 import 'desktop_settings.dart';
 import 'platform/desktop_platform.dart';
@@ -176,10 +177,15 @@ class DesktopController extends ChangeNotifier {
   /// Developer practice mode (`--practice`): no damage, no round clock, passive opponent.
   final bool practice;
 
-  DesktopController({required this.platform, required this.store, this.perfLogPath, this.practice = false}) : settings = store.load() {
+  /// Port of the local server for the TV and phone controllers (tests use 0 for any free port).
+  final int serverPort;
+
+  DesktopController({required this.platform, required this.store, this.perfLogPath, this.practice = false, this.serverPort = 8787})
+      : settings = store.load() {
     if (perfLogPath != null) _perfLog = File(perfLogPath!).openWrite(mode: FileMode.append);
     selected = desktopGameById(settings.lastGame);
     _sub = platform.events.listen(_onPlatform);
+    _initPhones();
   }
 
   // ---------------------------------------------------------------- State
@@ -228,6 +234,7 @@ class DesktopController extends ChangeNotifier {
       engine = EngineState.ready;
     }
     unawaited(refreshDisplays());
+    _syncPhones();
     notifyListeners();
   }
 
@@ -297,11 +304,20 @@ class DesktopController extends ChangeNotifier {
       case 'tv':
         if (m['packet'] case final Map<String, dynamic> p) _relayToTv(p);
         return; // ~30 per second; nothing on screen depends on them.
+      case 'mirror':
+        if (mirrorPlaying && m['data'] is Map) _tv?.mirror(Map<String, dynamic>.from(m['data'] as Map));
+        return; // ~30 per second.
+      case 'telemetry':
+        _onTelemetry(m['data']);
+        return;
       case 'gameReady':
         gameReady = true;
         _log('Game ready: ${m['game']}');
       case 'paused':
         paused = m['paused'] == true;
+        // Resuming without the TV that showed Player 2's view is the explicit choice to carry on here.
+        if (!paused && mirrorPlaying && !tvReady) _leaveMirror();
+        if (mirrorPlaying) _tv?.pause(paused);
       case 'exit':
         unawaited(exitGame());
       case 'toggleFullscreen':
@@ -399,7 +415,8 @@ class DesktopController extends ChangeNotifier {
       'movementControl': settings.movementControl,
       'relativeMode': settings.relativeMode,
       'suppressMovement': settings.suppressMovement,
-      'pip': settings.showPip,
+      // No camera picture-in-picture when Player 1 plays from a phone: the webcam is off.
+      'pip': settings.showPip && !usesPhone(g, 0),
       'skeleton': settings.showSkeleton,
       'diagnostics': settings.developer,
       'music': settings.music,
@@ -418,7 +435,12 @@ class DesktopController extends ChangeNotifier {
       };
 
   Map<String, Object?> _options(DesktopGame g) => switch (g.id) {
-        'tennis' => {'style': settings.tennisStyle, 'level': settings.tennisLevel},
+        // A phone Player 1 cannot position the player by hand, so plays Family.
+        'tennis' => {
+            'style': usesPhone(g, 0) ? 'family' : settings.tennisStyle,
+            'level': settings.tennisLevel,
+            if (mirrorPlaying) 'mirror': true,
+          },
         'brawl' => {'player1': settings.brawlP1, 'player2': settings.brawlP2, 'cpu': settings.brawlCpu},
         'fight' => practice ? {'cpu': false, 'practice': true} : {'cpu': settings.fightCpu},
         _ => const {},
@@ -507,6 +529,7 @@ class DesktopController extends ChangeNotifier {
     settings.lastGame = g.id;
     _save();
     _sendConfig();
+    _syncPhones();
     notifyListeners();
   }
 
@@ -516,11 +539,16 @@ class DesktopController extends ChangeNotifier {
       'game': g.id,
       'options': _options(g),
       'settings': _motionSettings,
-      'depth': g.id == 'tennis' && settings.tennisStyle == 'advanced',
+      'depth': g.id == 'tennis' && settings.tennisStyle == 'advanced' && !usesPhone(g, 0),
       'quality': _graphicsQuery,
-      'calibrateMs': 3000,
+      'calibrateMs': usesPhone(g, 0) ? 0 : 3000,
       'remote': castPlaying,
+      'pads': [usesPhone(g, 0), usesPhone(g, 1)],
     });
+    // The host keeps each phone's state; send it now in case the phones connected before Play.
+    for (final i in [0, 1]) {
+      if (usesPhone(g, i)) _sendPad(i);
+    }
   }
 
   Future<void> play([DesktopGame? game]) async {
@@ -533,9 +561,22 @@ class DesktopController extends ChangeNotifier {
     settings.lastGame = g.id;
     _save();
     _post({'type': 'quality', 'query': _graphicsQuery});
-    castPlaying = tvReady;
+    // Smash Tennis with a phone Player 2 and a TV: the match runs here, from Player 1's end, and the TV
+    // shows it from Player 2's end. Every other game on a TV runs there, as before.
+    mirrorPlaying = tvReady && g.id == 'tennis' && usesPhone(g, 1);
+    castPlaying = tvReady && !mirrorPlaying;
     _sendPlay(g);
-    startCamera();
+    if (usesPhone(g, 0)) {
+      stopCamera();
+    } else {
+      startCamera();
+    }
+    if (mirrorPlaying) {
+      _tv?.selectGame('tennis', view: 'p2');
+      _tvLost = false;
+      _checkTv();
+    }
+    _pushPadState();
     if (castPlaying) {
       // The TV renders the game; this window keeps the controls and a live camera preview.
       playingOn = null;
@@ -576,9 +617,13 @@ class DesktopController extends ChangeNotifier {
     playing = null;
     paused = false;
     gameReady = false;
-    if (castPlaying) _tv?.clearGame(); // The TV returns to its waiting screen.
+    if (castPlaying || mirrorPlaying) _tv?.clearGame(); // The TV returns to its waiting screen.
     castPlaying = false;
+    mirrorPlaying = false;
+    _tvLost = false;
+    _setAudioOnTv(false);
     stopCamera();
+    _pushPadState();
     if (playingOn != null) {
       playingOn = null;
       await platform.closeGameWindow();
@@ -641,44 +686,82 @@ class DesktopController extends ChangeNotifier {
   /// Address a TV's web browser can open instead of casting.
   String? get tvUrl => _tv?.url;
 
-  /// Starts the local display server (Windows asks once to allow network access) and the Cast
-  /// controller. Called when the player first looks for Cast devices.
-  Future<IoCastController?> enableCast() async {
-    if (cast != null) return cast;
-    castError = '';
+  /// The local display server (HTTP on port 8787), shared by the TV connection and phone controllers.
+  /// Starting it is what makes Windows ask, once, to allow network access.
+  Future<DisplayServer?>? _starting;
+  Future<DisplayServer?> _ensureServer({required String purpose}) async {
+    if (_tv != null) return _tv;
+    final pending = _starting ??= _startServer(purpose);
+    try {
+      return await pending;
+    } finally {
+      if (identical(_starting, pending)) _starting = null;
+    }
+  }
+
+  Future<DisplayServer?> _startServer(String purpose) async {
     final server = DisplayServer();
     try {
-      await server.start();
+      await server.start(port: serverPort);
     } catch (e) {
-      castError = 'Could not start the TV connection on this computer (port 8787 may be in use): $e';
-      _log(castError);
+      final error = 'Could not start the $purpose on this computer (port 8787 may be in use): $e';
+      _log(error);
+      if (purpose == 'TV connection') {
+        castError = error;
+      } else {
+        phoneError = error;
+      }
       notifyListeners();
       return null;
     }
+    server.pads = _pads;
     _tv = server;
+    server.addListener(_onServerChanged);
+    _log('Local server ready at ${server.url ?? 'no private network address'}');
+    return server;
+  }
+
+  /// Stops the local server once neither the TV nor a phone controller needs it.
+  Future<void> _releaseServerIfIdle() async {
+    final tv = _tv;
+    if (tv == null || cast != null || phonesWanted || (playing != null && (castPlaying || mirrorPlaying))) return;
+    tv.removeListener(_onServerChanged);
+    _pads.closeAll();
+    await tv.stop();
+    _tv = null;
+    _log('Local server stopped');
+    notifyListeners();
+  }
+
+  /// Starts the local display server and the Cast controller. Called when the player first looks for
+  /// Cast devices.
+  Future<IoCastController?> enableCast() async {
+    if (cast != null) return cast;
+    castError = '';
+    final server = await _ensureServer(purpose: 'TV connection');
+    if (server == null) return null;
+    if (cast != null) return cast;
     cast = IoCastController(feed: server, discovery: PlatformCastDiscovery(), store: CastSessionStore(persist: false))
       ..addListener(_onCastChanged);
-    server.addListener(notifyListeners);
     _log('TV connection ready at ${server.url ?? 'no private network address'}');
+    _pushPadState();
     notifyListeners();
     return cast;
   }
 
-  /// Turns the TV connection off again: stops casting, closes the local server (and its port) and
-  /// returns to playing on this computer. Ends a game being played on the TV.
+  /// Turns the TV connection off again: stops casting, closes the local server (and its port) unless a
+  /// phone controller still uses it, and returns to playing on this computer. Ends a game on the TV.
   Future<void> disableCast() async {
-    final c = cast, tv = _tv;
+    final c = cast;
     if (c == null) return;
-    if (castPlaying && playing != null) await exitGame();
+    if ((castPlaying || mirrorPlaying) && playing != null) await exitGame();
     c.removeListener(_onCastChanged);
     if (c.status != CastStatus.idle) await c.disconnect();
     c.dispose();
-    tv?.removeListener(notifyListeners);
-    await tv?.stop();
     cast = null;
-    _tv = null;
     _lastCastStatus = null;
     _log('TV connection turned off');
+    await _releaseServerIfIdle();
     notifyListeners();
   }
 
@@ -694,7 +777,159 @@ class DesktopController extends ChangeNotifier {
       final dropped = was == CastStatus.connected || was == CastStatus.reconnecting;
       if (c.status == CastStatus.idle && dropped && castPlaying && playing != null) unawaited(exitGame());
     }
+    _checkTv();
     notifyListeners();
+  }
+
+  void _onServerChanged() {
+    _checkTv();
+    notifyListeners();
+  }
+
+  // While the TV shows Player 2's view it is a required display (product spec 6.2) and, when its
+  // audio runs, the only audio renderer (spec 7). Losing it pauses the match; the player can reconnect
+  // the TV, or resume to carry on with both players on this screen.
+  bool _tvLost = false, _audioOnTv = false;
+
+  void _checkTv() {
+    if (!mirrorPlaying || playing == null) return;
+    final present = tvReady;
+    _setAudioOnTv(present && _tv?.displayAudio == 'running');
+    if (!present && !_tvLost) {
+      _tvLost = true;
+      _log('TV showing Player 2’s view disconnected; match paused');
+      setPaused(true, reason: 'The TV showing Player 2’s view disconnected. Reconnect it to carry on, or choose Resume to play on with both players on this screen.');
+    } else if (present && _tvLost) {
+      _tvLost = false;
+      _log('TV showing Player 2’s view reconnected');
+    }
+  }
+
+  void _setAudioOnTv(bool value) {
+    if (value == _audioOnTv) return;
+    _audioOnTv = value;
+    _post({'type': 'audioOwner', 'tv': value});
+  }
+
+  /// Ends Player 2's TV view: Player 2's cue returns to this screen and this computer plays the audio.
+  void _leaveMirror() {
+    final g = playing;
+    if (g == null || !mirrorPlaying) return;
+    mirrorPlaying = false;
+    _tvLost = false;
+    _setAudioOnTv(false);
+    _tv?.clearGame();
+    _post({'type': 'options', 'game': g.id, 'options': _options(g)});
+    _log('Playing on with both players on this screen');
+    _pushPadState();
+  }
+
+  // ---------------------------------------------------------------- Phone controllers
+  // Either player can use a phone's web browser as a touch controller: Player 1 instead of the webcam
+  // (Settings › Player 1 controls), Player 2 instead of the CPU or keyboard. The phone scans a QR code
+  // for its player and loads the controller page from the local server; there is nothing to install.
+
+  final PadHub _pads = PadHub();
+  String phoneError = '';
+  int _padShot = 0;
+
+  /// Snapshots on the TV run this far behind the match (MIRROR_DELAY in the tennis game).
+  static const mirrorDelayMs = 60;
+
+  /// True when [player] (0 or 1) plays [g] from a phone.
+  bool usesPhone(DesktopGame g, int player) =>
+      player == 0 ? settings.p1Control == 'phone' : settings.opponent(g.id) == 'phone';
+
+  bool get phonesWanted {
+    final g = playing ?? selected;
+    return usesPhone(g, 0) || usesPhone(g, 1);
+  }
+
+  /// The address [player]'s phone opens (shown as a QR code), once the local server is running.
+  String? phoneUrl(int player) => _tv?.padUrl(player);
+  bool phoneConnected(int player) => _pads.slots[player].connected;
+
+  /// This computer's addresses a phone might reach, best guess first; the QR codes use [phoneAddress].
+  List<String> get phoneAddresses => _tv?.addresses ?? const [];
+  String? get phoneAddress => _tv?.host;
+
+  /// Shows QR codes for the next address (a phone that cannot load the page may be on another network
+  /// than the one guessed, e.g. the PC's own hotspot). Player codes stay valid on every address.
+  void tryNextPhoneAddress() {
+    final tv = _tv, all = phoneAddresses;
+    if (tv == null || all.length < 2) return;
+    tv.preferredAddress = all[(all.indexOf(tv.host ?? all.first) + 1) % all.length];
+    _log('Phone address now ${tv.preferredAddress}');
+    notifyListeners();
+  }
+  bool get phoneServerStarting => _starting != null;
+
+  /// True while Smash Tennis runs here and the TV shows it from Player 2's end.
+  bool mirrorPlaying = false;
+
+  void _initPhones() {
+    _pads.onInput = (player) {
+      _sendPad(player);
+      notifyListeners();
+    };
+    _pads.onAction = _onPadAction;
+    _pads.addListener(notifyListeners);
+  }
+
+  /// Starts the local server when a phone controller is chosen, and keeps the phones' screens current.
+  void _syncPhones() {
+    if (phonesWanted) {
+      phoneError = '';
+      // Wi-Fi changes and adapters coming and going change which address a phone can reach.
+      final tv = _tv;
+      if (tv != null) unawaited(tv.refreshAddresses());
+      if (_tv == null) {
+        unawaited(_ensureServer(purpose: 'phone controller').then((_) {
+          _pushPadState();
+          notifyListeners();
+        }));
+      }
+    } else if (playing == null) {
+      unawaited(_releaseServerIfIdle());
+    }
+    _pushPadState();
+  }
+
+  void _pushPadState() {
+    final g = playing ?? selected;
+    String screen(int player) => (castPlaying || (mirrorPlaying && player == 1)) ? 'tv' : 'computer';
+    _pads.setState({
+      'game': g.id,
+      'title': g.title,
+      'playing': playing != null,
+      'inUse': [usesPhone(g, 0), usesPhone(g, 1)],
+      'screens': [screen(0), screen(1)],
+    });
+  }
+
+  void _sendPad(int player, {Map<String, Object?>? shot}) {
+    final s = _pads.slots[player];
+    _post({'type': 'pad', 'player': player, 'connected': s.connected, 'move': s.move, 'guard': s.guard, 'shot': ?shot});
+  }
+
+  void _onPadAction(PadAction a) {
+    final g = playing;
+    if (g == null || paused || !usesPhone(g, a.player)) return;
+    // Player 2 reacts to the TV picture, which trails the match by the snapshot delay and the TV link.
+    // Bounded: RTT/2 is an estimate, not a measured one-way delay (spec 8.1).
+    final age = a.player == 1 && mirrorPlaying ? mirrorDelayMs + 17 + ((_tv?.displayRtt ?? 40) / 2).round().clamp(0, 100) : 0;
+    final stroke = const {'swing': 'auto', 'attack': 'auto'}[a.action] ?? a.action;
+    _sendPad(a.player, shot: {'id': ++_padShot, 'stroke': stroke, 'power': a.power, 'age': age, 'net': a.netMs});
+  }
+
+  /// Tells a phone player how the game judged their swing (Smash Tennis Family play).
+  void _onTelemetry(Object? data) {
+    final g = playing;
+    if (data is! Map || g == null) return;
+    final player = data['player'], verdict = data['verdict'];
+    if (player is int && (player == 0 || player == 1) && verdict is String && usesPhone(g, player)) {
+      _pads.feedback(player, verdict);
+    }
   }
 
   void _relayToTv(Map<String, dynamic> p) {
@@ -738,6 +973,7 @@ class DesktopController extends ChangeNotifier {
     change(settings);
     _save();
     if (reconfigure) _sendConfig();
+    _syncPhones();
     if (pipeline != settings.pipeline && engine == EngineState.ready) {
       // The pipeline is chosen when the page loads.
       hostReady = false;
@@ -752,10 +988,21 @@ class DesktopController extends ChangeNotifier {
     _saveTimer = Timer(const Duration(milliseconds: 400), () => store.save(settings));
   }
 
+  bool _disposed = false;
+
+  /// Server start and stop finish asynchronously and may complete after the app has closed.
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
   @override
   void dispose() {
+    _disposed = true;
     cast?.removeListener(_onCastChanged);
     cast?.dispose();
+    _pads.removeListener(notifyListeners);
+    _pads.dispose();
     unawaited(_tv?.stop());
     _saveTimer?.cancel();
     store.save(settings);

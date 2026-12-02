@@ -134,5 +134,7 @@ Automatic movement: largest per-frame step 6 cm (at 5.6 m/s), free-running accel
 - Family contact is assisted (a ball within 1.25 m of the racket is struck), so close-up views could show
   small racket/ball gaps.
 - Options are not persisted on the phone between launches (defaults: Family, Easy).
-- Two-player Family play is not wired yet. Planning, movement, swing judging and lag are per player
-  (`p.auto`, `p.vel`, `p.lag`, `p.style`), so a second phone player needs only input routing and a second ring.
+- Two-player Family play is wired for phone players on Windows (a `p2` in the packets; see
+  WINDOWS-DESKTOP.md). Each player gets their own plan, ring, cue and learned lag; on a shared screen
+  Player 2's cue is at the top. It has been played only by simulated players
+  (`tools/tennis_versus_test.mjs`). The Android phone app still offers solo play only.

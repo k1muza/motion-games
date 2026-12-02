@@ -45,6 +45,9 @@ void main() {
     ('settings_1280x720_150pct', Size(1280, 720), 1.5, Section.settings, 'fight'),
     ('settings_1920x1080_100pct', Size(1920, 1080), 1, Section.settings, 'fight'),
     ('diagnostics_1920x1080_100pct', Size(1920, 1080), 1, Section.diagnostics, 'fight'),
+    // Both players on phones: QR join codes in the session panel.
+    ('library_phones_1280x720_150pct', Size(1280, 720), 1.5, Section.games, 'tennis'),
+    ('library_phones_960x600_min', Size(960, 600), 1, Section.games, 'brawl'),
   ];
 
   for (final (name, size, dpr, section, game) in cases) {
@@ -57,8 +60,14 @@ void main() {
           DisplayInfo(device: r'\\.\DISPLAY1', name: '', index: 1, connection: 'internal', primary: true, current: true, x: 0, y: 0, width: 1920, height: 1080, scale: 1.5),
           DisplayInfo(device: r'\\.\DISPLAY2', name: 'LG TV SSCR2', index: 2, connection: 'hdmi', primary: false, current: false, x: 1920, y: 0, width: 3840, height: 2160, scale: 2),
         ];
-      final c = DesktopController(platform: platform, store: SettingsStore(null))
+      final phones = name.contains('phones');
+      final c = DesktopController(platform: platform, store: SettingsStore(null), serverPort: 0)
         ..settings.developer = section == Section.diagnostics;
+      if (phones) {
+        c.settings
+          ..p1Control = 'phone'
+          ..setOpponent(game, 'phone');
+      }
       c.select(desktopGameById(game));
       await c.start();
       final key = GlobalKey();

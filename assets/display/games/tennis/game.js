@@ -10,28 +10,37 @@ scene.background=new THREE.Color('#82cdd8');scene.fog=new THREE.Fog('#82cdd8',42
 const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
 renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.07;
 $('view').appendChild(renderer.domElement);
-const camera=new THREE.PerspectiveCamera(40,1,.1,180);const courtCam=V(1.4,14.3,-24.7),courtLook=V(0,.55,.5),cameraLook=courtLook.clone();camera.position.copy(courtCam);camera.lookAt(cameraLook);
+const params=new URLSearchParams(location.search);
+// `view=p2`: this page only renders a match simulated on the computer, from Player 2's end of the court
+// (a TV for the second player). It runs no rules of its own; see "Player 2 view" below.
+const mirrorView=params.get('view')==='p2';
+const camera=new THREE.PerspectiveCamera(40,1,.1,180);const courtCam=mirrorView?V(-1.4,14.3,24.7):V(1.4,14.3,-24.7),courtLook=mirrorView?V(0,.55,-.5):V(0,.55,.5),cameraLook=courtLook.clone();camera.position.copy(courtCam);camera.lookAt(cameraLook);
 scene.add(new THREE.HemisphereLight(0xd9f7ff,0xc8ac86,1.8));
 const sun=new THREE.DirectionalLight(0xffe2ad,2.3);sun.position.set(-8,15,-5);scene.add(sun);
 function resize(){renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.fov=camera.aspect<1.2?57:40;camera.updateProjectionMatrix()}addEventListener('resize',resize);resize();
-const params=new URLSearchParams(location.search),testMode=params.has('test');
+const testMode=params.has('test');
 // Play style for phone players: 'family' (default: automatic positioning, assisted timing) or 'advanced'
 // (the original manual movement and racket collision). The phone sends it with the 'options' message.
 let defaultStyle=params.get('style')==='advanced'?'advanced':'family';
 const state={random:rng(Number(params.get('seed'))||7),pressure:false,latency:[],mode:new URLSearchParams(location.search).get('mode')==='local'?'local':'solo',scores:[0,0],server:0,phase:'ready',rally:0,hits:0,misses:0,bounces:0,owner:0,clock:0,pointDelay:0,shotId:0,winner:null,lastPoint:null,events:[]};
 const keys=new Set(),remote=[{x:0,z:0,connected:false,lastId:0},{x:0,z:0,connected:false,lastId:0}];
+// mirrorSend: post snapshots for a Player 2 view (asked for through the options); mirrorFx: one-off sounds
+// and impacts since the last snapshot.
+let mirrorSend=false,mirrorFx=[],mirrorAt=0;
 let nativeLive=false,nativeSocket=null,nativeLast=0,nativeSession='',nativeRetry=0;let testRenderClock=-1;let lobbyState={mode:'solo',phase:'inactive',sources:['phone','phone'],revision:-1},lobbyBusy=false,lobbyError='',lobbyPlayers=[],phonePollAt=0,localStarted=false;let waterMat;let flight=null,cues=[],hostKey='',meta,players=[],ball,shadow,marker,contactRings=[],trail=[],trailNodes=[],sparks=[],cueClock=0,cue=null,lastCueShot=-1,winClock=0,soundOn=true,vel=V(),prevBall=V(),radius=.216,shotServe=false,serving=false,accumulator=0,prevTime=0;
 
 const difficulty={easy:{speed:4.3,delay:.20,error:.24},normal:{speed:5.8,delay:.095,error:.10},hard:{speed:7.3,delay:.035,error:.025}};
 function level(){return CPU[$('difficulty').value]?$('difficulty').value:'normal'}
 // A Family match: solo against the CPU with an assisted human player. The CPU then plays the Family
 // shot model (reachable returns, deliberate mistakes) instead of relying on positional error.
-function familyMatch(){return state.mode==='solo'&&players[0]?.style==='family'}
+// Two people (state.mode 'versus', from a `p2` in the controller packets) use the Family shot model too.
+function familyMatch(){return (state.mode==='solo'&&players[0]?.style==='family')||(state.mode==='versus'&&players.some(isFamily))}
 function settings(){if(state.mode==='demo')return {speed:7.3,delay:0,error:0};const d=difficulty[level()]||difficulty.normal;return familyMatch()?{...d,error:0}:d}
 const gameSound=gameAudio('tennis',{test:testMode});
 function unlockAudio(){gameSound.unlock()}
-function sound(kind,power=.6){gameSound.effect(kind,power)}
+function sound(kind,power=.6){gameSound.effect(kind,power);if(mirrorSend)mirrorFx.push([kind,power])}
 function impact(pos,power){
+ if(mirrorSend)mirrorFx.push(['impact',pos.x,pos.y,pos.z,power]);
  for(let i=0;i<9;i++){
   const a=i*Math.PI*2/9,p=pos.clone(),v=V(Math.cos(a),.2+(i%3)*.3,Math.sin(a)).multiplyScalar(1.6+power*2.3);
   const mesh=new THREE.Mesh(new THREE.SphereGeometry(.045+power*.018,6,5),new THREE.MeshBasicMaterial({color:i%2?0xffe5a4:0xffffff,transparent:true,depthWrite:false}));mesh.position.copy(p);scene.add(mesh);sparks.push({mesh,v,life:.25+.10*power,total:.25+.10*power});
@@ -97,38 +106,49 @@ function buildCues(p){
 }
 // Family guidance: one ring around the spot where the ball will be struck. It shrinks onto the ball as it
 // arrives and turns green when it is time to swing; the HUD repeats it in one or two words.
-let approachRing=null;
-function familyRing(){
- const p=players[0],plan=p.auto&&state.phase==='live'&&!serving&&state.owner!==0?p.auto:null;
- if(!plan){approachRing.visible=false;return}
+// The computer shows Player 1's cue, and Player 2's as well (top, second ring) when both share its screen;
+// a TV showing Player 2's view shows Player 2's.
+let approachRing=null,approachRing2=null,cue2=null;
+function ringState(p){
+ const plan=p.auto&&state.phase==='live'&&!serving&&state.owner!==p.i?p.auto:null;
+ if(!plan)return null;
  // The ring rides on the ball and closes at the swing moment, which comes a little before the racket
  // meets the ball: the swing needs that long to travel from the camera to the TV.
  const left=plan.swingAt-state.clock,win=WINDOWS[level()];
- approachRing.visible=left<1.1&&left>-win.late-.05&&!p.strike?.hit;if(!approachRing.visible)return;
- approachRing.position.copy(ball.position);approachRing.quaternion.copy(camera.quaternion);
- approachRing.scale.setScalar(.36+1.5*clamp(left/1.1,0,1));
- approachRing.material.color.set(plan.swung?0xffffff:left<=.3?0x9dff6a:left<=.75?0xffe066:0x7ff0e6);
- approachRing.material.opacity=clamp(.95-Math.max(0,-left)*3,0,.95);
+ if(!(left<1.1&&left>-win.late-.05&&!p.strike?.hit))return null;
+ return {s:.36+1.5*clamp(left/1.1,0,1),c:plan.swung?0xffffff:left<=.3?0x9dff6a:left<=.75?0xffe066:0x7ff0e6,o:clamp(.95-Math.max(0,-left)*3,0,.95)};
 }
-function familyCue(){
- const p=players[0],el=$('shotcue');el.classList.add('family');contactRings.forEach(r=>r.visible=false);
+function applyRing(ring,r){
+ if(!ring)return;ring.visible=!!r;if(!r)return;
+ ring.position.copy(ball.position);ring.quaternion.copy(camera.quaternion);ring.scale.setScalar(r.s);
+ ring.material.color.set(r.c);ring.material.opacity=r.o;
+}
+function cueState(p){
  const fb=p.feedback&&state.clock<p.feedback.until?p.feedback:null;
- const plan=p.auto&&state.phase==='live'&&!serving&&state.owner!==0?p.auto:null;
- let label=null,kind='';
- if(fb){label={great:'GREAT SHOT!',good:'NICE!',early:'TOO EARLY',late:'TOO LATE',miss:'MISSED',hint:'SWING WHEN THE RING CLOSES ON THE BALL'}[fb.kind];kind=fb.kind}
- else if(state.phase==='ready'&&state.server===0&&!p.strike&&nativeLive){label='SWING TO SERVE';kind='go'}
- else if(plan&&!plan.swung){const left=plan.swingAt-state.clock;label=left<=.3?'SWING!':'GET READY';kind=left<=.3?'go':''}
- el.hidden=!label;if(!label)return;
- el.dataset.kind=kind;el.classList.toggle('go',kind==='go');
- $('cueLabel').textContent=label;$('cueDetail').textContent='';
- $('cuefill').style.width=(plan&&!fb?100*clamp(1-(plan.swingAt-state.clock)/1.1,0,1):0)+'%';
+ const plan=p.auto&&state.phase==='live'&&!serving&&state.owner!==p.i?p.auto:null;
+ if(fb){const label={great:'GREAT SHOT!',good:'NICE!',early:'TOO EARLY',late:'TOO LATE',miss:'MISSED',hint:'SWING WHEN THE RING CLOSES ON THE BALL'}[fb.kind];return label?{label,kind:fb.kind,fill:0}:null}
+ if(state.phase==='ready'&&state.server===p.i&&!p.strike&&nativeLive)return {label:'SWING TO SERVE',kind:'go',fill:0};
+ if(plan&&!plan.swung){const left=plan.swingAt-state.clock;return {label:left<=.3?'SWING!':'GET READY',kind:left<=.3?'go':'',fill:100*clamp(1-left/1.1,0,1)}}
+ return null;
 }
+function applyCue(el,c,prefix=''){
+ if(!el)return;el.classList.add('family');el.hidden=!c;if(!c)return;
+ el.dataset.kind=c.kind;el.classList.toggle('go',c.kind==='go');
+ el.querySelector('span').textContent=prefix+c.label;el.querySelector('small').textContent='';
+ el.querySelector('.cuebar div').style.width=c.fill+'%';
+}
+const cueEl=p=>p.i===0?$('shotcue'):cue2;
+const humanMatch=()=>state.mode==='solo'||state.mode==='versus';
 function updateCue(dt){
- if(isFamily(players[0])&&state.mode==='solo'){familyRing();cueClock+=dt;if(cueClock<.055)return;cueClock=0;familyCue();return}
- if(approachRing)approachRing.visible=false;$('shotcue').classList.remove('family');
- cueClock+=dt;if(cueClock<.055)return;cueClock=0;
+ const fam0=isFamily(players[0])&&humanMatch(),share2=state.mode==='versus'&&!mirrorSend&&isFamily(players[1]);
+ applyRing(approachRing,fam0?ringState(players[0]):null);applyRing(approachRing2,share2?ringState(players[1]):null);
+ cueClock+=dt;
+ if(fam0){contactRings.forEach(r=>r.visible=false);if(cueClock<.055)return;cueClock=0;applyCue($('shotcue'),cueState(players[0]));applyCue(cue2,share2?cueState(players[1]):null,'P2 · ');return}
+ $('shotcue').classList.remove('family');
+ if(cueClock<.055)return;cueClock=0;
+ applyCue(cue2,share2?cueState(players[1]):null,'P2 · ');
  const hide=()=>{$('shotcue').hidden=true;contactRings.forEach(r=>r.visible=false);cue=null};
- if(state.phase!=='live'||serving||state.mode!=='solo'||state.owner===0||players[0].strike||players[0].pending){hide();return}
+ if(state.phase!=='live'||serving||!humanMatch()||state.owner===0||players[0].strike||players[0].pending){hide();return}
  const p=players[0];
  if(!flight||flight.shotId!==state.shotId){buildFlight();buildCues(p);cue=null}
  // Drop options whose moment has passed; if none are left, offer the later contacts on the same flight.
@@ -210,7 +230,7 @@ $('lobbyStart').onclick=async()=>{
  const resume=localStarted&&lobbyState.phase==='paused';
  if(await lobbyCommand('start')){localStarted=true;keys.clear();if(!resume)resetMatch();lobbyRender();document.activeElement?.blur()}
 };
-function scoreUI(){document.querySelector('.pair').classList.toggle('family-hide',isFamily(players[0])&&state.mode==='solo');$('controls').textContent=isFamily(players[0])?'Swing your arm when the ring closes on the ball · your player runs for you':'Side-step to move · Swing to hit';$('score1').textContent=state.scores[0];$('score2').textContent=state.scores[1];$('p2name').textContent=state.mode==='local'?'PLAYER 2':state.mode==='demo'?'CPU 2':'CPU';$('p1name').textContent=state.mode==='demo'?'CPU 1':'PLAYER 1';$('rally').textContent='Rally '+state.rally}
+function scoreUI(){document.querySelector('.pair').classList.toggle('family-hide',isFamily(players[0])&&humanMatch());$('controls').textContent=mirrorView?'Tap Swing on your phone when the ring closes on the ball · your player runs for you':state.mode==='versus'?'Swing your arm, or tap Swing on a phone, when your ring closes on the ball · players run for you':isFamily(players[0])?(remote[0].control==='touch'?'Tap Swing on your phone when the ring closes on the ball · your player runs for you':'Swing your arm when the ring closes on the ball · your player runs for you'):'Side-step to move · Swing to hit';$('score1').textContent=state.scores[0];$('score2').textContent=state.scores[1];$('p2name').textContent=state.mode==='local'||state.mode==='versus'?'PLAYER 2':state.mode==='demo'?'CPU 2':'CPU';$('p1name').textContent=state.mode==='demo'?'CPU 1':'PLAYER 1';$('rally').textContent='Rally '+state.rally}
 function ai(i){return state.mode==='demo'||(i===1&&state.mode==='solo')}
 function clip(p,name,fade=.12,one=false){
  if(p.active===name&&!one)return;
@@ -225,11 +245,11 @@ function resetPlayer(p){p.group.rotation.y=p.i?Math.PI:0;p.group.position.set(p.
 // Inside the TV shell, the shell's play-again popup follows the winner celebration (it also takes a swing
 // or the phone's Restart), so the panel's own button is hidden there.
 const embedded=parent!==window;let overTimer=0;if(embedded)$('again').hidden=true;
-const post=m=>{if(embedded)parent.postMessage({channel:'motion-games',game:'tennis',...m},location.origin)};
+const post=m=>{if(embedded&&!mirrorView)parent.postMessage({channel:'motion-games',game:'tennis',...m},location.origin)};
 function matchOver(winner){clearTimeout(overTimer);overTimer=setTimeout(()=>{if(state.phase==='over')post({type:'match-over',winner})},3000)}
 function matchReset(){clearTimeout(overTimer);post({type:'match-reset'})}
-function resetMatch(){matchReset();const intro=$('intro');intro.hidden=true;if(!new URLSearchParams(location.search).has('test')){void intro.offsetWidth;intro.hidden=false}state.scores=[0,0];state.server=0;state.winner=null;state.events=[];state.hits=0;state.misses=0;state.shotId=0;state.lastPoint=null;ready()}
-function ready(){state.pressure=false;ball.visible=true;shadow.visible=true;clearFX();winClock=0;$('winner').hidden=true;players.forEach(resetPlayer);state.phase='ready';state.rally=0;state.bounces=0;state.owner=state.server;serving=false;shotServe=false;state.pointDelay=0;vel.set(0,0,0);const p=players[state.server];ball.position.copy(p.group.position).add(V(0,1.05,p.i?-.65:.65));msg((ai(state.server)?'CPU':('Player '+(state.server+1)))+' to serve · '+(ai(state.server)?'Preparing serve':isFamily(players[state.server])?'Swing your arm to serve':(state.mode==='local'?(state.server===0?'Press H or tap Serve':'Press P or tap Serve'):'Press L or tap Serve')));scoreUI()}
+function resetMatch(){matchReset();const intro=$('intro');intro.hidden=true;if(!testMode&&!mirrorView){void intro.offsetWidth;intro.hidden=false}state.scores=[0,0];state.server=0;state.winner=null;state.events=[];state.hits=0;state.misses=0;state.shotId=0;state.lastPoint=null;ready()}
+function ready(){state.pressure=false;ball.visible=true;shadow.visible=true;clearFX();winClock=0;$('winner').hidden=true;players.forEach(resetPlayer);state.phase='ready';state.rally=0;state.bounces=0;state.owner=state.server;serving=false;shotServe=false;state.pointDelay=0;vel.set(0,0,0);const p=players[state.server];ball.position.copy(p.group.position).add(V(0,1.05,p.i?-.65:.65));msg((ai(state.server)?'CPU':('Player '+(state.server+1)))+' to serve · '+(ai(state.server)?'Preparing serve':isFamily(players[state.server])?(remote[state.server].control==='touch'?'Tap SWING on your phone to serve':'Swing your arm to serve'):(state.mode==='local'?(state.server===0?'Press H or tap Serve':'Press P or tap Serve'):'Press L or tap Serve')));scoreUI()}
 function award(i,why){if(state.phase==='point'||state.phase==='over')return;for(const p of players)if(isFamily(p)&&p.auto&&!p.auto.swung&&i!==p.i)feedback(p,'hint');state.scores[i]++;state.lastPoint={winner:i,reason:why};report('point',{winner:i,reason:why,rally:state.rally});state.server=1-state.server;state.pointDelay=1.8;vel.set(0,0,0);if(state.scores[i]>=7){state.phase='over';state.winner=i;if(state.mode==='local'&&localStarted)lobbyCommand('finish');ball.visible=false;shadow.visible=false;msg('Match complete');$('winner').hidden=false;$('winnerText').textContent=(state.mode==='demo'?'CPU '+(i+1):ai(i)?'CPU':('Player '+(i+1)))+' wins!';$('winnerScore').textContent=state.scores.join(' — ');sound('win');clip(players[i],'victory',.12,true);clip(players[1-i],'defeat',.12,true);matchOver($('winnerText').textContent)}else{state.phase='point';sound('point');msg('Point · '+why+' · Player '+(i+1))}scoreUI()}
 // Phone players (camera or touch) cannot position a racket to the centimetre or time a swing to
 // ±85 ms through input latency. When a feasible contact (the cue ring) is within reach, the swing
@@ -241,9 +261,9 @@ function stroke(p,kind,power=.65,cameraInput=false){
  if(state.phase==='ready'){
   if(p.i!==state.server||!['serve','auto'].includes(kind))return false;kind='serve';
  }else if(kind==='serve'||serving||p.i===state.owner)return false;
- const assist=cameraInput&&p.i===0&&state.mode==='solo'&&kind!=='serve'&&cue&&cue.dist<ASSIST_REACH?cue:null;
+ const assist=cameraInput&&p.i===0&&humanMatch()&&kind!=='serve'&&cue&&cue.dist<ASSIST_REACH?cue:null;
  if(assist)kind=assist.kind;
- else if(kind==='auto'){if(p.i===0&&cue&&state.mode==='solo'&&cue.dist<1.2)kind=cue.kind;else{const q=predict(ball.position,vel,cameraInput?.12:.29,radius);const local=(q.x-p.group.position.x)*(p.i?-1:1);kind=local<0?'forehand':'backhand'}}
+ else if(kind==='auto'){if(p.i===0&&cue&&humanMatch()&&cue.dist<1.2)kind=cue.kind;else{const q=predict(ball.position,vel,cameraInput?.12:.29,radius);const local=(q.x-p.group.position.x)*(p.i?-1:1);kind=local<0?'forehand':'backhand'}}
  if(!['forehand','backhand','serve'].includes(kind))return false;
  power=clamp(power,.15,1);
  if(assist){
@@ -324,6 +344,7 @@ function familyTarget(p){
  const sign=p.i?-1:1;return {x:FAMILY.home.x,z:FAMILY.home.z*sign};
 }
 function feedback(p,kind){p.feedback={kind,until:state.clock+(kind==='hint'?2.4:1.1)};if(kind==='great')sound('great')}
+// Each record names its player, so the computer can tell a phone player how their swing was judged.
 function telemetry(data){try{parent.postMessage({channel:'motion-games',type:'telemetry',game:'tennis',data},location.origin)}catch{}}
 // A swing that cannot reach the ball still animates at once, so the player sees the gesture was recognised.
 function whiff(p,kind,verdict,power){
@@ -339,14 +360,14 @@ function familySwing(p,power=.65,age=0,net=0){
   const ok=stroke(p,'serve',power,false);if(ok)p.strike.assisted=true;return ok;
  }
  if(p.pending||(p.strike&&!(p.strike.whiff&&!p.strike.hit)))return false;
- $('shotcue').classList.remove('ack');void $('shotcue').offsetWidth;$('shotcue').classList.add('ack');
+ const ack=cueEl(p);if(ack){ack.classList.remove('ack');void ack.offsetWidth;ack.classList.add('ack')}
  const plan=serving||state.owner===p.i?null:p.auto;
  if(!plan){whiff(p,null,'none',power);return true}
  // Judge against the swing moment the cue showed, which leads contact by the expected pipeline latency.
  const intent=intentTime(state.clock,age,net)-DISPLAY_LAG,j=judge(intent-plan.swingAt,WINDOWS[level()]);
  p.lag=updateLag(p.lag,age,net);
  const sample={age:Math.round(age),net:Math.round(net),offset:Math.round((intent-plan.swingAt)*1000),verdict:j.verdict};
- const record=extra=>{const r={...sample,...extra};state.latency.push(r);if(state.latency.length>40)state.latency.shift();report('swing-input',{player:p.i,...r});telemetry(r)};
+ const record=extra=>{const r={...sample,...extra};state.latency.push(r);if(state.latency.length>40)state.latency.shift();report('swing-input',{player:p.i,...r});telemetry({...r,player:p.i})};
  if(!j.ok){whiff(p,plan.kind,j.verdict,power);record({accepted:false});return true}
  const kind=plan.kind,c=strokesFor(p)[kind];
  // On time: contact where planned. Late: the ball has moved on, so meet it at the first reachable moment.
@@ -507,27 +528,46 @@ function step(dt){
  shadow.position.set(ball.position.x,.09,ball.position.z);shadow.scale.setScalar(1+ball.position.y*.13);shadow.material.opacity=clamp(.27-ball.position.y*.025,.06,.27);updateFX(dt);updateCue(dt);updateCamera(dt);
 }
 let paused=false;
-function tick(ms){requestAnimationFrame(tick);if(!players.length||players.length!==2)return;if(remote[0].connected&&!remote[0].tracked&&nativeLive)updateLive();if(new URLSearchParams(location.search).has('test')){if(state.clock!==testRenderClock){renderer.render(scene,camera);testRenderClock=state.clock}return}const delta=prevTime&&!paused?Math.min((ms-prevTime)/1000,.075):0;prevTime=ms;accumulator+=delta;while(accumulator>=STEP){step(STEP);accumulator-=STEP}renderer.render(scene,camera)}
+function tick(ms){requestAnimationFrame(tick);if(!players.length||players.length!==2)return;
+ if(mirrorView){const dt=prevTime?Math.min((ms-prevTime)/1000,.1):0;prevTime=ms;mirrorFrame(dt);renderer.render(scene,camera);return}
+ if(mirrorSend&&ms-mirrorAt>=33){mirrorAt=ms;post({type:'mirror',data:mirrorSnapshot()})}
+ if(remote[0].connected&&nativeLive&&(!remote[0].tracked||state.mode==='versus'&&!remote[1].tracked))updateLive();if(new URLSearchParams(location.search).has('test')){if(state.clock!==testRenderClock){renderer.render(scene,camera);testRenderClock=state.clock}return}const delta=prevTime&&!paused?Math.min((ms-prevTime)/1000,.075):0;prevTime=ms;accumulator+=delta;while(accumulator>=STEP){step(STEP);accumulator-=STEP}renderer.render(scene,camera)}
 function key(e,down){if(down&&['SELECT','INPUT','BUTTON'].includes(e.target?.tagName)&&e.key!=='Escape')return;const k=e.key.toLowerCase();if([' ','arrowleft','arrowright','arrowup','arrowdown'].includes(k))e.preventDefault();if(down){keys.add(k);if(e.repeat||!players.length||localBlocked())return;const map={j:'forehand',k:'backhand',l:'serve',' ':'auto'};if(map[k]&&state.mode!=='demo'&&state.mode!=='local')playerSwing(players[0],map[k],.65,0,0,false);if(state.mode==='local'){const a={f:'forehand',g:'backhand',h:'serve',' ':'auto',u:'forehand',o:'backhand',p:'serve'};if(lobbyState.sources[0]==='keyboard'&&['f','g','h'].includes(k))stroke(players[0],a[k],.65);if(lobbyState.sources[1]==='keyboard'&&['u','o','p'].includes(k))stroke(players[1],a[k],.65)}}else keys.delete(k)}
 addEventListener('keydown',e=>key(e,true));addEventListener('keyup',e=>key(e,false));addEventListener('blur',()=>keys.clear());
 $('sound').onclick=()=>{soundOn=!soundOn;$('sound').textContent=soundOn?'Effects on':'Effects off';gameSound.setEffects(soundOn);if(soundOn)unlockAudio()};$('again').onclick=()=>state.mode==='local'?openLobby():resetMatch();$('difficulty').onchange=()=>{if(players.length===2&&state.mode==='solo')resetMatch()};$('mode').onchange=()=>chooseMode($('mode').value);$('reset').onclick=()=>players.length===2&&(state.mode==='local'?openLobby():resetMatch());
 // Brief tracking dropouts (an arm across the body, a child stepping half out of frame) should not
 // freeze the rally: play continues for TRACK_GRACE before pausing.
-const TRACK_GRACE=900;let lastTracked=0,pausedMsg=false;
-function nativeState(live,message){
+const TRACK_GRACE=900;let lastTracked=0,lastTracked2=0,pausedMsg=false;
+function nativeState(live,message,pauseText='Paused · step back into view'){
  nativeLive=live;const el=$('nativeStatus');el.textContent=message;el.classList.toggle('native-live',live);
- if(!live&&!pausedMsg&&remote[0].calibrated){pausedMsg=true;msg('Paused · step back into view')}else if(live&&pausedMsg){pausedMsg=false;msg('Play on!')}
+ if(!live&&!pausedMsg&&(remote[0].calibrated||state.mode==='versus')){pausedMsg=true;msg(pauseText)}else if(live&&pausedMsg){pausedMsg=false;msg('Play on!')}
 }
+// In a two-person match (`versus`) play runs only while both players are present: tracked by the camera,
+// or with their phone controller connected.
 function updateLive(){
- const r=remote[0];if(!r.connected)return;
- const live=r.calibrated&&(r.tracked||performance.now()-lastTracked<TRACK_GRACE);
- nativeState(live,r.calibrated?(r.tracked?'LIVE · Camera controls':live?'Tracking lost · keep playing':'Tracking lost · return to frame'):'Calibrate on phone');
+ const r=remote[0],q=remote[1];if(!r.connected)return;
+ const now=performance.now(),versus=state.mode==='versus',touch=r.control==='touch';
+ const p1=r.calibrated&&(r.tracked||now-lastTracked<TRACK_GRACE);
+ const p2=!versus||q.calibrated&&(q.tracked||now-lastTracked2<TRACK_GRACE);
+ const message=!p1?(touch?'Player 1 phone disconnected':r.calibrated?'Tracking lost · return to frame':'Calibrate on phone')
+  :!p2?'Waiting for Player 2 phone':versus?'LIVE · Two players':r.tracked?'LIVE · Camera controls':'Tracking lost · keep playing';
+ nativeState(p1&&p2,message,!p1?(touch?'Paused · reconnect Player 1 phone':versus?'Paused · Player 1, step back into view':'Paused · step back into view'):'Paused · waiting for Player 2 phone');
+}
+// A `p2` in the controller packets means a second person plays instead of the CPU.
+function setVersus(on){
+ const mode=on?'versus':'solo';if(state.mode===mode||!['solo','versus'].includes(state.mode))return;
+ state.mode=mode;players[1].style=on?'family':defaultStyle;players[1].lag=FAMILY.lag;
+ remote[1]={x:0,z:0,connected:false,lastId:remote[1].lastId};
+ if(players.length===2)resetMatch();
 }
 function applyOptions(o={}){
+ mirrorSend=o.mirror===true&&!mirrorView;mirrorFx=[];
  const style=o.style==='advanced'?'advanced':'family',lvl=CPU[o.level]?o.level:null;let changed=false;
- if(style!==defaultStyle||players.some(p=>p.style!==style)){defaultStyle=style;players.forEach(p=>p.style=style);changed=true}
+ // A phone (touch) Player 2 always plays Family.
+ const want=p=>state.mode==='versus'&&p.i===1?'family':style;
+ if(style!==defaultStyle||players.some(p=>p.style!==want(p))){defaultStyle=style;players.forEach(p=>p.style=want(p));changed=true}
  if(lvl&&$('difficulty').value!==lvl){$('difficulty').value=lvl;changed=true}
- if(changed&&players.length===2&&state.mode==='solo')resetMatch();
+ if(changed&&players.length===2&&humanMatch())resetMatch();
 }
 function connectNativeDisplay(){
  $('nativePair').hidden=true;
@@ -537,15 +577,88 @@ function connectNativeDisplay(){
   if(d?.type==='restart'){if(players.length===2)state.mode==='local'?openLobby():resetMatch();return}
   if(d?.type==='audio-state'){soundOn=d.effects===true;$('sound').textContent=soundOn?'Effects on':'Effects off';return}
   if(d?.type==='options'){applyOptions(d.options);return}
-  if(d?.type==='pause'){paused=d.paused===true;prevTime=0;return}
-  if(d?.type!=='motion')return;
-  const r=remote[0];r.connected=true;r.control='camera';r.positionMode=true;r.calibrated=d.calibrated===true;r.tracked=d.tracked===true;r.depthEnabled=typeof d.z==='number';r.x=Number(d.x)||0;r.z=r.depthEnabled?d.z:0;
+  if(d?.type==='pause'){paused=d.paused===true;prevTime=0;if(mirrorView)mirrorPause(paused);return}
+  if(d?.type==='mirror'){if(mirrorView)mirrorPush(d.data);return}
+  if(d?.type!=='motion'||mirrorView)return;
+  const r=remote[0];r.connected=true;r.control=d.pad?'touch':'camera';r.positionMode=true;r.calibrated=d.calibrated===true;r.tracked=d.tracked===true;r.depthEnabled=typeof d.z==='number';r.x=Number(d.x)||0;r.z=r.depthEnabled?d.z:0;
   if(r.tracked&&r.calibrated)lastTracked=performance.now();
+  const two=!!d.p2&&typeof d.p2==='object';setVersus(two);
+  if(two){const q=remote[1];q.connected=true;q.control=d.p2.pad?'touch':'camera';q.positionMode=false;q.calibrated=d.p2.calibrated===true;q.tracked=d.p2.tracked===true;if(q.tracked&&q.calibrated)lastTracked2=performance.now()}
   updateLive();
-  if(nativeLive&&d.shot&&d.shot.id>r.lastId){r.lastId=d.shot.id;playerSwing(players[0],d.shot.stroke,Number(d.shot.power)||.65,Number(d.shot.age)||0,Number(d.net)||0,true)}
-  $('connections').textContent='P1 · native camera · X '+r.x.toFixed(2);
+  // `net`: the display link (added by the TV shell) plus a phone controller's own link to the computer.
+  const net=x=>(Number(d.net)||0)+(Number(x.net)||0);
+  if(nativeLive&&d.shot&&d.shot.id>r.lastId){r.lastId=d.shot.id;playerSwing(players[0],d.shot.stroke,Number(d.shot.power)||.65,Number(d.shot.age)||0,net(d.shot),true)}
+  const s2=two?d.p2.shot:null;
+  if(nativeLive&&s2&&s2.id>remote[1].lastId){remote[1].lastId=s2.id;playerSwing(players[1],s2.stroke||'auto',Number(s2.power)||.65,Number(s2.age)||0,net(s2),true)}
+  $('connections').textContent='P1 · '+(r.control==='touch'?'phone':'native camera · X '+r.x.toFixed(2))+(two?' / P2 · '+(remote[1].tracked?'phone':'offline'):'');
  });
  parent.postMessage({channel:'motion-games',type:'ready',game:'tennis'},location.origin);
+}
+// ---------------------------------------------------------------- Player 2 view (TV)
+// When a second person plays from their phone and a TV is connected, the computer runs the match and
+// posts a snapshot about 30 times a second (positions, animation clips, ball, score, Player 2's cue and
+// one-off sounds). A page opened with view=p2 renders those snapshots from Player 2's end, MIRROR_DELAY
+// behind the newest one so it can interpolate between two. Swing timing allows for that delay: the
+// computer adds it to Player 2's swing age, and Family play learns the rest of the lag per player.
+const MIRROR_DELAY=.06,ONE_SHOT=new Set(['forehand','backhand','serve','victory','defeat']);
+const r3=v=>Math.round(v*1000)/1000;
+function mirrorSnapshot(){
+ const over=state.phase==='over'&&state.winner!==null;
+ return {t:r3(state.clock),phase:state.phase,serving,scores:[...state.scores],rally:state.rally,msg:$('message').textContent,
+  over:over?{winner:state.winner,text:$('winnerText').textContent,score:$('winnerScore').textContent}:null,
+  ball:ball.visible?[r3(ball.position.x),r3(ball.position.y),r3(ball.position.z)]:null,
+  players:players.map(p=>{const a=p.actions[p.active];return [r3(p.group.position.x),r3(p.group.position.z),r3(p.group.rotation.y),p.active,a?r3(a.time):0,a?r3(a.getEffectiveTimeScale()):1]}),
+  ring:ringState(players[1]),cue:cueState(players[1]),fx:mirrorFx.splice(0)};
+}
+let snaps=[],mirrorClock=null,mirrorShown={},mirrorHud=0,mirrorHeld=false;
+function mirrorPush(s){
+ if(!s||!Array.isArray(s.players)||s.players.length!==2||!Number.isFinite(s.t))return;
+ const last=snaps[snaps.length-1];
+ if(last&&s.t<last.t){snaps=[];mirrorClock=null} // the computer started a new game page
+ snaps.push(s);if(snaps.length>60)snaps.shift();
+}
+function mirrorPause(on){mirrorHeld=on;if(on)msg('Paused on the computer');else mirrorShown.msg=null}
+const lerp=(a,b,k)=>a+(b-a)*k;
+function mirrorFrame(dt){
+ if(!snaps.length)return;
+ const newest=snaps[snaps.length-1],target=newest.t-MIRROR_DELAY;
+ // Follow the computer's clock smoothly; jump after a stall or a long gap. Never run right up to the newest
+ // snapshot, so the view keeps something to interpolate toward even when the computer's frame rate drops.
+ if(mirrorClock===null||Math.abs(target-mirrorClock)>.3)mirrorClock=target;
+ else mirrorClock=Math.min(newest.t-.015,mirrorClock+dt+(target-mirrorClock)*Math.min(1,dt*3));
+ let a=snaps[0],b=null;for(const s of snaps){if(s.t<=mirrorClock)a=s;else{b=s;break}}
+ const k=b&&b.t>a.t?clamp((mirrorClock-a.t)/(b.t-a.t),0,1):0;
+ for(const s of snaps){if(s.t>mirrorClock)break;if(s.fired)continue;s.fired=true;
+  for(const f of s.fx||[]){if(f[0]==='impact')impact(V(f[1],f[2],f[3]),f[4]);else gameSound.effect(f[0],f[1])}}
+ while(snaps.length>2&&snaps[1].t<=mirrorClock)snaps.shift();
+ state.clock=mirrorClock;state.phase=a.phase;serving=!!a.serving;state.winner=a.over?a.over.winner:null;
+ for(let i=0;i<2;i++){
+  const p=players[i],q=a.players[i],r=b?b.players[i]:q;
+  p.group.position.set(lerp(q[0],r[0],k),0,lerp(q[1],r[1],k));p.group.rotation.y=lerp(q[2],r[2],k);
+  const name=q[3],act=name&&p.actions[name];
+  if(act){
+   const one=ONE_SHOT.has(name),again=one&&name===p.active&&q[4]<(p.mirrorT??0)-.05;
+   if(name!==p.active||again)clip(p,name,one?.05:.12,one);
+   act.setEffectiveTimeScale(q[5]||1);
+   // One-shot strokes stay in step with the computer, so the racket meets the ball on screen.
+   const expect=q[4]+(mirrorClock-a.t)*(q[5]||1);
+   if(one&&Math.abs(act.time-expect)>.12)act.time=Math.max(0,expect);
+   p.mirrorT=q[4];
+  }
+  p.mixer.update(dt);
+ }
+ ball.visible=shadow.visible=!!a.ball;
+ if(a.ball){
+  const q=a.ball,r=b?.ball||q;ball.position.set(lerp(q[0],r[0],k),lerp(q[1],r[1],k),lerp(q[2],r[2],k));
+  shadow.position.set(ball.position.x,.09,ball.position.z);shadow.scale.setScalar(1+ball.position.y*.13);shadow.material.opacity=clamp(.27-ball.position.y*.025,.06,.27);
+ }
+ updateFX(dt);updateCamera(dt);applyRing(approachRing,a.ring);
+ mirrorHud+=dt;if(mirrorHud<.055)return;mirrorHud=0;
+ applyCue($('shotcue'),a.cue);
+ const score=a.scores.join()+'|'+a.rally;if(score!==mirrorShown.score){mirrorShown.score=score;state.scores=[...a.scores];state.rally=a.rally;scoreUI()}
+ if(!mirrorHeld&&a.msg!==mirrorShown.msg){mirrorShown.msg=a.msg;msg(a.msg)}
+ const over=a.over?a.over.text+'|'+a.over.score:'';
+ if(over!==mirrorShown.over){mirrorShown.over=over;$('winner').hidden=!a.over;if(a.over){$('winnerText').textContent=a.over.text;$('winnerScore').textContent=a.over.score}}
 }
 async function init(){
  meta=await fetch('./assets/animation-contact.json').then(r=>r.json());const loaded=await Promise.all(['court','player-1','player-2','ball'].map(n=>loader.loadAsync('./assets/'+n+'.glb')));
@@ -563,10 +676,14 @@ async function init(){
  shadow=new THREE.Mesh(new THREE.CircleGeometry(.23,24),new THREE.MeshBasicMaterial({color:0x20323a,transparent:true,opacity:.24,depthWrite:false}));shadow.rotation.x=-Math.PI/2;scene.add(shadow);
  marker=new THREE.Mesh(new THREE.RingGeometry(.32,.42,32),new THREE.MeshBasicMaterial({color:0xfff1a6,transparent:true,opacity:.8,side:THREE.DoubleSide,depthWrite:false}));marker.rotation.x=-Math.PI/2;marker.visible=false;scene.add(marker);
  {const g=new THREE.RingGeometry(.76,.83,48);contactRings=Array.from({length:MAX_CUES},()=>{const r=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:0x70eee3,transparent:true,opacity:.88,side:THREE.DoubleSide,depthWrite:false}));r.rotation.x=-Math.PI/2;r.visible=false;scene.add(r);return r})}
- approachRing=new THREE.Mesh(new THREE.RingGeometry(.84,1,48),new THREE.MeshBasicMaterial({color:0x7ff0e6,transparent:true,opacity:.9,side:THREE.DoubleSide,depthWrite:false,depthTest:false}));approachRing.renderOrder=10;approachRing.visible=false;scene.add(approachRing);
+ const makeRing=()=>{const r=new THREE.Mesh(new THREE.RingGeometry(.84,1,48),new THREE.MeshBasicMaterial({color:0x7ff0e6,transparent:true,opacity:.9,side:THREE.DoubleSide,depthWrite:false,depthTest:false}));r.renderOrder=10;r.visible=false;scene.add(r);return r};
+ approachRing=makeRing();approachRing2=makeRing();
+ cue2=$('shotcue').cloneNode(true);cue2.removeAttribute('id');cue2.querySelectorAll('[id]').forEach(e=>e.removeAttribute('id'));cue2.classList.add('top');cue2.hidden=true;$('game').append(cue2);
  for(let i=0;i<9;i++){const dot=new THREE.Mesh(new THREE.SphereGeometry(.10,8,6),new THREE.MeshBasicMaterial({color:0xfff2af,transparent:true,opacity:.18,depthWrite:false}));dot.visible=false;trailNodes.push(dot);scene.add(dot)}
  $('mode').value=state.mode;resetMatch();if(state.mode==='local')openLobby();scene.updateMatrixWorld(true);requestAnimationFrame(tick);
- $('mode').innerHTML='<option value="solo">Solo vs CPU</option>';state.mode='solo';$('mode').value='solo';$('paircode').textContent='Phone-hosted game';$('pairurl').textContent='Native motion controller';$('controls').textContent='Side-step to move · Swing to hit';$('connections').textContent='Pair your phone';connectNativeDisplay();
+ $('mode').innerHTML='<option value="solo">Solo vs CPU</option>';state.mode='solo';$('mode').value='solo';$('paircode').textContent='Phone-hosted game';$('pairurl').textContent='Native motion controller';$('controls').textContent='Side-step to move · Swing to hit';$('connections').textContent='Pair your phone';
+ if(mirrorView){state.mode='versus';players.forEach(p=>p.style='family');$('nativeStatus').textContent='PLAYER 2 VIEW';$('nativeStatus').classList.add('native-live');resetMatch();msg('Waiting for the match on the computer…')}
+ connectNativeDisplay();
 
  const snapshot=()=>({mode:state.mode,phase:state.phase,score:[...state.scores],hits:state.hits,misses:state.misses,rally:state.rally,players:players.map(p=>({pos:p.group.position.toArray(),clip:p.active,strike:p.strike?.kind,plan:p.plan?.kind})),ball:ball.position.toArray(),events:state.events.slice(-15),remote:remote.map(r=>({connected:r.connected,control:r.control,calibrated:r.calibrated,tracked:r.tracked,positionMode:r.positionMode,x:r.x,z:r.z})),cue:cue?{kind:cue.kind,target:cue.target.toArray(),delta:cue.delta,dist:cue.dist}:null,style:players[0].style,level:level(),clock:state.clock,owner:state.owner,serving,lag:players[0].lag,auto:players[0].auto?{kind:players[0].auto.kind,at:players[0].auto.at,swingAt:players[0].auto.swingAt,target:[players[0].auto.target.x,players[0].auto.target.z],ball:players[0].auto.ball,swung:players[0].auto.swung,stretch:players[0].auto.stretch}:null,feedback:players[0].feedback||null,latency:state.latency.slice(-10),lobby:{...lobbyState,localStarted,blocked:localBlocked()}});window.tennis=testMode?{state,players,ball,vel,stroke,step,resetMatch,ready,award,meta,renderer,camera,setMode:m=>chooseMode(m),snapshot,applyOptions,swing:(power=.65,age=0,net=0)=>playerSwing(players[0],'auto',power,age,net,true)}:{snapshot};
 }

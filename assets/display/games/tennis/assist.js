@@ -49,7 +49,9 @@ export function swingMoment(contactAt,lag){return contactAt-lag-FAMILY.minLead-D
 // Seconds of game clock when the player actually swung. ageMs comes from the phone (time since the swing's
 // peak, which can be slightly negative when a fast frame rate confirms the swing before its peak);
 // netMs is the one-way network estimate (half the TV↔phone round trip).
-export function intentTime(clock,ageMs=0,netMs=0){return clock-(clamp(Number(ageMs)||0,-200,1000)+Math.max(0,Number(netMs)||0))/1000}
+// netMs is capped: it is an RTT/2 estimate from the controller, not a measured one-way delay.
+export const MAX_NET_MS=250;
+export function intentTime(clock,ageMs=0,netMs=0){return clock-(clamp(Number(ageMs)||0,-200,1000)+clamp(Number(netMs)||0,0,MAX_NET_MS))/1000}
 
 // offset < 0 means early. Returns ok, verdict (great/good/early/late), quality 0..1 and direction -1 (early) .. 1 (late).
 export function judge(offset,win){

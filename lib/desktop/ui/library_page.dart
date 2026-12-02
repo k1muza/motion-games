@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import '../catalog.dart';
 import '../desktop_controller.dart';
 import 'desktop_theme.dart';
+import 'qr_view.dart';
+import 'settings_page.dart' show CastSection;
 
 /// Game library: the selected game's artwork fills the window; title, how-to-play, session options
 /// and Play sit together so a game can be chosen, configured and started without changing screens.
@@ -49,6 +51,8 @@ class LibraryPage extends StatelessWidget {
                           child: _GameIntro(
                             game: c.selected,
                             compact: narrow || h < 700,
+                            // Phones still to join: their codes take the place of the instructions.
+                            replacement: _waitingForPhones(c) ? _JoinCard(c: c, compact: narrow || h < 700) : null,
                           ),
                         ),
                         SizedBox(width: pad * .8),
@@ -121,7 +125,7 @@ class _CameraBadgeState extends State<_CameraBadge> {
       EngineState.starting => (Ui.warn, 'Starting motion tracking…'),
       EngineState.ready =>
         c.modelState == 'ready'
-            ? (c.settings.setupDone
+            ? (c.settings.setupDone || c.settings.p1Control == 'phone'
                   ? (Ui.good, 'Motion ready · ${c.delegate}')
                   : (Ui.warn, 'Set up your camera'))
             : c.modelState == 'error'
@@ -168,7 +172,8 @@ class _CameraBadgeState extends State<_CameraBadge> {
 class _GameIntro extends StatelessWidget {
   final DesktopGame game;
   final bool compact;
-  const _GameIntro({required this.game, required this.compact});
+  final Widget? replacement;
+  const _GameIntro({required this.game, required this.compact, this.replacement});
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
@@ -191,7 +196,7 @@ class _GameIntro extends StatelessWidget {
             ),
           ),
           child: Column(
-            key: ValueKey(game.id),
+            key: ValueKey('${game.id}${replacement != null}'),
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
@@ -236,7 +241,7 @@ class _GameIntro extends StatelessWidget {
               ],
               SizedBox(height: roomy ? 18 : 10),
               Flexible(
-                child: ConstrainedBox(
+                child: replacement ?? ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 580),
                   child: Panel(
                     padding: EdgeInsets.fromLTRB(
@@ -385,7 +390,7 @@ class SessionPanel extends StatelessWidget {
                   children: [
                     ..._options(g, s),
                     if (g.keyboardPlayer2 != null &&
-                        !(g.id == 'fight' ? s.fightCpu : s.brawlCpu)) ...[
+                        s.opponent(g.id) == 'keyboard') ...[
                       const SizedBox(height: 10),
                       Row(
                         children: [
@@ -412,6 +417,8 @@ class SessionPanel extends StatelessWidget {
                 ),
               ),
             ),
+            const SizedBox(height: 10),
+            _TvRow(c: c),
             const SizedBox(height: 10),
             _Readiness(c: c),
             const SizedBox(height: 14),
@@ -453,6 +460,31 @@ class SessionPanel extends StatelessWidget {
       selected: {value},
       onSelectionChanged: (v) => onChanged(v.first),
     );
+    final p1Phone = c.settings.p1Control == 'phone';
+    final controls = [
+      field(
+        'Player 1',
+        choice(c.settings.p1Control, const {
+          'camera': 'Camera',
+          'phone': 'Phone',
+        }, (v) => c.update((s) => s.p1Control = v)),
+      ),
+      if (p1Phone) Transform.translate(offset: const Offset(0, -8), child: _PhoneStatus(c: c, player: 0)),
+    ];
+    Widget opponent(Map<String, String> labels) {
+      final phone = c.settings.opponent(g.id) == 'phone';
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          field(
+            'Player 2',
+            choice(c.settings.opponent(g.id), labels, (v) => c.update((s) => s.setOpponent(g.id, v))),
+          ),
+          if (phone) Transform.translate(offset: const Offset(0, -8), child: _PhoneStatus(c: c, player: 1)),
+        ],
+      );
+    }
+
     final hand = field(
       'Sword / swing hand',
       choice(c.settings.rightHand, const {
@@ -462,16 +494,20 @@ class SessionPanel extends StatelessWidget {
     );
     switch (g.id) {
       case 'tennis':
+        final versus = c.settings.tennisOpponent == 'phone';
         return [
+          ...controls,
+          opponent(const {'cpu': 'Computer', 'phone': 'Phone'}),
+          if (!p1Phone)
+            field(
+              'Play style',
+              choice(c.settings.tennisStyle, const {
+                'family': 'Family',
+                'advanced': 'Advanced',
+              }, (v) => c.update((s) => s.tennisStyle = v)),
+            ),
           field(
-            'Play style',
-            choice(c.settings.tennisStyle, const {
-              'family': 'Family',
-              'advanced': 'Advanced',
-            }, (v) => c.update((s) => s.tennisStyle = v)),
-          ),
-          field(
-            'CPU level',
+            versus ? 'Timing' : 'CPU level',
             choice(c.settings.tennisLevel, const {
               'easy': 'Easy',
               'normal': 'Normal',
@@ -479,7 +515,9 @@ class SessionPanel extends StatelessWidget {
             }, (v) => c.update((s) => s.tennisLevel = v)),
           ),
           Text(
-            c.settings.tennisStyle == 'family'
+            p1Phone
+                ? 'Your player runs to the ball. Tap Swing on your phone when the ring closes on it.'
+                : c.settings.tennisStyle == 'family'
                 ? 'Family: your player runs to the ball. Swing when the ring closes on it. Either arm works.'
                 : 'Advanced: you move your player. Stand back so your hips are in view.',
             style: const TextStyle(
@@ -491,13 +529,8 @@ class SessionPanel extends StatelessWidget {
         ];
       case 'brawl':
         return [
-          field(
-            'Opponent',
-            choice(c.settings.brawlCpu, const {
-              true: 'Computer',
-              false: 'Player 2',
-            }, (v) => c.update((s) => s.brawlCpu = v)),
-          ),
+          ...controls,
+          opponent(const {'cpu': 'Computer', 'keyboard': 'Keyboard', 'phone': 'Phone'}),
           field(
             'Your fighter',
             _FighterPicker(
@@ -512,18 +545,13 @@ class SessionPanel extends StatelessWidget {
               onChanged: (v) => c.update((s) => s.brawlP2 = v),
             ),
           ),
-          hand,
+          if (!p1Phone) hand,
         ];
       default:
         return [
-          field(
-            'Opponent',
-            choice(c.settings.fightCpu, const {
-              true: 'Computer',
-              false: 'Player 2',
-            }, (v) => c.update((s) => s.fightCpu = v)),
-          ),
-          hand,
+          ...controls,
+          opponent(const {'cpu': 'Computer', 'keyboard': 'Keyboard', 'phone': 'Phone'}),
+          if (!p1Phone) hand,
         ];
     }
   }
@@ -646,6 +674,228 @@ class _PortraitButtonState extends State<_PortraitButton> {
   }
 }
 
+/// True while the selected game uses a phone for a player whose phone has not joined yet.
+bool _waitingForPhones(DesktopController c) =>
+    [0, 1].any((i) => c.usesPhone(c.selected, i) && !c.phoneConnected(i));
+
+const _playerColors = [Color(0xffff9b80), Color(0xff7fe6a8)];
+
+/// Joining as a phone controller, in the wide area beside the setup panel: one large QR code per
+/// player that uses a phone, side by side, with live status. The phone needs only its browser, on the
+/// same Wi-Fi as this computer.
+class _JoinCard extends StatelessWidget {
+  final DesktopController c;
+  final bool compact;
+  const _JoinCard({required this.c, required this.compact});
+
+  @override
+  Widget build(BuildContext context) {
+    final players = [for (final i in [0, 1]) if (c.usesPhone(c.selected, i)) i];
+    const note = TextStyle(color: Ui.soft, fontWeight: FontWeight.w700, fontSize: 14, height: 1.3);
+    final ready = c.phoneUrl(0) != null || c.phoneUrl(1) != null;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 640),
+      child: Panel(
+        padding: EdgeInsets.fromLTRB(20, compact ? 12 : 16, 20, compact ? 10 : 14),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            // The codes take what the card can give them: two side by side, scannable from a sofa.
+            // Height left for the codes after the parts shown: label, sentence (dropped when short), player
+            // badge and status under each code, and the other-address link.
+            final tileW = (box.maxWidth - 16 * (players.length - 1)) / players.length;
+            final tall = !box.maxHeight.isFinite || box.maxHeight > 330;
+            final address = ready && c.phoneAddresses.length > 1;
+            final overhead = 26 + (tall ? 62 : 6) + 38 + 10 + 8 + 24 + (address ? 40 : 0) + 12;
+            final fromHeight = box.maxHeight.isFinite ? box.maxHeight - overhead : 220.0;
+            final qr = math.min(tileW - 24, fromHeight).clamp(72.0, 220.0);
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SectionLabel('Join with your phone'),
+                if (tall || !ready) Text(
+                  ready
+                      ? 'Scan with the phone camera. Same Wi-Fi as this computer; it opens in the browser, nothing to install.'
+                      : c.phoneError.isNotEmpty
+                      ? c.phoneError
+                      : c.phoneServerStarting
+                      ? 'Starting… If Windows asks, allow Motion Games on private networks.'
+                      : 'Connect this computer to Wi-Fi or a home network.',
+                  style: note.copyWith(color: c.phoneError.isNotEmpty ? Ui.bad : Ui.soft),
+                ),
+                SizedBox(height: tall ? 14 : 4),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final (n, i) in players.indexed) ...[
+                      if (n > 0) const SizedBox(width: 16),
+                      Expanded(child: _JoinTile(c: c, player: i, qr: qr)),
+                    ],
+                  ],
+                ),
+                if (address)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: c.tryNextPhoneAddress,
+                      icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                      style: TextButton.styleFrom(foregroundColor: Ui.cyan, padding: const EdgeInsets.symmetric(horizontal: 4)),
+                      label: Text('Page not loading? Try another address (now ${c.phoneAddress})',
+                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _JoinTile extends StatelessWidget {
+  final DesktopController c;
+  final int player;
+  final double qr;
+  const _JoinTile({required this.c, required this.player, required this.qr});
+
+  @override
+  Widget build(BuildContext context) {
+    final url = c.phoneUrl(player), connected = c.phoneConnected(player), color = _playerColors[player];
+    return Column(
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(99)),
+              child: Text('PLAYER ${player + 1}',
+                  style: const TextStyle(color: Color(0xff0b2233), fontWeight: FontWeight.w900, fontSize: 13, letterSpacing: 1)),
+            ),
+            if (url != null && !connected)
+              IconButton(
+                tooltip: 'Copy link',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.link_rounded, size: 20, color: Ui.muted),
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: url));
+                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('Player ${player + 1} link copied')));
+                },
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          width: qr,
+          height: qr,
+          child: connected
+              ? DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Ui.good.withValues(alpha: .12),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Ui.good, width: 2),
+                  ),
+                  child: const Center(child: Icon(Icons.smartphone_rounded, color: Ui.good, size: 48)),
+                )
+              : url == null
+              ? DecoratedBox(
+                  decoration: BoxDecoration(color: const Color(0x14ffffff), borderRadius: BorderRadius.circular(12)),
+                  child: const Center(child: SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 3))),
+                )
+              : QrView(data: url, size: qr),
+        ),
+        const SizedBox(height: 8),
+        StatusLine(
+          color: connected ? Ui.good : Ui.warn,
+          label: connected ? 'Phone connected' : 'Waiting for phone',
+        ),
+      ],
+    );
+  }
+}
+
+/// One line under a player's choice in the setup panel: where that player's phone stands.
+class _PhoneStatus extends StatelessWidget {
+  final DesktopController c;
+  final int player;
+  const _PhoneStatus({required this.c, required this.player});
+  @override
+  Widget build(BuildContext context) {
+    final connected = c.phoneConnected(player);
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: StatusLine(
+        color: connected ? Ui.good : Ui.warn,
+        label: connected ? 'Phone connected' : 'Scan the code on the left',
+      ),
+    );
+  }
+}
+
+/// Where to play: the TV connection, reachable from game setup (the same controls as Settings › Display).
+class _TvRow extends StatelessWidget {
+  final DesktopController c;
+  const _TvRow({required this.c});
+
+  void _open(BuildContext context) => showDialog<void>(
+        context: context,
+        builder: (context) => Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: const EdgeInsets.all(40),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Panel(
+              border: Ui.line,
+              child: ListenableBuilder(
+                listenable: c,
+                builder: (context, _) => SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      CastSection(c: c),
+                      const SizedBox(height: 12),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Done')),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final needed = c.selected.id == 'tennis' && c.usesPhone(c.selected, 1);
+    final String label;
+    if (c.tvReady) {
+      label = needed ? 'TV: Player 2’s view' : 'TV: ${c.tvName}';
+    } else {
+      label = needed ? 'No TV · one shared screen' : 'No TV connected';
+    }
+    return Row(
+      children: [
+        Icon(c.tvReady ? Icons.cast_connected_rounded : Icons.cast_rounded, size: 18, color: c.tvReady ? Ui.good : Ui.muted),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(label, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Ui.muted, fontWeight: FontWeight.w700, fontSize: 13)),
+        ),
+        TextButton(
+          onPressed: () => _open(context),
+          style: TextButton.styleFrom(foregroundColor: Ui.cyan, minimumSize: const Size(0, 32)),
+          child: Text(c.tvReady ? 'TV settings' : 'Cast to TV', style: const TextStyle(fontWeight: FontWeight.w800)),
+        ),
+      ],
+    );
+  }
+}
+
 class _Readiness extends StatelessWidget {
   final DesktopController c;
   const _Readiness({required this.c});
@@ -672,16 +922,21 @@ class _Readiness extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        StatusLine(
-          color: c.settings.setupDone ? Ui.good : Ui.warn,
-          label: c.settings.setupDone
-              ? 'Camera set up'
-              : 'Camera setup recommended',
-        ),
-        const SizedBox(height: 8),
+        // Phone players' status sits under their choice above; only the camera needs a line here.
+        if (!c.usesPhone(c.selected, 0)) ...[
+          StatusLine(
+            color: c.settings.setupDone ? Ui.good : Ui.warn,
+            label: c.settings.setupDone
+                ? 'Camera set up'
+                : 'Camera setup recommended',
+          ),
+          const SizedBox(height: 8),
+        ],
         StatusLine(
           color: Ui.cyan,
-          label: c.tvReady
+          label: c.tvReady && c.selected.id == 'tennis' && c.usesPhone(c.selected, 1)
+              ? 'Plays here · Player 2 view on ${c.tvName}'
+              : c.tvReady
               ? 'Plays on ${c.tvName}'
               : display != null
               ? 'Plays on ${display.name.isNotEmpty ? display.name : 'Display ${display.index}'}'

@@ -21,7 +21,9 @@ const hostSession = Math.random().toString(16).slice(2) + Date.now().toString(16
 // ---------------------------------------------------------------- Game display (shared with the TV)
 const display = createDisplay({frame, send: m => { if (m.type === 'telemetry') toShell({type: 'telemetry', data: m.data}); },
   onReady: g => { gameReady = true; hookGameKeys(); toShell({type: 'gameReady', game: g}); sendPause(); },
-  onWait: () => {}, query: () => gameQuery, syncDeliver: true});
+  onWait: () => {}, query: () => gameQuery, syncDeliver: true,
+  // Smash Tennis snapshots for a TV showing the match from Player 2's end (relayed by Flutter).
+  onMirror: data => toShell({type: 'mirror', data})});
 let gameQuery = params.get('quality') || '';
 display.connected();
 function hookGameKeys() {
@@ -121,16 +123,46 @@ function calibrate(delayMs) { pose.calibrate(delayMs); live = false; calibrateUn
 
 function onMotion(d) {
   if (!game || view !== 'play') return;
-  const p = d.packet;
+  const {shot, ...p} = d.packet;
   live = p.tracked && p.calibrated;
-  const packet = {type: 'motion', game, revision, ...p};
-  if (gameHasDepth && typeof d.z === 'number') packet.z = d.z;
-  if (paused) { packet.tracked = false; delete packet.shot; }
-  toGame(packet);
+  pose1 = p;
+  if (gameHasDepth && typeof d.z === 'number') pose1.z = d.z;
+  // With a phone controller for Player 1 the camera does not drive the game.
+  if (padPlayers[0]) return;
+  sendMotion(shot ? {shot} : {});
   deliverLag.push(abs() - d.t);
   if (deliverLag.length > 120) deliverLag.shift();
 }
 let gameHasDepth = false;
+
+// ---------------------------------------------------------------- Phone controllers
+// A player can use a browser phone controller (touch) instead of the webcam: Player 2 always, Player 1
+// optionally. Flutter forwards each phone's held movement and guard, and each tap as a shot. A phone
+// player is "tracked" while their phone is connected; Player 2's presence (`p2`) replaces the CPU.
+let pose1 = {tracked: false, calibrated: false, x: 0};
+let padPlayers = [false, false];
+const padState = [0, 1].map(() => ({connected: false, move: 'neutral', guard: false}));
+function padPacket(i, shot) {
+  const s = padState[i];
+  return {tracked: s.connected, calibrated: s.connected, pad: true, x: 0, move: s.move, guard: s.connected && s.guard, ...(shot ? {shot} : {})};
+}
+function sendMotion({shot = null, shot2 = null} = {}) {
+  const packet = {type: 'motion', game, revision, ...(padPlayers[0] ? padPacket(0, shot) : {...pose1, ...(shot ? {shot} : {})})};
+  if (padPlayers[1]) packet.p2 = padPacket(1, shot2);
+  if (paused) {
+    packet.tracked = false; delete packet.shot;
+    if (packet.p2) { packet.p2.tracked = false; delete packet.p2.shot; }
+  }
+  toGame(packet);
+}
+function onPad(m) {
+  const i = m.player;
+  if (i !== 0 && i !== 1) return;
+  Object.assign(padState[i], {connected: m.connected === true, move: ['advance', 'retreat'].includes(m.move) ? m.move : 'neutral', guard: m.guard === true});
+  if (!game || view !== 'play' || !padPlayers[i]) return;
+  const shot = m.shot && typeof m.shot === 'object' ? m.shot : null;
+  sendMotion(i === 0 ? {shot} : {shot2: shot});
+}
 
 // ---------------------------------------------------------------- Camera
 let stream = null, cameraId = null, cameraWanted = false, restartTimer = 0, cameraGen = 0;
@@ -286,11 +318,16 @@ function setPaused(value, reason) {
   $('pause').hidden = !paused;
   if (reason) $('pauseText').textContent = reason; else $('pauseText').textContent = 'Take a breather. Press Esc or choose Resume when you are ready.';
   sendPause();
-  display.audio.setActive(!paused);
+  applyAudioActive();
   if (paused) $('resume').focus(); else focusGame();
   toShell({type: 'paused', paused});
   updateBanner();
 }
+// One audio renderer per session: while a TV showing Player 2's view has working audio, it plays the
+// match's sound and this page stays silent (the TV falls back to here if its audio cannot start).
+let audioOnTv = false;
+function applyAudioActive() { display.audio.setActive(!paused && !audioOnTv && !document.hidden); }
+document.addEventListener('visibilitychange', applyAudioActive);
 function focusGame() { if (!remote) try { frame.contentWindow.focus(); } catch {} }
 $('resume').onclick = () => setPaused(false);
 $('restart').onclick = () => { toGame({type: 'restart', game, revision}); setPaused(false); };
@@ -351,6 +388,9 @@ function updateHud() {
 }
 
 // ---------------------------------------------------------------- Views and commands from the shell
+// Without a camera driving the game, phone players' state is re-sent a few times a second: the display
+// treats input that stops arriving as stale and pauses.
+setInterval(() => { if (game && view === 'play' && padPlayers.some(Boolean) && (padPlayers[0] || !pose1.tracked)) sendMotion(); }, 250);
 function setView(v) {
   view = v; body.dataset.view = v;
   if (v !== 'play') { $('pause').hidden = true; $('fault').hidden = true; paused = false; }
@@ -375,6 +415,8 @@ function play(g, options, opts = {}) {
   game = g; gameReady = remote; paused = false; $('pause').hidden = true;
   if (remote) toShell({type: 'gameReady', game: g});
   gameHasDepth = !!opts.depth;
+  padPlayers = Array.isArray(opts.pads) ? [opts.pads[0] === true, opts.pads[1] === true] : [false, false];
+  pose1 = {tracked: false, calibrated: false, x: 0};
   revision++; deliverGame();
   // After the game packet: a new host session makes display-core drop options stored before it.
   if (options) toGame({type: 'options', game: g, options});
@@ -383,7 +425,8 @@ function play(g, options, opts = {}) {
 }
 function exitGame() {
   if (game) toGame({type: 'game', game: null, revision: ++revision, hostSession});
-  game = null; gameReady = false; paused = false; remote = false; body.dataset.remote = 'off';
+  game = null; gameReady = false; paused = false; remote = false; body.dataset.remote = 'off'; padPlayers = [false, false];
+  audioOnTv = false; applyAudioActive();
   setView(view === 'play' ? 'idle' : view);
 }
 function handle(m) {
@@ -401,6 +444,8 @@ function handle(m) {
     case 'pause': setPaused(m.paused === true, m.reason); break;
     case 'restart': if (game) toGame({type: 'restart', game, revision}); break;
     case 'audio': display.activate(); break;
+    case 'pad': onPad(m); break;
+    case 'audioOwner': audioOnTv = m.tv === true; applyAudioActive(); break;
   }
 }
 native?.addEventListener('message', e => handle(e.data));

@@ -39,6 +39,8 @@ Install the locally signed APK, start the display server, open its local address
     node --test tools/tennis_assist.test.mjs
     node tools/tennis_playtest.mjs     # needs: npm i --no-save playwright-core
     node tools/duel_test.mjs           # same dependency; two-player duel in Little Knights and Brawl
+    node tools/tennis_versus_test.mjs  # same dependency; phone Player 2 in Smash Tennis and the TV's Player 2 view
+    node tools/pad_test.mjs            # same dependency; the browser phone controller page
 
 Browser tests use simulated pose messages. Actual phone latency and TV compatibility need hardware testing. The current LAN connection uses HTTP, and TV wake lock remains unresolved. Release builds use a development signing key until production signing is configured.
 

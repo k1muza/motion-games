@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0b2233">
+<title>Motion Games controller</title>
+<style>
+@font-face{font-family:Nunito;src:url(/fonts/Nunito.ttf)}
+:root{--bg:#0b2233;--panel:#12324a;--line:#ffffff22;--text:#f4fbff;--muted:#a9c4d4;--accent:#ff9b80;--accent-ink:#3a130a;--go:#7dffa6}
+:root[data-player="2"]{--accent:#7fe6a8;--accent-ink:#0b3320}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:Nunito,system-ui,sans-serif;overflow:hidden;touch-action:none;overscroll-behavior:none}
+body{display:flex;flex-direction:column;padding:max(10px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));gap:10px}
+header{display:flex;align-items:center;gap:10px;min-height:44px}
+.badge{background:var(--accent);color:var(--accent-ink);font-weight:900;border-radius:999px;padding:6px 12px;font-size:14px;letter-spacing:.06em;white-space:nowrap}
+.title{flex:1;min-width:0}
+.title strong{display:block;font-size:17px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.title small{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:13px;font-weight:700}
+.dot{width:9px;height:9px;border-radius:50%;background:#ff6b6b;flex:none}
+.dot.on{background:var(--go)}
+#full{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:9px 12px;font:inherit;font-weight:800;font-size:13px}
+#note{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 14px;text-align:center;font-weight:800;color:var(--muted);font-size:15px}
+#note[hidden]{display:none}
+#pad{flex:1;display:flex;gap:12px;min-height:0}
+.group{display:flex;gap:12px;flex:1;min-width:0;min-height:0}
+.col{flex-direction:column}
+button.key{flex:1;min-width:0;min-height:0;border:2px solid var(--line);border-radius:22px;background:var(--panel);color:var(--text);font:inherit;font-weight:900;font-size:clamp(16px,4.5vmin,28px);letter-spacing:.04em;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;touch-action:none;transition:transform .06s,background .06s}
+button.key small{font-size:.55em;font-weight:800;color:var(--muted);letter-spacing:.02em}
+button.key.primary{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+button.key.primary small{color:var(--accent-ink);opacity:.75}
+button.key.down{transform:scale(.96);background:#ffffff;color:#0b2233}
+button.key:disabled{opacity:.4}
+#swing{font-size:clamp(34px,12vmin,76px)}
+#feedback{position:fixed;left:50%;top:38%;transform:translate(-50%,-50%) scale(.9);font-size:clamp(34px,11vmin,70px);font-weight:950;letter-spacing:.04em;pointer-events:none;opacity:0;text-shadow:0 4px 24px #000a;transition:opacity .15s,transform .15s;white-space:nowrap}
+#feedback.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+#feedback[data-kind=great]{color:#fff3a6}#feedback[data-kind=good]{color:#b6ffcf}#feedback[data-kind=early],#feedback[data-kind=late],#feedback[data-kind=miss]{color:#ffb4a6}
+@media (orientation:portrait){#pad.fight{flex-direction:column}}
+</style>
+</head>
+<body>
+<header>
+  <span class="badge" id="badge">PLAYER</span>
+  <div class="title"><strong id="game">Motion Games</strong><small><span class="dot" id="dot"></span><span id="status">Connecting…</span></small></div>
+  <button id="full" type="button">Full screen</button>
+</header>
+<div id="note">Connecting to the computer…</div>
+<main id="pad"></main>
+<div id="feedback"></div>
+<script type="module">
+const $=id=>document.getElementById(id);
+const token=new URLSearchParams(location.search).get('k')||'';
+let socket=null,retry=0,linked=false,state={},rtt=null;
+const held={move:new Map(),guard:new Set()};
+function send(m){if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify(m))}
+function vibrate(ms){try{navigator.vibrate?.(ms)}catch{}}
+
+// ------------------------------------------------------------ input
+function sendInput(){
+ // The most recently pressed movement button wins while several are held.
+ const moves=[...held.move.values()];
+ send({type:'input',move:moves.length?moves[moves.length-1]:'neutral',guard:held.guard.size>0});
+}
+function hold(btn,onDown,onUp){
+ btn.addEventListener('pointerdown',e=>{e.preventDefault();try{btn.setPointerCapture(e.pointerId)}catch{}btn.classList.add('down');vibrate(12);onDown(e.pointerId)});
+ const up=e=>{btn.classList.remove('down');onUp(e.pointerId)};
+ btn.addEventListener('pointerup',up);btn.addEventListener('pointercancel',up);btn.addEventListener('lostpointercapture',up);
+}
+function tap(btn,action,power=.7){
+ btn.addEventListener('pointerdown',e=>{e.preventDefault();btn.classList.add('down');vibrate(18);send({type:'action',action,power})});
+ const up=()=>btn.classList.remove('down');
+ btn.addEventListener('pointerup',up);btn.addEventListener('pointercancel',up);btn.addEventListener('pointerleave',up);
+}
+function key(label,hint,cls=''){const b=document.createElement('button');b.type='button';b.className='key '+cls;b.innerHTML='';b.append(label);if(hint){const s=document.createElement('small');s.textContent=hint;b.append(s)}return b}
+function moveKey(label,hint,move){const b=key(label,hint);hold(b,id=>{held.move.set(id,move);sendInput()},id=>{if(held.move.delete(id))sendInput()});return b}
+function guardKey(label,hint){const b=key(label,hint);hold(b,id=>{held.guard.add(id);sendInput()},id=>{if(held.guard.delete(id))sendInput()});return b}
+function actionKey(label,hint,action,cls=''){const b=key(label,hint,cls);tap(b,action);return b}
+function group(children,col=false){const g=document.createElement('div');g.className='group'+(col?' col':'');g.append(...children);return g}
+
+let layoutFor=null;
+const slot=()=>(state.player||1)-1;
+const inUse=()=>!Array.isArray(state.inUse)||state.inUse[slot()]!==false;
+function layout(){
+ const game=inUse()?state.game||'':'',player=state.player||2;
+ if(layoutFor===game+player)return;layoutFor=game+player;
+ held.move.clear();held.guard.clear();sendInput();
+ const pad=$('pad');pad.replaceChildren();pad.className=game==='tennis'?'tennis':'fight';
+ if(game==='tennis'){
+  const b=actionKey('SWING','Tap when the ring closes on the ball','swing','primary');b.id='swing';pad.append(b);return;
+ }
+ if(!game)return;
+ // Player 1 starts on the left facing right, Player 2 on the right facing left, so the arrows match the screen.
+ const p1=player===1;
+ const adv=moveKey(p1?'ADVANCE ▶':'◀ ADVANCE','hold','advance'),ret=moveKey(p1?'◀ BACK':'BACK ▶','hold','retreat');
+ const moves=group(p1?[ret,adv]:[adv,ret]);
+ if(game==='brawl'){
+  pad.append(moves,group([group([actionKey('PUNCH','','punchA','primary'),actionKey('UPPERCUT','','punchB','primary')],true),group([actionKey('KICK','','kick','primary'),guardKey('GUARD','hold'),actionKey('DODGE','','dodge')],true)]));
+ }else{
+  pad.append(moves,group([guardKey('SHIELD','hold'),actionKey('ATTACK','','attack','primary')],true));
+ }
+}
+
+// ------------------------------------------------------------ status
+let fbTimer=0;
+function feedback(kind){
+ const el=$('feedback');el.textContent={great:'GREAT!',good:'NICE!',early:'TOO EARLY',late:'TOO LATE',miss:'MISSED'}[kind]||'';if(!el.textContent)return;
+ el.dataset.kind=kind;el.classList.add('show');clearTimeout(fbTimer);fbTimer=setTimeout(()=>el.classList.remove('show'),900);
+ vibrate(kind==='great'?[30,40,30]:kind==='good'?25:[60]);
+}
+function render(){
+ const player=state.player||'';
+ document.documentElement.dataset.player=String(player);
+ $('badge').textContent=player?'PLAYER '+player:'PLAYER';
+ $('game').textContent=state.title||'Motion Games';
+ $('dot').classList.toggle('on',linked);
+ const screen=(state.screens||[])[slot()],using=inUse();
+ $('status').textContent=!linked?'Reconnecting…':state.playing&&using?(screen==='tv'?'Playing · watch the TV':'Playing · watch the computer'):'Connected';
+ const note=$('note');
+ const text=!linked?'Lost the connection to the computer. Retrying…':!state.game?'Waiting for a game to be chosen on the computer.'
+  :!using?(player===1?'Player 1 uses the camera in this game. Choose Phone for Player 1 on the computer to use this phone.':'Player 2 is not set to Phone in this game. Choose Phone as the opponent on the computer.')
+  :!state.playing?'Ready. The match starts when Play is pressed on the computer.':'';
+ note.textContent=text;note.hidden=!text;
+ layout();
+ for(const b of document.querySelectorAll('button.key'))b.disabled=!linked;
+}
+
+// ------------------------------------------------------------ connection
+function connect(){
+ clearTimeout(retry);
+ const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/pad-stream?k='+encodeURIComponent(token));socket=ws;
+ ws.onopen=()=>{if(socket!==ws)return;linked=true;send({type:'ping',t:performance.now()});sendInput();render()};
+ ws.onmessage=e=>{if(socket!==ws)return;let m;try{m=JSON.parse(e.data)}catch{return}
+  if(m.type==='state'){state=m;render()}
+  else if(m.type==='pong'&&Number.isFinite(m.t)){rtt=Math.round(performance.now()-m.t);send({type:'rtt',ms:rtt})}
+  else if(m.type==='feedback')feedback(m.verdict)
+  else if(m.type==='replaced'){socket=null;linked=false;ws.close();$('note').hidden=false;$('note').textContent='This player is now controlled from another phone. Reload to take over.';$('dot').classList.remove('on');for(const b of document.querySelectorAll('button.key'))b.disabled=true}};
+ ws.onclose=()=>{if(socket!==ws)return;linked=false;render();retry=setTimeout(connect,1500)};
+}
+// Heartbeat: keeps held buttons alive on the computer and measures the network delay for swing timing.
+setInterval(()=>{if(linked){send({type:'ping',t:performance.now()});sendInput()}},500);
+// A locked or backgrounded phone releases everything it was holding.
+document.addEventListener('visibilitychange',()=>{if(document.hidden){held.move.clear();held.guard.clear();sendInput();document.querySelectorAll('.down').forEach(b=>b.classList.remove('down'))}});
+addEventListener('contextmenu',e=>e.preventDefault());
+
+const root=document.documentElement;
+if(!(root.requestFullscreen||root.webkitRequestFullscreen))$('full').hidden=true;
+$('full').onclick=()=>{const full=document.fullscreenElement||document.webkitFullscreenElement;if(full)(document.exitFullscreen||document.webkitExitFullscreen).call(document);else{const r=(root.requestFullscreen||root.webkitRequestFullscreen).call(root);r?.then?.(()=>screen.orientation?.lock?.(state.game==='tennis'?'portrait':'landscape').catch(()=>{})).catch?.(()=>{})}};
+if(!token){$('note').textContent='This link is missing its player code. Scan the QR code on the computer again.'}else{render();connect()}
+</script>
+</body>
+</html>
