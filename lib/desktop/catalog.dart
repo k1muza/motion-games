@@ -69,6 +69,20 @@ final desktopGames = <DesktopGame>[
       ControlHint(Icons.directions_walk_rounded, 'Advanced play', 'Side-step to move and step toward the camera to approach the net (full body in view).'),
     ],
   ),
+  DesktopGame(
+    info: gameById('bowling'),
+    banner: 'assets/images/banner_bowling.jpg',
+    card: 'assets/images/card_bowling.png',
+    genre: 'Family bowling',
+    accent: const Color(0xffffc66d),
+    framing: 'Shoulders, hips and swinging arm',
+    tags: const ['Take turns', '1–4 bowlers', 'Bumpers for little ones'],
+    controls: const [
+      ControlHint(Icons.swap_horiz_rounded, 'Line up', 'Side-step to move your bowler across the lane.'),
+      ControlHint(Icons.sports_baseball, 'Bowl', 'Swing your arm forward gently. A bigger swing rolls the ball harder. Camera swing detection is experimental.'),
+      ControlHint(Icons.smartphone_rounded, 'Or use a phone', 'Choose Phone for Player 1 to aim, set power and hook, then tap BOWL.'),
+    ],
+  ),
 ];
 
 DesktopGame desktopGameById(String id) => desktopGames.firstWhere((g) => g.id == id, orElse: () => desktopGames.first);
