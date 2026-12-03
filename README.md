@@ -1,6 +1,6 @@
 # Motion Games
 
-An offline motion-gaming platform with Smash Tennis, Little Knights and KayKit Brawl, from one Flutter codebase:
+An offline motion-gaming platform with Smash Tennis, Little Knights and Sunset Strike, from one Flutter codebase:
 
 - **Android**: the phone is the camera and controller; games play on a TV browser display (native CameraX/MediaPipe pose tracking).
 - **Windows**: the computer's webcam is the controller and games play directly on the computer, in a window, full screen or on a TV connected over HDMI. See [Windows desktop](docs/WINDOWS-DESKTOP.md).
@@ -27,7 +27,7 @@ Players need Windows 10/11 x64, a webcam and the Microsoft Edge WebView2 Runtime
 
 ## Play (Android + TV)
 
-Install the locally signed APK, start the display server, open its local address on the TV/computer on the same private, trusted Wi-Fi network; it connects automatically, with no pairing code, and shows a waiting screen until you pick a game on the phone. Enable the camera, place the phone on a stand and step back. Smash Tennis defaults to Family play: your player runs to the ball and you swing when the ring closes on it; switch to Advanced on the motion page for manual movement ([details](docs/FAMILY-TENNIS.md)). All three games support solo against CPU; Little Knights and KayKit Brawl also support a same-camera duel: turn on **Two players** on the motion page and both people play in front of the one phone camera (left person = player 1, right person = player 2). Little Knights and KayKit Brawl also support a second keyboard-controlled opponent. Brawl supports selectable fighters, camera-based punching and guarding, and dedicated touch punch/uppercut/kick/dodge controls. Camera kicks are not implemented.
+Install the locally signed APK, start the display server, open its local address on the TV/computer on the same private, trusted Wi-Fi network; it connects automatically, with no pairing code, and shows a waiting screen until you pick a game on the phone. Enable the camera, place the phone on a stand and step back. Smash Tennis defaults to Family play: your player runs to the ball and you swing when the ring closes on it; switch to Advanced on the motion page for manual movement ([details](docs/FAMILY-TENNIS.md)). Tennis and Little Knights support solo against CPU. Little Knights also supports a same-camera duel: turn on **Two players** on the motion page and both people play in front of the one phone camera (left person = player 1, right person = player 2). Little Knights also supports a second keyboard-controlled opponent. Sunset Strike supports 1–4 local turn-taking bowlers, selectable Muku/Jemima, assisted and Pro modes, touch aiming and experimental camera swing control.
 
 ## Development
 
@@ -43,6 +43,7 @@ Install the locally signed APK, start the display server, open its local address
     node tools/pad_test.mjs            # same dependency; the browser phone controller page
     node --test tools/game_audio_test.mjs
     node tools/tennis_audio_check.mjs  # same dependency; tennis audio decoding, timing and frame pacing
+    node tools/bowling_audio_check.mjs # same dependency; bowling audio decoding and real throws
 
 Browser tests use simulated pose messages. Actual phone latency and TV compatibility need hardware testing. The current LAN connection uses HTTP, and TV wake lock remains unresolved. Release builds use a development signing key until production signing is configured.
 
@@ -54,6 +55,6 @@ Use Cast to TV to discover a compatible receiver and launch DashCast, which open
 
 ## Game audio
 
-All games and the TV home screen have offline background music and event-driven sound effects; Brawl uses sampled audio and battle tracks. Use Enable sound on the TV if autoplay is blocked. Music and effects can be adjusted independently. See [audio design](docs/AUDIO.md).
+All games and the TV home screen have offline background music and event-driven sound effects; Sunset Strike has its own adaptive score and recorded lane, pin and crowd sounds. Use Enable sound on the TV if autoplay is blocked. Music and effects can be adjusted independently. See [audio design](docs/AUDIO.md).
 
-Smash Tennis has an original adaptive score in two directions, with human crowd reactions and a sparse host. Nobody has listened to it yet. Compare the directions in the [Tennis Audio Lab](tools/audio_lab/README.md), then follow the playtest steps in [the direction document](docs/audio/RESEARCH_AND_DIRECTION.md) before choosing one.
+Smash Tennis has an original adaptive score in two directions, with human crowd reactions and a sparse host. Nobody has listened to it yet. Compare the directions in the [Tennis Audio Lab](tools/audio_lab/README.md), then follow the playtest steps in [the direction document](docs/audio/RESEARCH_AND_DIRECTION.md) before choosing one. Nobody has listened to Sunset Strike's lounge score, recorded lane and pins, friends-and-family crowd or host yet either; see [bowling audio](docs/audio/BOWLING.md).

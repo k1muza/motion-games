@@ -26,3 +26,12 @@ Full per-file provenance, edits and caveats: [audio asset register](../../../doc
 - **tennis/beach/, tennis/broadcast/**: original music written for this game (motifs, harmony and arrangements in `tools/audio_lab/compose/scores.py`), rendered with the GeneralUser GS v2.0.3 SoundFont by S. Christian Collins, whose licence permits commercial music made with it.
 - **tennis/crowd/**: edited excerpts of CC0 recordings from Freesound by huubjeroen (ATP tennis crowd, #114052), craigsmith (#479967), kywr (#241985), ShangusBurger / Shane Vincent, GameSoundCon 2024 walla sessions (#764255, #764259, #764274, #764320), SoundsExciting (#365132), CosminPa (#445284), makosan (#135191), pluralz (#735578), noah0189 (#264499), phmiller42 (#124996) and kyles (#452483).
 - **tennis/host/**: **Announcer voice performed by Aimee Smith (aimeesmithva.com), from "Announcer Voice Pack (Sports, Female)" and "Announcer Voice Pack (General Phrases, Female)" by WinterWalrus on OpenGameArt, licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Edited: trimmed, levelled, high-passed; the `arena` set adds a synthetic reverb.** This attribution is required wherever the game is distributed.
+
+## Sunset Strike score, effects, crowd and host (sounds/bowling/)
+
+Full per-file provenance and edits: [audio asset register](../../../docs/audio/ASSET_REGISTER.md). Checked 2026-12-03.
+
+- **bowling/lounge/**: original music written for this game (`tools/audio_lab/compose/bowling_score.py`), rendered with the GeneralUser GS v2.0.3 SoundFont by S. Christian Collins.
+- **bowling/sfx/**: edited excerpts of CC0 recordings from Freesound by CHallSmith (#870830), driftworks (#128969), SquirmTheVerm (#260778), Yarmonics (#441856), ZusIsKing (#766871), Bruce Burbank (#151204), Rvgerxini (#499788) and felix.blume (#684422).
+- **bowling/crowd/**: edited excerpts of CC0 recordings from Freesound by qubodup (#184416), HowardV (#264377), Robo9418 (#863035), Breviceps (#462362), kyles (#450392), IENBA (#488472) and alexanderdanner (#389592).
+- **bowling/host/**: **Announcer voice performed by Aimee Smith (aimeesmithva.com), from "Announcer Voice Pack (Sports, Female)" and "Announcer Voice Pack (General Phrases, Female)" by WinterWalrus on OpenGameArt, licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Edited: trimmed, levelled, high-passed.** This attribution is required wherever the game is distributed.

@@ -408,7 +408,7 @@ class DisplayServer extends ChangeNotifier {
       final path=r.uri.path=='/'?'/index.html':r.uri.path=='/pad'&&pads!=null?'/pad.html':r.uri.path;
       final bytes=_assets[path];
       if(bytes==null){r.response.statusCode=404;await r.response.close();return;}
-      final mime=path.endsWith('.js')?'text/javascript':path.endsWith('.html')?'text/html':path.endsWith('.css')?'text/css':path.endsWith('.json')?'application/json':path.endsWith('.glb')?'model/gltf-binary':path.endsWith('.png')?'image/png':path.endsWith('.jpg')?'image/jpeg':path.endsWith('.ttf')?'font/ttf':path.endsWith('.ogg')?'audio/ogg':path.endsWith('.mp3')?'audio/mpeg':path.endsWith('.wav')?'audio/wav':'application/octet-stream';
+      final mime=(path.endsWith('.js')||path.endsWith('.mjs'))?'text/javascript':path.endsWith('.html')?'text/html':path.endsWith('.css')?'text/css':path.endsWith('.json')?'application/json':path.endsWith('.glb')?'model/gltf-binary':path.endsWith('.png')?'image/png':path.endsWith('.jpg')?'image/jpeg':path.endsWith('.ttf')?'font/ttf':path.endsWith('.ogg')?'audio/ogg':path.endsWith('.mp3')?'audio/mpeg':path.endsWith('.wav')?'audio/wav':'application/octet-stream';
       r.response.headers.set('Content-Type',mime);
       r.response.headers.set('Cache-Control','no-cache');
       r.response.contentLength=bytes.lengthInBytes;
@@ -420,10 +420,10 @@ class DisplayServer extends ChangeNotifier {
   /// [swingAge] is how long ago (ms) the swing actually happened on the phone, so the display can judge timing.
   /// [p2] is the second player in a same-camera duel. Its presence (even untracked) tells the game
   /// that player 2 is camera-controlled; omit it for one-player input.
-  void motion({required bool tracked,required bool calibrated,required double x,double? z,double? swing,int swingAge=0,String stroke='auto',bool guard=false,
+  void motion({required bool tracked,required bool calibrated,required double x,double? z,double? swing,int swingAge=0,String stroke='auto',bool guard=false,Map<String,double>? bowling,
       ({bool tracked,bool calibrated,double x,double? swing,int swingAge,bool guard})? p2}) {
     final second = p2 == null ? null : {'tracked':p2.tracked,'calibrated':p2.calibrated,'x':p2.x,'guard':p2.tracked&&p2.calibrated&&p2.guard};
-    _latest={'type':'motion','tracked':tracked,'calibrated':calibrated,'x':x,'z':?z,'guard':tracked&&calibrated&&guard,'p2':?second,'game':game,'revision':revision};
+    _latest={'type':'motion','tracked':tracked,'calibrated':calibrated,'x':x,'z':?z,'guard':tracked&&calibrated&&guard,'p2':?second,if(bowling!=null&&game=='bowling')'bowling':bowling,'game':game,'revision':revision};
     final packet={..._latest,if(swing!=null && tracked && calibrated) 'shot':{'id':++_id,'power':swing,'stroke':stroke,'age':swingAge},
       if(second!=null) 'p2':{...second,if(p2!.swing!=null && p2.tracked && p2.calibrated) 'shot':{'id':++_id,'power':p2.swing,'stroke':'auto','age':p2.swingAge}}};
     _send(packet);
@@ -475,7 +475,7 @@ class DisplayServer extends ChangeNotifier {
     return _send({'type':'restart','game':game,'revision':revision});
   }
   void selectGame(String id, {String? view}) {
-    if (!['tennis','fight','brawl'].contains(id)||(gameSelected&&id==game&&view==this.view)) return;
+    if (!['tennis','fight','bowling'].contains(id)||(gameSelected&&id==game&&view==this.view)) return;
     game=id;gameSelected=true;revision++;_paused=false;this.view=view;
     _latest={'type':'motion','tracked':false,'calibrated':false,'x':0,'guard':false,'game':game,'revision':revision};
     _send(selection);_send(_latest);

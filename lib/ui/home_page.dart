@@ -10,8 +10,8 @@ import 'theme.dart';
 import 'touch_page.dart';
 
 /// Artwork for the home screen, keyed by game id.
-const _cardArt = {'tennis': 'assets/images/card_tennis.png', 'fight': 'assets/images/card_fight.png', 'brawl': 'assets/images/card_brawl.png'};
-const _bannerArt = {'tennis': 'assets/images/banner_tennis.jpg', 'fight': 'assets/images/banner_fight.jpg', 'brawl': 'assets/images/banner_brawl.jpg'};
+const _cardArt = {'tennis': 'assets/images/card_tennis.png', 'fight': 'assets/images/card_fight.png', 'bowling': 'assets/images/card_bowling.png'};
+const _bannerArt = {'tennis': 'assets/images/banner_tennis.jpg', 'fight': 'assets/images/banner_fight.jpg', 'bowling': 'assets/images/banner_bowling.jpg'};
 const _sheetColor = Color(0xff0a1f3d);
 const _glowBlue = Color(0xff38bdf8);
 
@@ -63,16 +63,14 @@ class _HomePageState extends State<HomePage> {
             _PlayersPicker(c: c),
             const SizedBox(height: 14),
           ],
-          if (c.game.id == 'brawl') ...[
+          if (c.game.id == 'bowling') ...[
             ListenableBuilder(listenable:c,builder:(_,_)=>Column(children:[
-              for (final player in [1,2]) DropdownButtonFormField<String>(
-                initialValue: player == 1 ? c.brawlP1 : c.brawlP2,
-                decoration: InputDecoration(labelText:'Player $player fighter'),
-                items: AppController.brawlFighters.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),
-                onChanged:(v)=>player==1?c.setBrawlOptions(player1:v):c.setBrawlOptions(player2:v),
-              ),
-              // With two players on the camera there is no CPU opponent to choose.
-              if (!c.duel) SwitchListTile(title:const Text('CPU opponent'),value:c.brawlCpu,onChanged:(v)=>c.setBrawlOptions(cpu:v)),
+              DropdownButtonFormField<int>(initialValue:c.bowlingPlayers,decoration:const InputDecoration(labelText:'Players'),items:[for(final n in [1,2,3,4]) DropdownMenuItem(value:n,child:Text('$n'))],onChanged:(v)=>c.setBowlingOptions(players:v)),
+              DropdownButtonFormField<int>(initialValue:c.bowlingFrames,decoration:const InputDecoration(labelText:'Frames'),items:const [DropdownMenuItem(value:3,child:Text('3 · Quick game')),DropdownMenuItem(value:10,child:Text('10 · Full game'))],onChanged:(v)=>c.setBowlingOptions(frames:v)),
+              for(var i=0;i<c.bowlingPlayers;i++) ...[
+                DropdownButtonFormField<String>(key:ValueKey('bowler-$i'),initialValue:c.bowlingCharacters[i],decoration:InputDecoration(labelText:'Player ${i+1} bowler'),items:const [DropdownMenuItem(value:'muku',child:Text('Muku')),DropdownMenuItem(value:'jemima',child:Text('Jemima'))],onChanged:(v)=>c.setBowlingOptions(player:i,character:v)),
+                DropdownButtonFormField<String>(key:ValueKey('difficulty-$i'),initialValue:c.bowlingModes[i],decoration:InputDecoration(labelText:'Player ${i+1} difficulty'),items:const [DropdownMenuItem(value:'little',child:Text('Little Bowlers')),DropdownMenuItem(value:'family',child:Text('Family Arcade')),DropdownMenuItem(value:'pro',child:Text('Pro Bowling'))],onChanged:(v)=>c.setBowlingOptions(player:i,difficulty:v)),
+              ],
             ])),
             const SizedBox(height: 14),
           ],

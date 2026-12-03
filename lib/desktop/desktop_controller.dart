@@ -442,7 +442,6 @@ class DesktopController extends ChangeNotifier {
             'level': settings.tennisLevel,
             if (mirrorPlaying) 'mirror': true,
           },
-        'brawl' => {'player1': settings.brawlP1, 'player2': settings.brawlP2, 'cpu': settings.brawlCpu},
         'fight' => practice ? {'cpu': false, 'practice': true} : {'cpu': settings.fightCpu},
         _ => const {},
       };

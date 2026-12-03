@@ -1,7 +1,7 @@
-"""Render the original tennis score to OGG Vorbis plus a manifest.
+"""Render an original game score (tennis or bowling) to OGG Vorbis plus a manifest.
 
 Usage (from this folder, with numpy, scipy, soundfile installed):
-  python build.py --sf2 path/to/GeneralUser-GS.sf2 [--out ../../../assets/display/sounds/tennis] [--only beach]
+  python build.py --sf2 path/to/GeneralUser-GS.sf2 [--game tennis|bowling] [--out <dir>] [--only beach]
 
 The SoundFont is not stored in the repository (32 MB). GeneralUser GS v2.0.3 by
 S. Christian Collins: https://github.com/mrbumpy409/GeneralUser-GS (licence
@@ -15,17 +15,21 @@ import time
 import numpy as np
 import render
 from render import SR, loudness
-from scores import DIRECTIONS
+import scores
+import bowling_score
 from sf2 import SoundFont
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--sf2', required=True)
-    ap.add_argument('--out', default=os.path.join(os.path.dirname(__file__), '..', '..', '..', 'assets', 'display', 'sounds', 'tennis'))
+    ap.add_argument('--game', default='tennis', choices=['tennis', 'bowling'])
+    ap.add_argument('--out', help='default: assets/display/sounds/<game>')
     ap.add_argument('--only', nargs='*')
     ap.add_argument('--wav', help='also write WAV copies here for inspection')
     args = ap.parse_args()
+    DIRECTIONS = (bowling_score if args.game == 'bowling' else scores).DIRECTIONS
+    args.out = args.out or os.path.join(os.path.dirname(__file__), '..', '..', '..', 'assets', 'display', 'sounds', args.game)
     sf = SoundFont(args.sf2)
     manifest_path = os.path.join(args.out, 'manifest.json')
     manifest = json.load(open(manifest_path)) if os.path.exists(manifest_path) else {}

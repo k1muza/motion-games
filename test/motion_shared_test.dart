@@ -24,7 +24,7 @@ PoseFrame frame(int t, List<List<double>> points) =>
 void main() {
   group('MotionProfile', () {
     test('phone profiles reproduce the original AppController configuration', () {
-      for (final (id, assisted) in [('tennis', true), ('tennis', false), ('fight', false), ('brawl', false)]) {
+      for (final (id, assisted) in [('tennis', true), ('tennis', false), ('fight', false), ('bowling', false)]) {
         final e = PoseEngine();
         MotionProfile.forGame(id, assisted: assisted).applyTo(e);
         final combat = id != 'tennis';

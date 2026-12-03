@@ -74,7 +74,9 @@ class MotionProfile {
   /// movement control for combat games on a webcam.
   factory MotionProfile.forGame(String gameId,
       {bool assisted = false, PoseSource source = PoseSource.phone, MovementControl? movement}) {
-    final combat = gameId == 'fight' || gameId == 'brawl';
+    final combat = gameId == 'fight';
+    // Bowling confirms a gentle swing in any direction, like combat, but has no guard.
+    final bowling = gameId == 'bowling';
     if (source == PoseSource.webcam && combat) {
       return MotionProfile(
         requirePosition: false,
@@ -100,9 +102,9 @@ class MotionProfile {
     return MotionProfile(
       requirePosition: !assisted,
       anyHand: assisted,
-      fastConfirm: assisted || combat,
-      anyDirection: combat,
-      rearmMs: assisted ? 900 : combat ? 600 : null,
+      fastConfirm: assisted || combat || bowling,
+      anyDirection: combat || bowling,
+      rearmMs: assisted ? 900 : combat || bowling ? 600 : null,
       guard: combat,
     );
   }

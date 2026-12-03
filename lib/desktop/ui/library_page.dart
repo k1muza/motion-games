@@ -488,7 +488,7 @@ class SessionPanel extends StatelessWidget {
               'phone' => _PhoneStatus(c: c, player: 1),
               // Key presses reach the game only in this window; a TV has no keyboard of its own.
               'keyboard' when c.tvReady => const _ControlHint('The keyboard works only when the game is on this computer. Choose Phone to play on the TV.', warn: true),
-              'keyboard' => _ControlHint(g.id == 'brawl' ? 'Arrow keys move · J K L attack · ↓ guards' : 'Arrow keys move · ↑ attacks · ↓ shields'),
+              'keyboard' => const _ControlHint('Arrow keys move · ↑ attacks · ↓ shields'),
               _ => const _ControlHint('The computer plays Player 2'),
             },
           ),
@@ -538,26 +538,6 @@ class SessionPanel extends StatelessWidget {
             ),
           ),
         ];
-      case 'brawl':
-        return [
-          ...controls,
-          opponent(const {'cpu': 'Computer', 'keyboard': 'Keyboard', 'phone': 'Phone'}),
-          field(
-            'Your fighter',
-            _FighterPicker(
-              value: c.settings.brawlP1,
-              onChanged: (v) => c.update((s) => s.brawlP1 = v),
-            ),
-          ),
-          field(
-            'Opponent fighter',
-            _FighterPicker(
-              value: c.settings.brawlP2,
-              onChanged: (v) => c.update((s) => s.brawlP2 = v),
-            ),
-          ),
-          if (!p1Phone) hand,
-        ];
       default:
         return [
           ...controls,
@@ -565,45 +545,6 @@ class SessionPanel extends StatelessWidget {
           if (!p1Phone) hand,
         ];
     }
-  }
-}
-
-const brawlFighters = {
-  'Barbarian': 'Barbarian',
-  'Knight': 'Knight',
-  'Mage': 'Mage',
-  'Rogue': 'Rogue',
-  'Rogue_Hooded': 'Hooded Rogue',
-};
-
-class _FighterPicker extends StatelessWidget {
-  final String value;
-  final ValueChanged<String> onChanged;
-  const _FighterPicker({required this.value, required this.onChanged});
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, box) {
-        final size = math.min(46.0, (box.maxWidth - 4 * 8) / 5);
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            for (final e in brawlFighters.entries)
-              Tooltip(
-                message: e.value,
-                child: _PortraitButton(
-                  asset:
-                      'assets/display/games/brawl/assets/portraits/${e.key}.jpg',
-                  selected: e.key == value,
-                  size: size,
-                  label: e.value,
-                  onTap: () => onChanged(e.key),
-                ),
-              ),
-          ],
-        );
-      },
-    );
   }
 }
 

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const {renderEffect,effectNames,musicStep,createGameAudio,recordings,tracks,prepareRecording}=await import(new URL('../assets/display/audio.js',import.meta.url));
 const {tennisAssetList,TENNIS_DIRECTIONS}=await import(new URL('../assets/display/tennis-audio.js',import.meta.url));
+const {bowlingAssetList,BOWLING,COUNT_STEPS}=await import(new URL('../assets/display/bowling-audio.js',import.meta.url));
 test('all sounds contain bounded nonzero PCM and clean start/end',()=>{
  for(const name of effectNames){
   const pcm=renderEffect(name);
@@ -128,6 +129,7 @@ function fakeAudio(){
  class FakeContext{
   constructor(){this.state='running';this.currentTime=5;this.destination={};FakeContext.instance=this}
   createGain(){const g=node();gains.push(g);return g}createOscillator(){return node()}createBufferSource(){return node()}
+  createBiquadFilter(){const n=node();n.Q=param();return n}
   createDynamicsCompressor(){return {...node(),threshold:param(),knee:param(),ratio:param(),attack:param(),release:param()}}
   createBuffer(){return {copyToChannel(){}}}
   decodeAudioData(data){return Promise.resolve({name:data.file,duration:40,sampleRate:1000,getChannelData:()=>{const a=new Float32Array(300);a.fill(.15,20,240);return a}})}
@@ -224,4 +226,113 @@ test('every tennis direction asset exists, and both directions are complete',asy
  for(const d of Object.keys(TENNIS_DIRECTIONS))for(const [,file] of tennisAssetList(d))
   assert.ok(existsSync(new URL('../assets/display/sounds/'+file,import.meta.url)),file);
  assert.notEqual(TENNIS_DIRECTIONS.beach.bpm,TENNIS_DIRECTIONS.broadcast.bpm);
+});
+
+test('bowling director: intro waits for unlock, then count-in, lounge loop, alley bed and the host',async()=>{
+ const f=fakeAudio(),requested=[];
+ const a=createGameAudio({AudioContextClass:f.FakeContext,load:async file=>{requested.push(file);return {file}},tennisTimer:f.timer});
+ try{
+  a.setTheme('bowling');a.cue('bowling','intro',{players:1});
+  assert.equal(f.played.length,0,'nothing plays while the context is locked');
+  await a.unlock();await settle();
+  assert.ok(f.names().includes('bowling/lounge/start.ogg'),'count-in stinger');
+  assert.ok(f.names().includes('bowling/crowd/alley.ogg'),'alley bed');
+  f.flush();
+  const lounge=f.played.find(p=>p.name==='bowling/lounge/lounge.ogg');
+  assert.ok(lounge?.loop,'lounge loop follows the count-in');
+  assert.ok(Math.abs(lounge.loopEnd-8*240/112)<1e-9,'loop end is exactly eight bars at 112 BPM');
+  assert.ok(f.names().includes('bowling/host/ready.ogg'));
+  assert.ok(requested.every(x=>!x.startsWith('tennis/')),'tennis assets are not loaded for bowling');
+  assert.equal(new Set(requested.filter(x=>x.startsWith('bowling/'))).size,bowlingAssetList().length);
+  assert.equal(a.status().bowling.loop,'lounge');assert.equal(a.status().tennis,null);
+ }finally{a.dispose()}
+});
+
+test('bowling director: the lane and pins follow the physics',async()=>{
+ const f=fakeAudio();
+ const a=createGameAudio({AudioContextClass:f.FakeContext,load:async file=>({file}),tennisTimer:f.timer});
+ try{
+  a.setTheme('bowling');await a.unlock();await settle();a.cue('bowling','intro');f.flush();
+  const since=k=>f.names().slice(k);
+  let n=f.played.length;a.cue('bowling','release',{power:.8});
+  assert.ok(since(n).some(x=>/sfx\/release-\d\.ogg/.test(x)),'the ball meets the lane');
+  assert.ok(since(n).includes('bowling/sfx/roll-lane.ogg')&&since(n).includes('bowling/sfx/roll-body.ogg'),'roll loops start');
+  assert.equal(a.status().bowling.rolling,true);
+  a.cue('bowling','gutter');assert.equal(a.status().bowling.gutter,true,'the roll goes hollow in the gutter');
+  a.cue('bowling','aim');a.cue('bowling','release',{power:.9});
+  n=f.played.length;a.cue('bowling','impact',{strength:.9,ball:true,standing:10});
+  assert.equal(since(n).filter(x=>/sfx\/crash-\d\.ogg/.test(x)).length,1,'a hard hit on a full rack is a real crash');
+  // A big scatter is a clatter, not a machine gun: secondary contacts are rate-limited.
+  const ctx=f.FakeContext.instance;n=f.played.length;
+  for(let i=0;i<40;i++){ctx.currentTime+=.01;a.cue('bowling','impact',{strength:.5,ball:false,standing:10})}
+  const contacts=since(n).filter(x=>/sfx\/(knock|topple)-\d\.ogg/.test(x)).length;
+  assert.ok(contacts>=5&&contacts<=14,'secondary contacts: '+contacts);
+  // A spare attempt at two pins is a knock, not a full crash.
+  a.cue('bowling','aim');a.cue('bowling','release',{power:.6});n=f.played.length;
+  a.cue('bowling','impact',{strength:.7,ball:true,standing:2});f.flush();
+  assert.ok(!since(n).some(x=>/crash/.test(x))&&since(n).some(x=>/knock-\d/.test(x)));
+  a.cue('bowling','roll',{speed:0});assert.equal(a.status().bowling.rolling,false,'roll stops when the ball does');
+ }finally{a.dispose()}
+});
+
+test('bowling director: strikes climb, spares land, open frames are counted and misses are kind',async()=>{
+ const f=fakeAudio();
+ const a=createGameAudio({AudioContextClass:f.FakeContext,load:async file=>({file}),tennisTimer:f.timer});
+ try{
+  a.setTheme('bowling');await a.unlock();await settle();a.cue('bowling','intro');f.flush();
+  const ctx=f.FakeContext.instance;
+  const result=d=>{ctx.currentTime+=10;const n=f.played.length;a.cue('bowling','result',d);f.flush();return f.names().slice(n)};
+  let r=result({pins:10,strike:true,streak:1,mode:'family'});
+  assert.ok(r.includes('bowling/lounge/strike.ogg')&&r.includes('bowling/host/strike.ogg')&&r.some(x=>/crowd\/cheer-\d/.test(x)));
+  assert.ok(result({pins:10,strike:true,streak:2}).includes('bowling/lounge/double.ogg'));
+  assert.ok(result({pins:10,strike:true,streak:3}).includes('bowling/lounge/turkey.ogg'));
+  assert.ok(result({pins:10,strike:true,streak:5}).includes('bowling/lounge/turkey.ogg'),'a long streak keeps the biggest fanfare');
+  r=result({pins:4,spare:true,streak:0});
+  assert.ok(r.includes('bowling/lounge/spare.ogg')&&r.includes('bowling/host/spare.ogg'));
+  r=result({pins:7,mode:'family'});
+  assert.equal(r.filter(x=>x==='bowling/lounge/count.ogg').length,7,'one counting note per pin');
+  assert.ok(r.includes('bowling/lounge/nice.ogg'));
+  assert.ok(result({pins:9}).some(x=>/crowd\/ooh-\d/.test(x)),'so close: the friends say ohh');
+  r=result({pins:0,mode:'little'});
+  assert.deepEqual(r,['bowling/lounge/miss.ogg'],'a miss gets a soft shrug: no host, no crowd');
+  assert.ok(!f.names().some(x=>/gutter/.test(x)),'nothing ever calls out a gutter ball');
+  assert.equal(COUNT_STEPS.length,10);
+ }finally{a.dispose()}
+});
+
+test('bowling director: final frame, turns and the end of the game',async()=>{
+ const f=fakeAudio();
+ const a=createGameAudio({AudioContextClass:f.FakeContext,load:async file=>({file}),tennisTimer:f.timer});
+ try{
+  a.setTheme('bowling');await a.unlock();await settle();a.cue('bowling','intro');f.flush();
+  a.cue('bowling','turn',{player:1});assert.ok(f.names().includes('bowling/lounge/turn.ogg'));
+  a.cue('bowling','aim',{final:true});assert.ok(f.names().includes('bowling/lounge/final.ogg'));assert.equal(a.status().bowling.want,'final');
+  const ctx=f.FakeContext.instance;ctx.currentTime+=10;
+  let n=f.played.length;a.cue('bowling','victory',{players:1,score:120,highScore:true});f.flush();
+  let r=f.names().slice(n);
+  assert.ok(r.includes('bowling/lounge/victory.ogg')&&r.includes('bowling/crowd/victory.ogg')&&r.includes('bowling/host/new-high-score.ogg'));
+  assert.ok(r.includes('bowling/lounge/lounge.ogg'),'the lounge drifts back under the results');
+  a.cue('bowling','intro',{rematch:true});f.flush();
+  ctx.currentTime+=20;
+  n=f.played.length;a.cue('bowling','victory',{players:3,score:90,highScore:false});f.flush();
+  assert.ok(f.names().slice(n).includes('bowling/host/congratulations.ogg'),'no winner-takes-all line in a family game');
+  a.setTheme('home');n=f.played.length;a.cue('bowling','result',{pins:10,strike:true,streak:1});assert.equal(f.played.length,n,'cues ignored outside bowling');
+ }finally{a.dispose()}
+});
+
+test('bowling director: missing files fall back to the older synthesised cues',async()=>{
+ const f=fakeAudio();let procedural=0;
+ f.FakeContext.prototype.createBuffer=function(){procedural++;return {copyToChannel(){}}};
+ const a=createGameAudio({AudioContextClass:f.FakeContext,tennisTimer:f.timer,load:async file=>{if(file.startsWith('bowling/'))throw Error('404');return {file}}});
+ try{
+  a.setTheme('bowling');await a.unlock();await settle();await settle();
+  a.cue('bowling','impact',{strength:.8,ball:true});a.cue('bowling','result',{pins:10,strike:true,streak:1});
+  assert.ok(procedural>=2,'pin and strike effects still sound');
+ }finally{a.dispose()}
+});
+
+test('every bowling asset exists',async()=>{
+ const {existsSync}=await import('node:fs');
+ for(const [,file] of bowlingAssetList())assert.ok(existsSync(new URL('../assets/display/sounds/'+file,import.meta.url)),file);
+ assert.equal(BOWLING.bpm,112);
 });

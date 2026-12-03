@@ -168,7 +168,7 @@ void main() {
 
     test('relayed motion keeps a phone Player 2 and numbers both swings', () {
       final received = <Map<String, dynamic>>[];
-      final server = attached(received)..selectGame('brawl');
+      final server = attached(received)..selectGame('fight');
       server.relayMotion({
         'tracked': true, 'calibrated': true, 'x': 0, 'pad': true, 'move': 'neutral',
         'shot': {'id': 1, 'power': .7, 'stroke': 'auto'},

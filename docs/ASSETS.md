@@ -1,6 +1,6 @@
 # Asset provenance and redistribution
 
-The application requires seven game GLBs and the MediaPipe Pose Landmarker Lite model. All eight are included in Git for reproducible builds and offline gameplay. See tools/local-assets.json for expected paths and SHA-256 checksums.
+The application requires nine game GLBs and the MediaPipe Pose Landmarker Lite model. All ten are included in Git for reproducible builds and offline gameplay. See tools/local-assets.json for expected paths and SHA-256 checksums.
 
 - **Smash Tennis:** exported from the supplied Unity package; redistribution permission was not established in the original authoring reports. Confirm the original asset license before publishing the derived GLBs or an APK containing them.
 - **Little Knights:** the original project attributes the scene to LowPolyBoy's Character Fight on Sketchfab, with a reported CC BY license. The original attribution is retained in assets/display/games/fight/ASSET-CREDITS.md. Verify the exact source and license before distribution.
@@ -17,3 +17,5 @@ The local source paths in the manifest point to the retained tennis/assets, figh
 
 ## KayKit Brawl
 Five unarmed KayKit Adventurers fighters (CC0), custom Sunstone Arena and local rendered character portraits. The home-screen card and banner are resized from the project artwork design/Kaykit Brawl_ Arena Showdown.png. See assets/display/games/brawl/KAYKIT-LICENSE.txt and assets/audio/CREDITS.md within the game directory for sampled audio and soundtrack attribution.
+
+- **Sunset Strike:** the two imported bowling character GLBs derive from the supplied Body Mechanics Rigs Blender asset (Blend Swap blend 19110). Verify its exact redistribution licence and any attribution obligations before sharing the APK or publishing the repository. Rapier 3D is vendored with its Apache-2.0 licence. The home-screen card and banner are resized from the project artwork design/little-bowlers.png.

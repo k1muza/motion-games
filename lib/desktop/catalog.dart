@@ -57,21 +57,6 @@ final desktopGames = <DesktopGame>[
     keyboardPlayer2: '← → move · ↑ attack · ↓ shield · / dodge',
   ),
   DesktopGame(
-    info: gameById('brawl'),
-    banner: 'assets/images/banner_brawl.jpg',
-    card: 'assets/images/card_brawl.png',
-    genre: 'Arena brawler',
-    accent: const Color(0xffeab15e),
-    framing: 'Head, shoulders and both hands',
-    tags: const ['Upper body', '1–2 players', '5 fighters'],
-    controls: const [
-      ControlHint(Icons.sports_mma_rounded, 'Punch', 'A quick, small arm swing. A harder swing throws an uppercut.'),
-      ControlHint(Icons.shield_rounded, 'Guard', 'Raise your free hand in front of your chest.'),
-      ControlHint(Icons.swap_horiz_rounded, 'Advance / retreat', 'Lean or step toward the screen to close in, back to retreat.'),
-    ],
-    keyboardPlayer2: '← → move · ↑ punch · ↓ guard',
-  ),
-  DesktopGame(
     info: gameById('tennis'),
     banner: 'assets/images/banner_tennis.jpg',
     card: 'assets/images/card_tennis.png',

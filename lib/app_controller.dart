@@ -21,9 +21,9 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
 
   final engine = PoseEngine(), guardEngine = GuardEngine(), server = DisplayServer();
 
-  /// Same-camera duel (Little Knights, KayKit Brawl): a second person tracked by the same phone controls player 2.
+  /// Same-camera duel (Little Knights): a second person tracked by the same phone controls player 2.
   final engine2 = PoseEngine(), guardEngine2 = GuardEngine(), duelTracker = DuelTracker();
-  static const duelGames = {'fight', 'brawl'};
+  static const duelGames = {'fight'};
   bool duel = false;
   bool get supportsDuel => duelGames.contains(server.game);
   bool get duelActive => duel && supportsDuel;
@@ -72,14 +72,25 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   // or 'advanced' (manual movement and racket timing). Level is the CPU difficulty: easy/normal/hard.
   String tennisStyle = 'family', tennisLevel = 'easy';
   static const tennisLevels = ['easy', 'normal', 'hard'];
-  static const brawlFighters = {'Barbarian':'Barbarian','Knight':'Knight','Mage':'Mage','Rogue':'Rogue','Rogue_Hooded':'Hooded Rogue'};
-  String brawlP1 = 'Barbarian', brawlP2 = 'Rogue';
-  bool brawlCpu = true;
-  void setBrawlOptions({String? player1, String? player2, bool? cpu}) {
-    if (player1 != null && brawlFighters.containsKey(player1)) brawlP1 = player1;
-    if (player2 != null && brawlFighters.containsKey(player2)) brawlP2 = player2;
-    if (cpu != null) brawlCpu = cpu;
-    server.setOptions('brawl', {'player1':brawlP1,'player2':brawlP2,'cpu':brawlCpu});
+  int bowlingPlayers = 1;
+  int bowlingFrames = 3;
+  final bowlingModes = ['little','little','family','family'];
+  final bowlingCharacters = ['muku','jemima','muku','jemima'];
+  double bowlingAim = -.009, bowlingPower = .72, bowlingHook = 0;
+  void setBowlingOptions({int? players, int? frames, String? difficulty, int? player, String? character}) {
+    if (players != null) bowlingPlayers = players.clamp(1, 4).toInt();
+    if (frames == 3 || frames == 10) bowlingFrames = frames!;
+    if (player != null && player >= 0 && player < 4 && difficulty != null && ['little','family','pro'].contains(difficulty)) bowlingModes[player] = difficulty;
+    if (player != null && player >= 0 && player < 4 && ['muku','jemima'].contains(character)) bowlingCharacters[player] = character!;
+    server.setOptions('bowling', {'players':bowlingPlayers,'modes':List.of(bowlingModes),'characters':List.of(bowlingCharacters),'frames':bowlingFrames});
+    notifyListeners();
+  }
+  Map<String,double>? get _bowlingInput => game.id == 'bowling' ? {'x':touchX,'angle':bowlingAim,'power':bowlingPower,'spin':bowlingHook} : null;
+  void setBowlingAim({double? angle, double? power, double? hook}) {
+    if(angle!=null) bowlingAim=angle;
+    if(power!=null) bowlingPower=power;
+    if(hook!=null) bowlingHook=hook;
+    if(mode==ControlMode.touch) _sendTouch();
     notifyListeners();
   }
 
@@ -115,7 +126,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     });
     _configureEngine();
     server.setOptions('tennis', _tennisOptions);
-    setBrawlOptions();
+    setBowlingOptions();
     startServer();
   }
 
@@ -523,12 +534,13 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
 
   double? get _touchDepth => game.hasDepth ? touchZ : null;
 
-  void _sendTouch() => server.motion(tracked: true, calibrated: true, x: touchX, z: _touchDepth, guard: touchGuard);
+  void _sendTouch() => server.motion(tracked: true, calibrated: true, x: touchX, z: _touchDepth, guard: touchGuard, bowling: _bowlingInput);
 
   void setTouchPosition(double x, double z) {
     touchX = x;
     touchZ = z;
     _sendTouch();
+    if(game.id == 'bowling') notifyListeners();
   }
 
   void setTouchGuard(bool value) {
@@ -540,7 +552,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   void touchAction({double power = .7, String stroke = 'auto'}) {
     if (mode != ControlMode.touch) return;
     swings++;
-    server.motion(tracked: true, calibrated: true, x: touchX, z: _touchDepth, swing: power, stroke: stroke, guard: touchGuard);
+    server.motion(tracked: true, calibrated: true, x: touchX, z: _touchDepth, swing: game.id == 'bowling' ? bowlingPower : power, stroke: stroke, guard: touchGuard, bowling: _bowlingInput);
     notifyListeners();
   }
 

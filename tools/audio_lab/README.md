@@ -20,6 +20,15 @@ The rendered files are committed, so you only need these steps to change the mus
 2. Crowd and host: run `python tools/audio_lab/fetch_assets.py <dir>`, then `python tools/audio_lab/compose/crowd.py --src <dir>/freesound --voice <dir>/announcer`.
 3. Run `python tools/audio_lab/compose/mixcheck.py` to print the loudness ladder (rally, point, exceptional, victory) and the contact-over-music margin. If you change any gain in `tennis-audio.js`, update the constants in `mixcheck.py` to match.
 
+## Sunset Strike (bowling)
+
+There is no bowling lab page yet. Audition the audio in the game itself: run `python -m http.server 8000 -d assets/display` and open `http://localhost:8000/games/bowling/index.html`. Opened directly like this, the game plays its own sound; embedded on the TV, the shell plays it. You can also play it on the TV.
+
+- Music: `python tools/audio_lab/compose/build.py --game bowling --sf2 <GeneralUser-GS.sf2>` renders `compose/bowling_score.py` into `sounds/bowling/lounge/`.
+- Effects, crowd and host: after `fetch_assets.py`, run `python tools/audio_lab/compose/bowling_sfx.py --src <dir>/freesound --voice <dir>/announcer`.
+- `python tools/audio_lab/compose/mixcheck_bowling.py` prints the payoff ladder (miss, open frame, spare, strike, double, turkey, victory) and how far the pin crash sits above the ducked loop. If you change a gain in `bowling-audio.js`, update the constants in `mixcheck_bowling.py` to match.
+- `node tools/bowling_audio_check.mjs [--chrome <chrome.exe>]` runs in headless Chromium. It decodes every file, checks loop lengths, and throws real balls in the real game: a full rack, a gutter ball, test mode (which must stay silent) and the embedded TV path (cues only).
+
 ## Checks
 
 - `node --test tools/game_audio_test.mjs` runs unit tests of the director: event order, silences, the no-repeat rule and match-point lines.
