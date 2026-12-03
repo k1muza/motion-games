@@ -42,6 +42,9 @@ class DisplayServer extends ChangeNotifier {
     bowlingMode = 'family';
     bowlingPhase = 'idle';
     bowlingEpoch = -1;
+    bowlingPlayer = 0;
+    bowlingMatchEpoch = -1;
+    bowlingTurnEpoch = -1;
   }
 
   /// The TV page's audio state (`running`, `locked`, `unsupported`, `disabled`), or null before it reports.
@@ -51,6 +54,9 @@ class DisplayServer extends ChangeNotifier {
   String bowlingMode = 'family';
   String bowlingPhase = 'idle';
   int bowlingEpoch = -1;
+  int bowlingPlayer = 0;
+  int bowlingMatchEpoch = -1;
+  int bowlingTurnEpoch = -1;
 
   Future<List<String>> _lanAddresses() async {
     final interfaces = await NetworkInterface.list(
@@ -460,15 +466,26 @@ class DisplayServer extends ChangeNotifier {
           ? state['mode'] as String
           : 'family';
       final epoch = (state['epoch'] as num?)?.toInt() ?? -1;
+      final player = ((state['player'] as num?)?.toInt() ?? 0)
+          .clamp(0, 3)
+          .toInt();
+      final matchEpoch = (state['matchEpoch'] as num?)?.toInt() ?? -1;
+      final turnEpoch = (state['turnEpoch'] as num?)?.toInt() ?? epoch;
       final ready = state['ready'] == true && phase == 'aim' && !_paused;
       if (bowlingReady != ready ||
           bowlingMode != mode ||
           bowlingPhase != phase ||
-          bowlingEpoch != epoch) {
+          bowlingEpoch != epoch ||
+          bowlingPlayer != player ||
+          bowlingMatchEpoch != matchEpoch ||
+          bowlingTurnEpoch != turnEpoch) {
         bowlingReady = ready;
         bowlingMode = mode;
         bowlingPhase = phase;
         bowlingEpoch = epoch;
+        bowlingPlayer = player;
+        bowlingMatchEpoch = matchEpoch;
+        bowlingTurnEpoch = turnEpoch;
         notifyListeners();
       }
     }

@@ -108,7 +108,7 @@ try{
  });
  await check('Sunset Strike in a browser: bowling sliders and BOWL, never the Little Knights buttons',async()=>{
   // Regression: without motion sensors, bowling fell through to ADVANCE / BACK / SHIELD / ATTACK.
-  const p=await phone(1,{game:'bowling',title:'Sunset Strike',playing:true,inUse:[true,false],screens:['computer','computer']});
+  const p=await phone(1,{game:'bowling',title:'Sunset Strike',playing:true,inUse:[true,false],screens:['computer','computer'],bowlingControllerMode:'shared',bowlingControllerSlot:0,bowlingPlayer:0,bowlingMode:'little',bowlingPhase:'aim',bowlingReady:true});
   assert.equal(await p.page.locator('button.key').count(),1);
   assert.equal(await p.page.locator('button.key',{hasText:'ATTACK'}).count(),0);
   assert.equal(await p.page.locator('.bowl-slider').count(),4);
@@ -129,6 +129,18 @@ try{
   assert.equal(await p.page.locator('.bowl-slider').count(),0);
   assert.deepEqual(p.errors,[]);
   await p.ctx.close();
+ });
+ await check('bowling Pro result has a separate Continue action; inactive phone has no controls',async()=>{
+  const p=await phone(1,{game:'bowling',title:'Sunset Strike',playing:true,inUse:[true,false],bowlingControllerMode:'shared',bowlingControllerSlot:0,bowlingPlayer:0,bowlingMode:'pro',bowlingPhase:'result',bowlingReady:false});
+  assert.equal(await p.page.locator('button.key').count(),1);
+  assert.match(await p.page.locator('button.key').first().textContent(),/CONTINUE/);
+  const up=await press(p.page,'CONTINUE');await up();
+  await until(()=>p.last('action')?.action==='bowlAdvance');
+  await p.ctx.close();
+  const inactive=await phone(2,{game:'bowling',title:'Sunset Strike',playing:true,inUse:[true,true],bowlingControllerMode:'separate',bowlingControllerSlot:-1,bowlingPlayer:0,bowlingMode:'family',bowlingPhase:'aim',bowlingReady:true});
+  assert.equal(await inactive.page.locator('button.key').count(),0);
+  assert.match(await inactive.page.locator('#note').textContent(),/active bowler/);
+  await inactive.ctx.close();
  });
  await check('another phone taking over disables this one',async()=>{
   const p=await phone(2,{game:'tennis',title:'Smash Tennis',playing:true,inUse:both});

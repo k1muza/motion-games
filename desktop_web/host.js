@@ -17,14 +17,15 @@ let settings = {game: 'fight', assisted: false, rightHand: true, swingSensitivit
   movementControl: 'relative', relativeMode: 'shoulders', suppressMovement: true, pip: true, skeleton: true, diagnostics: false};
 let view = 'idle', game = null, revision = 0, paused = false, gameReady = false, live = false, lastStatus = null;
 const hostSession = Math.random().toString(16).slice(2) + Date.now().toString(16);
+let bowlingState = null, hostDeliveryId = 0;
 
 // ---------------------------------------------------------------- Game display (shared with the TV)
 const display = createDisplay({frame, send: m => {
   if (m.type === 'telemetry') toShell({type: 'telemetry', data: m.data});
-  if (m.type === 'bowling-state') toShell({type: 'bowlingState', state: m.state});
+  if (m.type === 'bowling-state') { bowlingState = m.state; toShell({type: 'bowlingState', state: m.state}); }
  },
   onReady: g => { gameReady = true; hookGameKeys(); toShell({type: 'gameReady', game: g}); sendPause(); },
-  onWait: () => {}, query: () => gameQuery, syncDeliver: true,
+  onWait: () => { bowlingState = null; }, query: () => gameQuery, syncDeliver: true,
   // Smash Tennis snapshots for a TV showing the match from Player 2's end (relayed by Flutter).
   onMirror: data => toShell({type: 'mirror', data})});
 let gameQuery = params.get('quality') || '';
@@ -146,16 +147,35 @@ let pose1 = {tracked: false, calibrated: false, x: 0};
 let padPlayers = [false, false];
 const defaultBowling = () => ({x: 0, angle: 0, power: .72, spin: 0, motion: 0, yaw: 0, pitch: 0, roll: 0, armed: 0, energy: 0, gestureStage: 0, progress: 0});
 const padState = [0, 1].map(() => ({connected: false, move: 'neutral', guard: false, bowling: defaultBowling()}));
-function padPacket(i, shot) {
+function padPacket(i, shot, advance) {
   const s = padState[i];
-  return {tracked: s.connected, calibrated: s.connected, pad: true, x: 0, move: s.move, guard: s.connected && s.guard, bowling: s.bowling, ...(shot ? {shot} : {})};
+  return {tracked: s.connected, calibrated: s.connected, pad: true, padSlot: i, controllerSlot: i,
+    x: 0, move: s.move, guard: s.connected && s.guard, bowling: s.bowling,
+    ...(shot ? {shot} : {}), ...(advance ? {advance} : {})};
 }
-function sendMotion({shot = null, shot2 = null} = {}) {
-  const packet = {type: 'motion', game, revision, ...(padPlayers[0] ? padPacket(0, shot) : {...pose1, ...(shot ? {shot} : {})})};
-  if (padPlayers[1]) packet.p2 = padPacket(1, shot2);
+function sendMotion({shot = null, shot2 = null, advance = null, advance2 = null} = {}) {
+  const phoneCount = padPlayers.filter(Boolean).length;
+  const controllerMode = phoneCount > 1 ? 'separate' : phoneCount === 1 ? 'shared' : 'camera';
+  const controllerSlot = phoneCount === 1 ? padPlayers.findIndex(Boolean) : -1;
+  const context = bowlingState || {};
+  const stampCamera = value => value && game === 'bowling' ? {
+    ...value,
+    id: ++hostDeliveryId,
+    deliveryId: hostDeliveryId,
+    matchEpoch: context.matchEpoch,
+    player: context.player,
+    turnEpoch: context.turnEpoch ?? context.epoch,
+    source: 'camera',
+  } : value;
+  const primaryShot = padPlayers[0] ? shot : stampCamera(shot);
+  const packet = {type: 'motion', game, revision,
+    ...(game === 'bowling' ? {controllerMode, controllerSlot} : {}),
+    ...(padPlayers[0] ? padPacket(0, shot, advance) : {...pose1,
+      ...(primaryShot ? {shot: primaryShot} : {}), ...(advance ? {advance} : {})})};
+  if (padPlayers[1]) packet.p2 = padPacket(1, shot2, advance2);
   if (paused) {
-    packet.tracked = false; delete packet.shot;
-    if (packet.p2) { packet.p2.tracked = false; delete packet.p2.shot; }
+    packet.tracked = false; delete packet.shot; delete packet.advance;
+    if (packet.p2) { packet.p2.tracked = false; delete packet.p2.shot; delete packet.p2.advance; }
   }
   toGame(packet);
 }
@@ -184,7 +204,8 @@ function onPad(m) {
   }
   if (!game || view !== 'play' || !padPlayers[i]) return;
   const shot = m.shot && typeof m.shot === 'object' ? m.shot : null;
-  sendMotion(i === 0 ? {shot} : {shot2: shot});
+  const advance = m.advance && typeof m.advance === 'object' ? m.advance : null;
+  sendMotion(i === 0 ? {shot, advance} : {shot2: shot, advance2: advance});
 }
 
 // ---------------------------------------------------------------- Camera
@@ -435,6 +456,7 @@ function applySettings(s) {
 }
 function play(g, options, opts = {}) {
   if (game && (game !== g || remote !== !!opts.remote)) { toGame({type: 'game', game: null, revision: ++revision, hostSession}); }
+  if (game !== g) bowlingState = null;
   remote = !!opts.remote; body.dataset.remote = remote ? 'on' : 'off';
   game = g; gameReady = remote; paused = false; $('pause').hidden = true;
   if (remote) toShell({type: 'gameReady', game: g});

@@ -24,9 +24,12 @@ change, wrist flick, ordinary position/aim movement, backswing only, interrupted
 swing, follow-through, and movement between turns. Record positive examples as
 gentle, normal, and strong swings, including left- and right-handed grips.
 
-The export format is version 1. Each clip contains its label, timestamps in
-nanoseconds, calibration samples, sensor samples, sample-age fields, dropped
-sample count, handedness, and game-ready epoch metadata. Replay is deterministic
-and uses the production recognizer. Review every replay result before treating
-a clip as a regression expectation; the label alone does not establish ground
-truth.
+New exports use version 2. Each clip contains its label, timestamped calibration
+samples and finish time, the recognizer state at recording start, and an ordered
+event stream for samples, context changes, arming, disarming, dropped batches,
+interruptions, and recalibration. Clips also record the exact expected delivery
+count and the live delivery values for replay comparison. Version 1 sample-list
+clips remain importable as legacy recordings, but they cannot prove equivalence
+because they did not preserve the event sequence. Review every replay result
+before treating a clip as a regression expectation; the label alone does not
+establish ground truth.

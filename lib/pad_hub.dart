@@ -10,13 +10,20 @@ class PadAction {
   /// 0 = Player 1, 1 = Player 2.
   final int player;
 
-  /// `swing`, `attack`, `punchA`, `punchB`, `kick` or `dodge`.
+  /// `swing`, `bowlAdvance`, `attack`, `punchA`, `punchB`, `kick` or `dodge`.
   final String action;
   final double power;
 
   /// Half the phone's measured round trip, in milliseconds (0 until measured).
   final int netMs;
-  const PadAction(this.player, this.action, this.power, this.netMs);
+  final double? estimatedReleaseAgeMs;
+  const PadAction(
+    this.player,
+    this.action,
+    this.power,
+    this.netMs, {
+    this.estimatedReleaseAgeMs,
+  });
 }
 
 /// One phone controller slot. Movement and guard are held while the button is held.
@@ -181,6 +188,7 @@ class PadHub extends ChangeNotifier {
         if (action is! String ||
             !const [
               'swing',
+              'bowlAdvance',
               'attack',
               'punchA',
               'punchB',
@@ -202,12 +210,16 @@ class PadHub extends ChangeNotifier {
         }
         final power = (m['power'] is num ? (m['power'] as num).toDouble() : .7)
             .clamp(.15, 1.0);
+        final releaseAge = m['releaseAgeMs'] is num
+            ? (m['releaseAgeMs'] as num).toDouble().clamp(0, 2000).toDouble()
+            : null;
         onAction?.call(
           PadAction(
             slot.player,
             action,
             power,
             ((slot.rtt ?? 0) / 2).round().clamp(0, maxNetMs),
+            estimatedReleaseAgeMs: releaseAge,
           ),
         );
     }

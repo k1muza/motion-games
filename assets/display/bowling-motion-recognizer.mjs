@@ -12,6 +12,10 @@ const PROFILES = Object.freeze({
     minimumGyroRadS: 0.75,
     minimumLinearSpeed: 0.20,
     minimumLinearActiveMs: 100,
+    minimumForwardSpeed: 0.17,
+    minimumForwardPathM: 0.028,
+    minimumForwardActiveMs: 55,
+    minimumForwardShare: 0.34,
     minimumDurationMs: 130,
     minimumPathM: 0.03,
     minimumTrajectoryConsistency: 0.16,
@@ -32,6 +36,10 @@ const PROFILES = Object.freeze({
     minimumGyroRadS: 0.95,
     minimumLinearSpeed: 0.27,
     minimumLinearActiveMs: 110,
+    minimumForwardSpeed: 0.22,
+    minimumForwardPathM: 0.038,
+    minimumForwardActiveMs: 65,
+    minimumForwardShare: 0.40,
     minimumDurationMs: 150,
     minimumPathM: 0.04,
     minimumTrajectoryConsistency: 0.20,
@@ -52,6 +60,10 @@ const PROFILES = Object.freeze({
     minimumGyroRadS: 1.2,
     minimumLinearSpeed: 0.36,
     minimumLinearActiveMs: 120,
+    minimumForwardSpeed: 0.28,
+    minimumForwardPathM: 0.048,
+    minimumForwardActiveMs: 75,
+    minimumForwardShare: 0.46,
     minimumDurationMs: 170,
     minimumPathM: 0.05,
     minimumTrajectoryConsistency: 0.27,
@@ -136,6 +148,8 @@ export class BowlingMotionRecognizer {
     this.noiseRms = 0;
     this.accelerationBias = {x: 0, y: 0, z: 0};
     this.accelerationNoise = 0;
+    this.orientationNoiseRad = 0;
+    this.calibrationFailureReason = null;
     this.accelerationSource = 'unavailable';
     this._hasLinearAcceleration = false;
     this.referenceOrientation = null;
@@ -154,6 +168,8 @@ export class BowlingMotionRecognizer {
     this._previousOrientation = null;
     this._drift = {yaw: 0, pitch: 0, roll: 0};
     this._filteredTilt = {yaw: 0, pitch: 0, roll: 0};
+    this._positionNeutralYaw = 0;
+    this._pitchNeutral = 0;
     this._shownAngle = 0;
     this.position = 0;
     this._positionYawActive = false;
@@ -164,6 +180,7 @@ export class BowlingMotionRecognizer {
     this._lastQueueAgeMs = 0;
     this._lastNativeBatchAgeMs = 0;
     this._lastBridgeAgeMs = 0;
+    this._lastSensorTimestampsNs = new Map();
     this._sensorStats = new Map();
     this.sampleCount = 0;
     this.droppedSamples = 0;
@@ -178,15 +195,11 @@ export class BowlingMotionRecognizer {
 
   setProfile(value) {
     const name = Object.hasOwn(PROFILES, value) ? value : 'family';
-    if (name === this.profileName) return;
-    const wasAutomatic = this.profile.automatic;
+    if (name === this.profileName) return false;
     this.profileName = name;
     this.profile = PROFILES[name];
-    if (wasAutomatic !== this.profile.automatic) this.disarm('profile_changed');
-    if (this.gameReady && this.profile.automatic && this.calibrated &&
-        this.spentEpoch !== this.gameEpoch) {
-      this._setAutomaticReady();
-    }
+    if (this.armed) this.disarm('profile_changed');
+    return true;
   }
 
   setHandedness(value) {
@@ -195,31 +208,45 @@ export class BowlingMotionRecognizer {
 
   /** Apply game phase updates. A new aim epoch is the only automatic re-arm signal. */
   setGameContext({ready = false, epoch = null, mode = this.profileName} = {}) {
-    this.setProfile(mode);
     const wasReady = this.gameReady;
-    this.gameReady = ready === true;
-    if (Number.isFinite(epoch) && epoch !== this.gameEpoch) {
-      this.gameEpoch = epoch;
+    const wasEpoch = this.gameEpoch;
+    const profileChanged = this.setProfile(mode);
+    const nextReady = ready === true;
+    const nextEpoch = Number.isFinite(epoch) ? epoch : null;
+    const epochChanged = nextEpoch !== wasEpoch;
+    const readinessChanged = nextReady !== wasReady;
+    if (!profileChanged && !epochChanged && !readinessChanged) return false;
+    if (epochChanged) {
+      if (this.armed) this.disarm('turn_changed');
+      else if (this._gesture?.controlsFrozen) this._releaseTemporaryLock();
+      this.gameEpoch = nextEpoch;
       this.spentEpoch = null;
       this._resetDetection();
     }
+    this.gameReady = nextReady;
     if (!this.gameReady) {
       if (this.armed) this.disarm('game_not_ready');
       this.autoArmed = false;
-      return;
+      return true;
     }
+    if (readinessChanged && this.calibrated) this._rebaseControls(this.aim());
     if (this.profile.automatic && this.calibrated &&
-        (this.spentEpoch !== this.gameEpoch || (!wasReady && this.gameEpoch == null))) {
+        this.spentEpoch !== this.gameEpoch &&
+        (epochChanged || readinessChanged || profileChanged)) {
       this._setAutomaticReady();
     }
+    return true;
   }
 
   _setAutomaticReady() {
+    if (!this.profile.automatic || !this.gameReady || !this.calibrated ||
+        this.spentEpoch === this.gameEpoch || this.armed && this.autoArmed) return false;
+    if (this._gesture?.controlsFrozen) this._releaseTemporaryLock();
     this.armed = true;
     this.autoArmed = true;
-    this.locked = null;
     this._resetDetection();
     this._phase = 'ready';
+    return true;
   }
 
   beginCalibration() {
@@ -229,6 +256,8 @@ export class BowlingMotionRecognizer {
     this.noiseRms = 0;
     this.accelerationBias = {x: 0, y: 0, z: 0};
     this.accelerationNoise = 0;
+    this.orientationNoiseRad = 0;
+    this.calibrationFailureReason = null;
     this.accelerationSource = 'unavailable';
     this._hasLinearAcceleration = false;
     this.referenceOrientation = null;
@@ -241,29 +270,84 @@ export class BowlingMotionRecognizer {
     this._lastGyroTimestampNs = null;
     this._lastAccelerationTimestampNs = null;
     this._lastOrientationTimestampNs = null;
-    this._calibration = {gyro: [], orientations: [], linear: []};
     this.position = 0;
     this._shownAngle = 0;
     this._filteredTilt = {yaw: 0, pitch: 0, roll: 0};
+    this._positionNeutralYaw = 0;
+    this._pitchNeutral = 0;
     this._aimHistory = [];
+    this._lastSensorTimestampsNs.clear();
+    this._calibration = {gyro: [], orientations: [], linear: [], raw: [], timestampsNs: []};
   }
 
-  finishCalibration() {
+  finishCalibration(nowMs = performance.now()) {
     const calibration = this._calibration;
     this._calibration = null;
-    if (!calibration || calibration.gyro.length < 20) return false;
+    const fail = (reason) => {
+      this.calibrationFailureReason = reason;
+      this.calibrated = false;
+      this.disarm('calibration_failed');
+      return false;
+    };
+    if (calibration?.invalidReason) return fail('calibration_interrupted');
+    if (!calibration || calibration.gyro.length < 30) return fail('gyro_samples_missing');
+    if (calibration.orientations.length < 20) return fail('orientation_samples_missing');
+    const latestArrival = (sensor) => this._sensorStats.get(sensor)?.arrivalMs ?? -Infinity;
+    const accelSensor = calibration.linear.length >= 20 ? 'linearAcceleration' : 'accelerometer';
+    if ([latestArrival('gyroscope'), latestArrival('orientation'), latestArrival(accelSensor)]
+      .some((arrival) => !Number.isFinite(arrival) || nowMs - arrival > 150)) {
+      return fail('calibration_sensors_stale');
+    }
+    const stamps = calibration.timestampsNs;
+    const spanNs = stamps.length
+      ? stamps.reduce((span, value) => ({min: Math.min(span.min, value), max: Math.max(span.max, value)}),
+          {min: Infinity, max: -Infinity})
+      : null;
+    if (!spanNs || spanNs.max - spanNs.min < 250e6) {
+      return fail('calibration_window_too_short');
+    }
     this.bias = this._mean(calibration.gyro);
     this.noiseRms = this._rmsResidual(calibration.gyro, this.bias);
-    if (!Number.isFinite(this.noiseRms) || this.noiseRms > 1.5) return false;
     this.referenceOrientation = this._averageOrientation(calibration.orientations);
-    if (calibration.linear.length > 8) {
+    const orientationDeviations = calibration.orientations.map((value) =>
+      quaternionArc(this.referenceOrientation, value));
+    this.orientationNoiseRad = Math.sqrt(orientationDeviations.reduce(
+      (sum, value) => sum + value * value, 0) / orientationDeviations.length);
+    if (!Number.isFinite(this.noiseRms) || this.noiseRms > 0.30) return fail('gyro_unstable');
+    if (magnitude(this.bias) > 0.15) return fail('gyro_motion_detected');
+    const maximumOrientationDeviation = orientationDeviations.reduce(
+      (maximum, value) => Math.max(maximum, value), 0);
+    if (!Number.isFinite(this.orientationNoiseRad) || this.orientationNoiseRad > 0.10 ||
+        maximumOrientationDeviation > 0.25) return fail('orientation_unstable');
+    if (calibration.linear.length >= 20) {
       this.accelerationBias = this._mean(calibration.linear);
       this.accelerationNoise = this._rmsResidual(calibration.linear, this.accelerationBias);
       this.accelerationSource = 'linearAcceleration';
       this._hasLinearAcceleration = true;
-    } else if (this._latestRawAcceleration) {
+      if (!Number.isFinite(this.accelerationNoise) || this.accelerationNoise > 0.8) {
+        return fail('acceleration_unstable');
+      }
+      if (magnitude(this.accelerationBias) > 0.4) return fail('acceleration_motion_detected');
+    } else if (calibration.raw.length >= 20) {
+      const gravityMagnitudes = calibration.raw.map(magnitude);
+      const meanGravity = gravityMagnitudes.reduce((sum, value) => sum + value, 0) /
+        gravityMagnitudes.length;
+      const gravityVariance = gravityMagnitudes.reduce(
+        (sum, value) => sum + (value - meanGravity) ** 2, 0) / gravityMagnitudes.length;
+      this.accelerationNoise = Math.sqrt(gravityVariance);
+      if (!Number.isFinite(this.accelerationNoise) || this.accelerationNoise > 0.8 ||
+          Math.abs(meanGravity - 9.80665) > 1.2) {
+        return fail('acceleration_unstable');
+      }
       this.accelerationSource = 'accelerometer-high-pass';
+    } else {
+      return fail('acceleration_samples_missing');
     }
+    this._positionNeutralYaw = this.tilt().yaw;
+    this._pitchNeutral = this.tilt().pitch;
+    this._filteredTilt = {...this.tilt()};
+    this._shownAngle = 0;
+    this.calibrationFailureReason = null;
     this.calibrated = true;
     this._resetDetection();
     if (this.gameReady && this.profile.automatic && this.spentEpoch !== this.gameEpoch) {
@@ -296,7 +380,8 @@ export class BowlingMotionRecognizer {
   }
 
   arm() {
-    if (!this.calibrated || !this.gameReady) return false;
+    if (!this.calibrated || !this.gameReady ||
+        this.gameEpoch != null && this.spentEpoch === this.gameEpoch) return false;
     const lock = this._latestGyroTimestampNs == null
       ? this.aim()
       : this._aimBefore(this._latestGyroTimestampNs - 120e6);
@@ -308,22 +393,125 @@ export class BowlingMotionRecognizer {
     return true;
   }
 
+  /** State needed to reproduce a recording that starts after calibration and aiming. */
+  exportReplayState() {
+    return {
+      gameReady: this.gameReady,
+      gameEpoch: this.gameEpoch,
+      spentEpoch: this.spentEpoch,
+      armed: this.armed,
+      autoArmed: this.autoArmed,
+      locked: this.locked ? {...this.locked} : null,
+      position: this.position,
+      shownAngle: this._shownAngle,
+      filteredTilt: {...this._filteredTilt},
+      positionNeutralYaw: this._positionNeutralYaw,
+      pitchNeutral: this._pitchNeutral,
+      latestOrientation: this.latestOrientation ? {...this.latestOrientation} : null,
+      previousOrientation: this._previousOrientation ? {...this._previousOrientation} : null,
+      drift: {...this._drift},
+      latestGyro: {...this._latestGyro},
+      latestRawAcceleration: this._latestRawAcceleration ? {...this._latestRawAcceleration} : null,
+      latestLinearAcceleration: {...this._latestLinearAcceleration},
+      filteredAcceleration: {...this._filteredAcceleration},
+      velocity: {...this._velocity},
+      rawGravity: this._rawGravity ? {...this._rawGravity} : null,
+      gravityAgeSeconds: this._gravityAgeSeconds,
+      sensorTimestampsNs: [...this._lastSensorTimestampsNs],
+      lastGyroTimestampNs: this._lastGyroTimestampNs,
+      lastAccelerationTimestampNs: this._lastAccelerationTimestampNs,
+      lastOrientationTimestampNs: this._lastOrientationTimestampNs,
+      positionYawActive: this._positionYawActive,
+      lastSpeed: this.lastSpeed,
+      lastSampleArrivalMs: this._lastSampleArrivalMs,
+      queueAgeMs: this._lastQueueAgeMs,
+      nativeBatchAgeMs: this._lastNativeBatchAgeMs,
+      bridgeAgeMs: this._lastBridgeAgeMs,
+      aimHistory: this._aimHistory.map((entry) => ({...entry})),
+      gesture: this._gesture ? structuredClone(this._gesture) : null,
+      phase: this._phase || null,
+    };
+  }
+
+  restoreReplayState(state = {}) {
+    this.gameReady = state.gameReady === true;
+    this.gameEpoch = Number.isFinite(state.gameEpoch) ? state.gameEpoch : null;
+    this.spentEpoch = Number.isFinite(state.spentEpoch) ? state.spentEpoch : null;
+    this.position = clamp(Number(state.position) || 0, -0.43, 0.43);
+    this._shownAngle = clamp(Number(state.shownAngle) || 0, -0.065, 0.065);
+    if (state.filteredTilt && ['yaw', 'pitch', 'roll'].every((key) =>
+      Number.isFinite(state.filteredTilt[key]))) this._filteredTilt = {...state.filteredTilt};
+    this._positionNeutralYaw = Number(state.positionNeutralYaw) || 0;
+    this._pitchNeutral = Number(state.pitchNeutral) || 0;
+    this.latestOrientation = state.latestOrientation ? {...state.latestOrientation} : this.latestOrientation;
+    this._previousOrientation = state.previousOrientation ? {...state.previousOrientation} : this._previousOrientation;
+    if (state.drift) this._drift = {...state.drift};
+    if (state.latestGyro) this._latestGyro = {...state.latestGyro};
+    if (state.latestRawAcceleration) this._latestRawAcceleration = {...state.latestRawAcceleration};
+    if (state.latestLinearAcceleration) this._latestLinearAcceleration = {...state.latestLinearAcceleration};
+    if (state.filteredAcceleration) this._filteredAcceleration = {...state.filteredAcceleration};
+    if (state.velocity) this._velocity = {...state.velocity};
+    if (state.rawGravity) this._rawGravity = {...state.rawGravity};
+    this._gravityAgeSeconds = Number(state.gravityAgeSeconds) || 0;
+    if (Array.isArray(state.sensorTimestampsNs)) this._lastSensorTimestampsNs = new Map(state.sensorTimestampsNs);
+    this._lastGyroTimestampNs = Number.isFinite(state.lastGyroTimestampNs) ? state.lastGyroTimestampNs : null;
+    this._lastAccelerationTimestampNs = Number.isFinite(state.lastAccelerationTimestampNs) ? state.lastAccelerationTimestampNs : null;
+    this._lastOrientationTimestampNs = Number.isFinite(state.lastOrientationTimestampNs) ? state.lastOrientationTimestampNs : null;
+    this._positionYawActive = state.positionYawActive === true;
+    this.lastSpeed = Number(state.lastSpeed) || 0;
+    this._lastSampleArrivalMs = Number.isFinite(state.lastSampleArrivalMs)
+      ? state.lastSampleArrivalMs : null;
+    this._lastQueueAgeMs = Math.max(0, Number(state.queueAgeMs) || 0);
+    this._lastNativeBatchAgeMs = Math.max(0, Number(state.nativeBatchAgeMs) || 0);
+    this._lastBridgeAgeMs = Math.max(0, Number(state.bridgeAgeMs) || 0);
+    this._aimHistory = Array.isArray(state.aimHistory) ? state.aimHistory.map((entry) => ({...entry})) : [];
+    this.locked = state.locked && Number.isFinite(state.locked.x) &&
+      Number.isFinite(state.locked.angle) ? {...state.locked} : null;
+    this.armed = state.armed === true;
+    this.autoArmed = state.autoArmed === true && this.armed;
+    this._gesture = state.gesture ? structuredClone(state.gesture) : null;
+    this._candidateStartNs = this._gesture?.startNs ?? null;
+    this._phase = state.phase || (this.armed ? 'ready' : 'aiming');
+  }
+
   disarm(reason = 'cancel') {
     if (this.armed) this.lastDisarmReason = reason;
+    const target = this.locked ? {...this.locked} : null;
     this.armed = false;
     this.autoArmed = false;
     this.locked = null;
     this._resetDetection();
+    if (target) this._rebaseControls(target);
     this._phase = reason === 'thrown' ? 'recovery' : 'aiming';
   }
 
   /** Drop incomplete data after a sensor gap, bridge backlog, or app interruption. */
   interrupt(reason = 'sensor_interruption', count = 1) {
     this.droppedSamples += Math.max(1, Math.round(count));
-    this._velocity = {x: 0, y: 0, z: 0};
+    if (this._calibration) this._calibration.invalidReason = reason;
+    if (this._gesture?.controlsFrozen) this._releaseTemporaryLock();
     this._resetDetection();
     this.lastRejection = reason;
     this._phase = this.armed ? 'ready' : 'aiming';
+  }
+
+  _releaseTemporaryLock() {
+    if (!this._gesture?.controlsFrozen) return;
+    const target = this.locked ? {...this.locked} : this.aim();
+    this.locked = null;
+    this._rebaseControls(target);
+  }
+
+  _rebaseControls(target = this.aim()) {
+    this.position = clamp(target.x, -0.43, 0.43);
+    this._positionNeutralYaw = this._filteredTilt.yaw;
+    this._pitchNeutral = this._filteredTilt.pitch - target.angle / 0.11;
+    this._shownAngle = target.angle;
+    this._positionYawActive = false;
+    this._aimHistory.length = 0;
+    if (this.armed && Number.isFinite(this._lastOrientationTimestampNs)) {
+      this._recordAim(this._lastOrientationTimestampNs);
+    }
   }
 
   tilt() {
@@ -408,6 +596,8 @@ export class BowlingMotionRecognizer {
       droppedSamples: this.droppedSamples,
       noiseRms: this.noiseRms,
       accelerationNoise: this.accelerationNoise,
+      orientationNoiseRad: this.orientationNoiseRad,
+      calibrationFailureReason: this.calibrationFailureReason,
       progress: gesture ? this._gestureProgress(gesture) : 0,
       gesture: gesture ? this._gestureMetrics(gesture) : null,
       power: this.lastAction?.power ?? null,
@@ -449,9 +639,37 @@ export class BowlingMotionRecognizer {
     stats.nativeBatchAgeMs = this._lastNativeBatchAgeMs;
     stats.bridgeAgeMs = this._lastBridgeAgeMs;
     this._sensorStats.set(sample.sensor, stats);
-    if (sample.queueAgeUs > 100000) {
+    const totalAgeMs = this._lastQueueAgeMs + this._lastNativeBatchAgeMs + this._lastBridgeAgeMs;
+    if (totalAgeMs > 150) {
       this.interrupt('stale_sample');
       return null;
+    }
+    const previousSensorTimestamp = this._lastSensorTimestampsNs.get(sample.sensor);
+    if (previousSensorTimestamp != null) {
+      const sensorDeltaNs = sample.timestampNs - previousSensorTimestamp;
+      if (!(sensorDeltaNs > 0) || sensorDeltaNs > 150e6) {
+        this._lastSensorTimestampsNs.set(sample.sensor, sample.timestampNs);
+        this.interrupt(sensorDeltaNs > 150e6 ? 'sensor_gap' : 'out_of_order_sample');
+        return null;
+      }
+    }
+    this._lastSensorTimestampsNs.set(sample.sensor, sample.timestampNs);
+    if (this._calibration) this._calibration.timestampsNs.push(sample.timestampNs);
+    if (sample.sensor === 'gyroscope' && this.armed) {
+      const orientationAt = this._lastSensorTimestampsNs.get('orientation');
+      const linearAt = this._lastSensorTimestampsNs.get('linearAcceleration');
+      const rawAt = this._lastSensorTimestampsNs.get('accelerometer');
+      const accelerationAt = this.accelerationSource === 'linearAcceleration'
+        ? linearAt ?? -Infinity
+        : this.accelerationSource === 'accelerometer-high-pass'
+          ? rawAt ?? -Infinity
+          : Math.max(linearAt ?? -Infinity, rawAt ?? -Infinity);
+      if (orientationAt == null || accelerationAt === -Infinity ||
+          sample.timestampNs - orientationAt > 150e6 ||
+          sample.timestampNs - accelerationAt > 150e6) {
+        this.interrupt('missing_sensor_data');
+        return null;
+      }
     }
     if (sample.sensor === 'orientation') return this._addOrientation(sample);
     if (sample.sensor === 'linearAcceleration') return this._addAcceleration(sample, true);
@@ -484,15 +702,22 @@ export class BowlingMotionRecognizer {
     this._filteredTilt.pitch = mix(this._filteredTilt.pitch, raw.pitch, filterAlpha);
     this._filteredTilt.roll = mix(this._filteredTilt.roll, raw.roll, filterAlpha);
     this._updatePosition(dt);
-    const rawAngle = clamp(this._filteredTilt.pitch * 0.11, -0.065, 0.065);
+    if (!this.gameReady) {
+      this._positionYawActive = false;
+      return null;
+    }
+    const rawAngle = clamp((this._filteredTilt.pitch - this._pitchNeutral) * 0.11, -0.065, 0.065);
     this._shownAngle = clamp(this._shownAngle, rawAngle - 0.0025, rawAngle + 0.0025);
     if (this.armed && !this.locked) this._recordAim(sample.timestampNs);
     return null;
   }
 
   _updatePosition(dt) {
-    if (!(dt > 0) || dt > 0.12 || this.locked) return;
-    const yaw = this._filteredTilt.yaw;
+    if (!(dt > 0) || dt > 0.12 || this.locked || !this.gameReady) return;
+    const yaw = Math.atan2(
+      Math.sin(this._filteredTilt.yaw - this._positionNeutralYaw),
+      Math.cos(this._filteredTilt.yaw - this._positionNeutralYaw),
+    );
     const enter = this.profile.positionDeadZone;
     const exit = enter * 0.68;
     if (this._positionYawActive ? Math.abs(yaw) < exit : Math.abs(yaw) < enter) {
@@ -518,6 +743,7 @@ export class BowlingMotionRecognizer {
     }
     if (this._calibration) {
       if (!isLinear) {
+        this._calibration.raw.push(value);
         const dt = this._lastAccelerationTimestampNs == null
           ? 0.01
           : clamp((sample.timestampNs - this._lastAccelerationTimestampNs) / 1e9, 0, 0.12);
@@ -603,9 +829,30 @@ export class BowlingMotionRecognizer {
         gesture.lastMovementNs = sample.timestampNs;
         if (!this.locked && gesture.linearActiveMs >= 35) this._freezeControls(sample.timestampNs);
       }
-      gesture.peakLinearSpeed = Math.max(gesture.peakLinearSpeed, magnitude(this._velocity));
+      const speed = magnitude(this._velocity);
+      const forwardSpeed = Math.max(0, -this._velocity.z);
+      const backwardSpeed = Math.max(0, this._velocity.z);
+      const lateralSpeed = Math.hypot(this._velocity.x, this._velocity.y);
+      const pathDt = Math.min(dt, 0.04);
+      gesture.peakLinearSpeed = Math.max(gesture.peakLinearSpeed, speed);
       gesture.peakLinearAcceleration = Math.max(gesture.peakLinearAcceleration, accelMagnitude);
-      gesture.pathM = Math.min(1.6, gesture.pathM + magnitude(this._velocity) * Math.min(dt, 0.04));
+      if (forwardSpeed > gesture.peakForwardSpeed) {
+        gesture.peakForwardSpeed = forwardSpeed;
+        gesture.peakForwardTimestampNs = sample.timestampNs;
+      }
+      gesture.peakBackwardSpeed = Math.max(gesture.peakBackwardSpeed, backwardSpeed);
+      gesture.forwardPathM += forwardSpeed * pathDt;
+      gesture.backwardPathM += backwardSpeed * pathDt;
+      gesture.lateralPathM += lateralSpeed * pathDt;
+      gesture.pathM = Math.min(1.6, gesture.pathM + speed * pathDt);
+      if (forwardSpeed >= this.profile.minimumForwardSpeed * 0.55) {
+        gesture.forwardActiveMs += Math.min(dt * 1000, 40);
+        gesture.firstForwardNs ??= sample.timestampNs;
+        gesture.lastForwardNs = sample.timestampNs;
+      }
+      if (backwardSpeed >= this.profile.minimumForwardSpeed * 0.55) {
+        gesture.lastBackwardNs = sample.timestampNs;
+      }
       gesture.lastNs = Math.max(gesture.lastNs, sample.timestampNs);
     }
     return null;
@@ -699,6 +946,16 @@ export class BowlingMotionRecognizer {
       peakLinearSpeed: magnitude(this._velocity),
       peakLinearAcceleration: magnitude(this._filteredAcceleration),
       linearActiveMs: 0,
+      forwardActiveMs: 0,
+      peakForwardSpeed: 0,
+      peakForwardTimestampNs: null,
+      peakBackwardSpeed: 0,
+      forwardPathM: 0,
+      backwardPathM: 0,
+      lateralPathM: 0,
+      firstForwardNs: null,
+      lastForwardNs: null,
+      lastBackwardNs: null,
       pathM: 0,
       controlsFrozen: false,
     };
@@ -715,7 +972,10 @@ export class BowlingMotionRecognizer {
   _gesturePhase(gesture) {
     const elapsedMs = (gesture.lastNs - gesture.startNs) / 1e6;
     if (elapsedMs < 100 && gesture.peakArc < this.profile.minimumArcRad * 0.55) return 'preparation';
-    if (gesture.peakArc < this.profile.minimumArcRad) return 'backswing';
+    const forwardStartedAfterBackswing = gesture.firstForwardNs != null &&
+      (gesture.lastBackwardNs == null || gesture.firstForwardNs > gesture.lastBackwardNs);
+    if (gesture.forwardPathM < this.profile.minimumForwardPathM * 0.55 ||
+        !forwardStartedAfterBackswing) return 'backswing';
     return 'forward';
   }
 
@@ -728,6 +988,14 @@ export class BowlingMotionRecognizer {
       peakLinearSpeed: gesture.peakLinearSpeed,
       peakLinearAcceleration: gesture.peakLinearAcceleration,
       linearActiveMs: gesture.linearActiveMs,
+      peakForwardSpeed: gesture.peakForwardSpeed,
+      peakBackwardSpeed: gesture.peakBackwardSpeed,
+      forwardPathM: gesture.forwardPathM,
+      backwardPathM: gesture.backwardPathM,
+      lateralPathM: gesture.lateralPathM,
+      forwardActiveMs: gesture.forwardActiveMs,
+      forwardShare: gesture.pathM > 1e-6 ? gesture.forwardPathM / gesture.pathM : 0,
+      direction: gesture.forwardPathM >= gesture.backwardPathM ? 'forward' : 'backward',
       pathM: gesture.pathM,
       trajectoryConsistency: gesture.angularPath > 1e-5
         ? Math.min(1, gesture.peakArc / gesture.angularPath)
@@ -738,8 +1006,8 @@ export class BowlingMotionRecognizer {
 
   _gestureProgress(gesture) {
     const arcPart = clamp(gesture.peakArc / (this.profile.minimumArcRad * 1.4), 0, 1);
-    const travelPart = clamp(gesture.peakLinearSpeed / (this.profile.minimumLinearSpeed * 1.7), 0, 1);
-    return clamp(0.55 * arcPart + 0.45 * travelPart, 0, 1);
+    const travelPart = clamp(gesture.peakForwardSpeed / (this.profile.minimumForwardSpeed * 1.7), 0, 1);
+    return clamp(0.45 * arcPart + 0.55 * travelPart, 0, 1);
   }
 
   _completeGesture(timestampNs) {
@@ -754,6 +1022,13 @@ export class BowlingMotionRecognizer {
     else if (gesture.peakLinearSpeed < this.profile.minimumLinearSpeed ||
         gesture.linearActiveMs < this.profile.minimumLinearActiveMs ||
         gesture.pathM < this.profile.minimumPathM) reason = 'low_translation';
+    else if (gesture.peakForwardSpeed < this.profile.minimumForwardSpeed ||
+        gesture.forwardPathM < this.profile.minimumForwardPathM ||
+        gesture.forwardActiveMs < this.profile.minimumForwardActiveMs) reason = 'wrong_direction';
+    else if (metrics.forwardShare < this.profile.minimumForwardShare) reason = 'insufficient_forward_travel';
+    else if (gesture.lastBackwardNs != null && gesture.firstForwardNs != null &&
+        gesture.firstForwardNs <= gesture.lastBackwardNs &&
+        gesture.backwardPathM >= this.profile.minimumForwardPathM) reason = 'backswing_without_delivery';
     else if (metrics.trajectoryConsistency < this.profile.minimumTrajectoryConsistency) {
       reason = 'inconsistent_path';
     }
@@ -781,6 +1056,9 @@ export class BowlingMotionRecognizer {
         .reduce((sum, sample) => sum + sample.delta, 0) * handedness / this.profile.spinScale, -1, 1);
     const controls = this.locked || this.aim();
     const quietMs = (timestampNs - gesture.lastMovementNs) / 1e6;
+    const estimatedReleaseAgeMs = Math.max(0,
+      (timestampNs - (gesture.peakForwardTimestampNs ?? gesture.startNs)) / 1e6) +
+      this._lastQueueAgeMs + this._lastNativeBatchAgeMs + this._lastBridgeAgeMs;
     const action = {
       position: controls.x,
       angle: controls.angle,
@@ -792,14 +1070,16 @@ export class BowlingMotionRecognizer {
       arcRad: gesture.peakArc,
       durationMs,
       recognitionLatencyMs: quietMs,
+      estimatedReleaseAgeMs,
       preparationProgress: this._gestureProgress(gesture),
       trigger: gesture.trigger,
       metrics,
     };
     this.lastAction = action;
-    this.lastAcceptance = {timestampNs, ...metrics, power, spin: hook, recognitionLatencyMs: quietMs};
+    this.lastAcceptance = {timestampNs, ...metrics, power, spin: hook,
+      recognitionLatencyMs: quietMs, estimatedReleaseAgeMs};
     this.acceptances++;
-    if (this.autoArmed && this.gameEpoch != null) this.spentEpoch = this.gameEpoch;
+    if (this.gameEpoch != null) this.spentEpoch = this.gameEpoch;
     this.disarm('thrown');
     return action;
   }
@@ -843,8 +1123,9 @@ export class BowlingMotionRecognizer {
   _reject(reason) {
     this.lastRejection = reason;
     this.rejections++;
+    const gesture = this._gesture;
+    if (gesture?.controlsFrozen) this._releaseTemporaryLock();
     this._gesture = null;
-    this.locked = null;
     this._velocity = {x: 0, y: 0, z: 0};
     this._phase = this.armed ? 'ready' : 'aiming';
     return null;

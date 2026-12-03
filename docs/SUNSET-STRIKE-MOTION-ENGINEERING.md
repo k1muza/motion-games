@@ -12,6 +12,28 @@ Progress telemetry reaches the game before a throw is committed. During the cand
 
 **Physical-device validation is still outstanding.** The current tunings and tests are engineering starting points. They are not evidence that a Pixel 7 Pro or a child will meet the targets in the request.
 
+## PR #1 review remediation (2026-12-03)
+
+This section supersedes the first-iteration status and replay notes below. The earlier synthetic traces describe the initial overhaul, not the current recognition rules.
+
+### Direction and lifecycle
+
+The recognizer now uses signed forward travel in the phone's hold frame (toward the pins is `-z` when the screen faces the player). It tracks forward and backward velocity, distance, active time, lateral travel, and their order alongside the orientation arc. A meaningful translated backswing may be followed by forward delivery; Little Bowlers also accepts a gentle forward-only swing. A reversed swing, lateral movement, wrist flick, grip movement, and backswing without forward delivery have separate rejection coverage. These traces are synthetic and do not establish physical-device accuracy.
+
+Repeated identical readiness, profile, and epoch messages are no-ops. A successful shot spends that turn epoch for every profile, including Pro; automatic profiles re-arm only for a new epoch. A new match has its own timestamp-based match epoch, while each shot opportunity has a separate turn epoch. Pro advances from the result phase with an explicit `Continue turn` action, so that control cannot be confused with a delivery gesture.
+
+### Sensor integrity and aim recovery
+
+Calibration requires fresh gyroscope, orientation, and acceleration streams with minimum counts and duration. Gyroscope bias, orientation spread, linear-acceleration bias/noise, and raw-acceleration gravity stability are checked before readiness. The phone reports a specific retry message when a required sensor is missing or the hold is not still. During play, queue, native batch, and bridge ages are summed; samples over 150 ms are rejected, and per-sensor gaps or missing orientation/acceleration interrupt the active candidate. Rejection and interruption release temporary aim locks and rebase the controls to the locked aim.
+
+### Authority, replay, and latency
+
+The action protocol carries match epoch, active match player, turn epoch, controller slot, and delivery ID. Desktop validates the assigned controller: one phone can be shared across match players, while two phones are assigned by active seat. The display host forwards Player 2 actions in the nested packet, and the bowling game checks the host-stamped identity and accepts at most one delivery for each player/turn key. A Pro result advance is a separately validated action.
+
+New Motion Lab clips are version 2 event streams. They retain calibration, the recognizer seed, ordered samples, context changes, manual arm/disarm, dropped batches, and interruptions. Replay uses the same recognizer, compares its result to the live outcome, and requires the exact expected delivery count. Version 1 clips remain importable as legacy recordings but cannot prove equivalence because they did not save the event sequence. Normal gameplay skips lab snapshots and sorting while the lab is closed; open diagnostics render at most every 80 ms.
+
+The recognizer's quiet-window wait is reported separately from full interaction timing. A phone action estimates release at peak signed forward velocity and carries the elapsed sensor age plus the measured phone RTT estimate. The game adds the time from receiving the action to virtual ball release and reports an estimated release-to-ball latency. This is a software estimate, not a physical release measurement; there is no calibrated phone-to-Windows clock offset, TV transport/render delay, or Pixel 7 Pro capture in this validation.
+
 ## Baseline investigation
 
 The local baseline was `main` at `2aaab19` (`Merge desktop bowling and Companion TLS fixes`), with a clean worktree.
@@ -100,11 +122,11 @@ An IMU on the phone cannot distinguish two movements with identical phone trajec
 
 ## Validation results (2026-12-03)
 
-- `node --test tools/bowling_motion.test.mjs tools/bowling-motion-lab.test.mjs tools/display_core_test.mjs`: 26 passed, including native export handoff and error reporting.
-- `tools/pad_test.mjs` in headless Edge: 8 browser-controller checks passed, including bowling layout and controls.
-- `flutter test --concurrency=1 --reporter=expanded`: 152 passed, 14 skipped, no failures. The secure HTTPS fixture explicitly skipped because OpenSSL is unavailable.
-- `flutter analyze`: no errors or warnings; 32 info-level lint findings remain in the repository.
+- `node --check` passed for the changed JavaScript modules; `node --test tools/bowling_motion.test.mjs tools/display_core_test.mjs`: 38 passed, including adversarial direction, sensor age, calibration, replay, aim rebase, and authority cases.
+- `tools/pad_test.mjs` in headless Edge: 9 browser-controller checks passed, including Pro result continuation and inactive-player control gating.
+- `flutter test --concurrency=1 --reporter=expanded`: 152 passed, 14 skipped, no failures. The secure HTTPS fixture skipped because OpenSSL is unavailable.
 - `flutter build apk --debug`: succeeded; output is `build/app/outputs/flutter-apk/app-debug.apk`.
+- `flutter analyze`: 32 info-level lint findings, no errors or warnings; the command exits nonzero for those repository lints.
 - `adb devices -l` returned no connected devices. No Android runtime, Pixel 7 Pro, physical movement, share chooser, or sensor-timing validation was available. Use the capture workflow above before treating recognition targets as met.
 
 ## Research references

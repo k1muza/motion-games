@@ -4,6 +4,8 @@ import test from 'node:test';
 
 import {BowlingMotionRecognizer} from '../assets/display/bowling-motion-recognizer.mjs';
 import {bowlingMotionProfiles} from '../assets/display/bowling-motion-recognizer.mjs';
+import {replayMotionClip} from '../assets/display/bowling-motion-lab.mjs';
+import {selectBowlingController,isAuthorizedBowlingAction,acceptBowlingTurnOnce} from '../assets/display/bowling-authority.mjs';
 
 const root = new URL('../', import.meta.url);
 const page = await readFile(new URL('assets/display/pad.html', root), 'utf8');
@@ -47,14 +49,22 @@ function frame(recognizer, timestampNs, {
   linear = {x: 0, y: 0, z: 0},
   raw = {x: 0, y: 0, z: 9.80665},
   queueAgeUs = 0,
+  nativeBatchAgeUs = 0,
+  bridgeAgeUs = 0,
+  includeOrientation = true,
+  includeLinear = true,
+  includeRaw = true,
+  onSample = null,
 } = {}) {
   const arrivalMs = timestampNs / MS;
-  recognizer.addSample({sensor: 'orientation', timestampNs, ...orientation}, arrivalMs);
-  recognizer.addSample({sensor: 'accelerometer', timestampNs, ...raw, queueAgeUs}, arrivalMs);
-  recognizer.addSample({sensor: 'linearAcceleration', timestampNs, ...linear, queueAgeUs}, arrivalMs);
-  return recognizer.addSample({
+  const send = (sample) => { onSample?.(sample, arrivalMs); return recognizer.addSample(sample, arrivalMs); };
+  if (includeOrientation) send({sensor: 'orientation', timestampNs, ...orientation, queueAgeUs, nativeBatchAgeUs, bridgeAgeUs});
+  if (includeRaw) send({sensor: 'accelerometer', timestampNs, ...raw, queueAgeUs, nativeBatchAgeUs, bridgeAgeUs});
+  if (includeLinear) send({sensor: 'linearAcceleration', timestampNs, ...linear, queueAgeUs, nativeBatchAgeUs, bridgeAgeUs});
+  return send({
     sensor: 'gyroscope', timestampNs,
-    x: gyro.x + bias.x, y: gyro.y + bias.y, z: gyro.z + bias.z, queueAgeUs,
+    x: gyro.x + bias.x, y: gyro.y + bias.y, z: gyro.z + bias.z,
+    queueAgeUs, nativeBatchAgeUs, bridgeAgeUs,
   }, arrivalMs);
 }
 
@@ -69,7 +79,7 @@ function calibratedRecognizer({profile = 'family', ready = true, epoch = 1} = {}
       linear: {x: 0, y: 0, z: 0},
     });
   }
-  assert.equal(recognizer.finishCalibration(), true);
+  assert.equal(recognizer.finishCalibration(390), true);
   return recognizer;
 }
 
@@ -79,9 +89,12 @@ function motion(recognizer, {
   angularSpeed = 3.1,
   angularAxis = 'x',
   linearAcceleration = 1.8,
-  linearAxis = 'x',
+  linearAxis = 'z',
+  forward = true,
   twistSpeed = 0,
   tiltYaw = 0,
+  repeatContext = false,
+  onSample = null,
 } = {}) {
   let action = null;
   const steps = Math.round(durationMs / 10);
@@ -96,8 +109,13 @@ function motion(recognizer, {
     gyro[angularAxis] += angularSpeed;
     gyro.z += twistSpeed;
     const linear = {x: 0, y: 0, z: 0};
-    linear[linearAxis] = linearAcceleration;
-    action = frame(recognizer, t * MS, {orientation: q, gyro, linear}) || action;
+    linear[linearAxis] = (forward ? -1 : 1) * linearAcceleration;
+    action = frame(recognizer, t * MS, {orientation: q, gyro, linear, onSample}) || action;
+    if (repeatContext) recognizer.setGameContext({
+      ready: recognizer.gameReady,
+      epoch: recognizer.gameEpoch,
+      mode: recognizer.profileName,
+    });
   }
   const finalAngle = angularSpeed * steps * 0.01;
   const finalTwist = twistSpeed * steps * 0.01;
@@ -105,7 +123,7 @@ function motion(recognizer, {
     multiply(axisQuaternion('z', finalTwist), axisQuaternion(angularAxis, finalAngle)));
   for (let i = 1; i <= 24 && !action; i++) {
     const t = startMs + (steps + i) * 10;
-    action = frame(recognizer, t * MS, {orientation: finalQ}) || action;
+    action = frame(recognizer, t * MS, {orientation: finalQ, onSample}) || action;
   }
   return action;
 }
@@ -119,7 +137,8 @@ test('the paired page keeps the existing controller route and loads the shared r
   assert.match(script, /new BowlingMotionLab/);
   assert.doesNotMatch(page, /\/controller\/bowling-motion/);
   assert.match(labSource, /new BowlingMotionRecognizer\(\)/);
-  assert.match(labSource, /replay\.addSample\(sample, 0\)/);
+  assert.match(labSource, /replay\.addSample\(sample, sampleArrival\(sample\)\)/);
+  assert.match(labSource, /this\.root\.hidden \|\| arrivalMs - this\.lastRender < 80/);
   const withoutImports = script.replace(/^\s*import[^\n]*\r?\n/gm, '');
   assert.doesNotThrow(() => new Function(withoutImports));
 });
@@ -131,6 +150,30 @@ test('game readiness and gesture progress flow through desktop and display bridg
   assert.match(hostSource, /bowling-state/);
   assert.match(desktopSource, /case 'bowlingState'/);
   assert.match(desktopSource, /'bowlingEpoch': epoch/);
+});
+
+test('bowling authority selects shared/separate controllers and rejects stale or duplicate actions', () => {
+  const p1={tracked:true,calibrated:true,pad:true,controllerSlot:0};
+  const p2={tracked:true,calibrated:true,pad:true,controllerSlot:1};
+  const separate={...p1,p2,controllerMode:'separate',controllerSlot:-1};
+  assert.equal(selectBowlingController(separate,1).source,p2);
+  const shared={...p1,p2,controllerMode:'shared',controllerSlot:1};
+  assert.equal(selectBowlingController(shared,0).source,p2);
+  const action={source:'phone',controllerSlot:1,deliveryId:10,matchEpoch:4,player:1,turnEpoch:12};
+  const valid={packetSource:p2,action,mode:'separate',controllerSlot:-1,player:1,matchEpoch:4,turnEpoch:12,phase:'aim',expectedPhase:'aim'};
+  assert.equal(isAuthorizedBowlingAction(valid),true);
+  assert.equal(isAuthorizedBowlingAction({...valid,packetSource:p1}),false);
+  assert.equal(isAuthorizedBowlingAction({...valid,action:{...action,player:0}}),false);
+  assert.equal(isAuthorizedBowlingAction({...valid,action:{...action,matchEpoch:3}}),false);
+  assert.equal(isAuthorizedBowlingAction({...valid,action:{...action,turnEpoch:11}}),false);
+  assert.equal(isAuthorizedBowlingAction({...valid,phase:'result'}),false);
+  const camera={tracked:true,calibrated:true,pad:false};
+  const cameraAction={...action,source:'camera',controllerSlot:-1};
+  assert.equal(isAuthorizedBowlingAction({...valid,packetSource:camera,action:cameraAction,mode:'camera'}),true);
+  const ledger=new Set(),turn={matchEpoch:4,turnEpoch:12,player:1};
+  assert.equal(acceptBowlingTurnOnce(ledger,turn),true);
+  assert.equal(acceptBowlingTurnOnce(ledger,turn),false);
+  assert.equal(acceptBowlingTurnOnce(ledger,{...turn,turnEpoch:13}),true);
 });
 
 test('calibration auto-readies child and family modes but leaves Pro manual', () => {
@@ -149,6 +192,44 @@ test('calibration auto-readies child and family modes but leaves Pro manual', ()
   assert.equal(waiting.arm(), false);
   waiting.setGameContext({ready: true, epoch: 1, mode: 'pro'});
   assert.equal(waiting.arm(), true);
+});
+
+test('calibration rejects missing or moving essential sensor data', () => {
+  const missingOrientation = new BowlingMotionRecognizer();
+  missingOrientation.setGameContext({ready:true,epoch:1,mode:'family'});
+  missingOrientation.beginCalibration();
+  for(let i=0;i<40;i++){
+    const timestampNs=i*10*MS;
+    missingOrientation.addSample({sensor:'gyroscope',timestampNs,...bias},i*10);
+    missingOrientation.addSample({sensor:'linearAcceleration',timestampNs,x:0,y:0,z:0},i*10);
+  }
+  assert.equal(missingOrientation.finishCalibration(390),false);
+  assert.equal(missingOrientation.calibrationFailureReason,'orientation_samples_missing');
+
+  const moving = new BowlingMotionRecognizer();
+  moving.setGameContext({ready:true,epoch:1,mode:'family'});
+  moving.beginCalibration();
+  for(let i=0;i<40;i++){
+    const timestampNs=i*10*MS;
+    moving.addSample({sensor:'orientation',timestampNs,...identity},i*10);
+    moving.addSample({sensor:'linearAcceleration',timestampNs,x:.7,y:0,z:0},i*10);
+    moving.addSample({sensor:'gyroscope',timestampNs,...bias},i*10);
+  }
+  assert.equal(moving.finishCalibration(390),false);
+  assert.equal(moving.calibrationFailureReason,'acceleration_motion_detected');
+  assert.equal(moving.armed,false);
+});
+
+test('calibration rejects a dropped batch or sensor gap instead of succeeding with mixed windows', () => {
+  const recognizer = new BowlingMotionRecognizer();
+  recognizer.setGameContext({ready:true,epoch:1,mode:'family'});
+  recognizer.beginCalibration();
+  for(let i=0;i<20;i++)frame(recognizer,i*10*MS);
+  recognizer.interrupt('dropped_samples',4);
+  for(let i=20;i<40;i++)frame(recognizer,i*10*MS);
+  assert.equal(recognizer.finishCalibration(390),false);
+  assert.equal(recognizer.calibrationFailureReason,'calibration_interrupted');
+  assert.equal(recognizer.armed,false);
 });
 
 test('reports per-sensor sample rates instead of combining the sensor streams', () => {
@@ -187,7 +268,7 @@ test('raw accelerometer fallback compensates gravity while the phone rotates', (
     recognizer.addSample({sensor: 'accelerometer', timestampNs, x: 0, y: 0, z: 9.80665}, i * 10);
     recognizer.addSample({sensor: 'gyroscope', timestampNs, ...bias}, i * 10);
   }
-  assert.equal(recognizer.finishCalibration(), true);
+  assert.equal(recognizer.finishCalibration(390), true);
   assert.equal(recognizer.accelerationSource, 'accelerometer-high-pass');
 
   let action = null;
@@ -251,6 +332,23 @@ test('tilt-to-move responds to deliberate positioning, returns to neutral, and t
   assert.ok(Math.abs(recognizer.position - centeredPosition) < 0.002);
 });
 
+test('tilt changes while the game is not ready establish a fresh aim baseline', () => {
+  const recognizer = calibratedRecognizer({ready:false});
+  for(let i=1;i<=50;i++)frame(recognizer,(400+i*10)*MS,{
+    orientation:axisQuaternion('y',.42),
+    gyro:{x:0,y:.84,z:0},
+  });
+  assert.equal(recognizer.position,0);
+  assert.equal(recognizer.arm(),false);
+  recognizer.setGameContext({ready:true,epoch:1,mode:'family'});
+  const before=recognizer.aim();
+  for(let i=1;i<=40;i++)frame(recognizer,(900+i*10)*MS,{
+    orientation:axisQuaternion('y',.42),
+  });
+  assert.ok(Math.abs(recognizer.position-before.x)<.002);
+  assert.ok(Math.abs(recognizer.aim().angle-before.angle)<.002);
+});
+
 test('one valid translation-and-rotation swing produces one bounded delivery', () => {
   const recognizer = calibratedRecognizer({profile: 'family'});
   const action = motion(recognizer, {linearAcceleration: 1.8, durationMs: 360});
@@ -264,6 +362,116 @@ test('one valid translation-and-rotation swing produces one bounded delivery', (
   assert.equal(recognizer.acceptances, 1);
   assert.equal(motion(recognizer, {startMs: 2_000}), null);
   assert.equal(recognizer.acceptances, 1);
+});
+
+test('the same reversed angular and translational trace is not a delivery', () => {
+  const recognizer = calibratedRecognizer({profile: 'family'});
+  const action = motion(recognizer, {
+    angularSpeed: -3.1,
+    linearAcceleration: 1.8,
+    forward: false,
+  });
+  assert.equal(action, null);
+  assert.equal(recognizer.acceptances, 0);
+  assert.ok(['wrong_direction', 'insufficient_forward_travel'].includes(recognizer.lastRejection));
+  assert.equal(recognizer.armed, true);
+});
+
+test('a lateral body move with rotation is rejected as non-delivery motion', () => {
+  const recognizer = calibratedRecognizer({profile: 'little'});
+  assert.equal(motion(recognizer, {
+    durationMs: 360,
+    angularSpeed: 2.4,
+    linearAxis: 'x',
+    linearAcceleration: 1.4,
+  }), null);
+  assert.equal(recognizer.acceptances, 0);
+  assert.ok(['wrong_direction', 'insufficient_forward_travel'].includes(recognizer.lastRejection));
+  assert.equal(recognizer.armed, true);
+});
+
+test('a short wrist flick with real forward acceleration still does not deliver', () => {
+  const recognizer = calibratedRecognizer({profile:'little'});
+  assert.equal(motion(recognizer,{durationMs:70,angularSpeed:3,linearAcceleration:1.8}),null);
+  assert.equal(recognizer.acceptances,0);
+  assert.equal(recognizer.armed,true);
+});
+
+test('redundant readiness messages throughout a gesture preserve recognition and aim', () => {
+  const recognizer = calibratedRecognizer({profile: 'family'});
+  const action = motion(recognizer, {repeatContext: true});
+  assert.ok(action, `idempotent context update interrupted it: ${recognizer.lastRejection}`);
+  assert.equal(recognizer.acceptances, 1);
+  assert.equal(recognizer.armed, false);
+});
+
+test('version 2 motion clips replay with live-equivalent results and enforce exact delivery counts', () => {
+  const live = new BowlingMotionRecognizer();
+  live.setGameContext({ready: true, epoch: 1, mode: 'family'});
+  live.beginCalibration();
+  const calibrationSamples = [];
+  for (let i = 0; i < 40; i++) {
+    frame(live, i * 10 * MS, {onSample: (sample, arrivalMs) =>
+      calibrationSamples.push({...sample, arrivalOffsetMs: arrivalMs})});
+  }
+  assert.equal(live.finishCalibration(390), true);
+  const initialState = live.exportReplayState();
+  const events = [];
+  const action = motion(live, {startMs:400,onSample: (sample, arrivalMs) => events.push({
+    type: 'sample',
+    sample: {...sample, arrivalOffsetMs: arrivalMs - 400},
+  })});
+  assert.ok(action);
+  const clip = {
+    version: 2,
+    label: 'normal_bowling',
+    profile: 'family',
+    handedness: 'right',
+    readyAtStart: true,
+    epochAtStart: 1,
+    initialState,
+    calibrationSamples,
+    calibrationFinishedOffsetMs:390,
+    initialCalibrationSucceeded:true,
+    events,
+    expectedDeliveries: 1,
+    liveDeliveries: [{power: action.power, position: action.position, angle: action.angle, spin: action.spin}],
+  };
+  const replay = replayMotionClip(clip);
+  assert.equal(replay.pass, true, replay.lastRejection || 'live/replay mismatch');
+  assert.equal(replay.actions.length, 1);
+  assert.equal(replay.equivalentToLive, true);
+  const transitioned=replayMotionClip({...clip,events:[
+    {type:'context',context:{ready:false,epoch:1,mode:'family'}},
+    {type:'context',context:{ready:true,epoch:2,mode:'family'}},
+    {type:'disarm',reason:'cancel'},
+    {type:'arm'},
+    ...events,
+  ]});
+  assert.equal(transitioned.pass,true,transitioned.lastRejection||'context and arm replay diverged');
+  assert.equal(transitioned.actions.length,1);
+  assert.equal(transitioned.calibrationEquivalent,true);
+
+  const interruptedEvents=[...events.slice(0,80),
+    {type:'interrupt',reason:'dropped_samples',count:5},...events.slice(80)];
+  const interrupted=replayMotionClip({...clip,label:'interrupted_motion',expectedDeliveries:0,
+    liveDeliveries:[],events:interruptedEvents});
+  assert.equal(interrupted.pass,true,interrupted.lastRejection||'interruption replay diverged');
+  assert.equal(interrupted.actions.length,0);
+  assert.equal(interrupted.recognizer.droppedSamples,5);
+
+  const staleCalibration=replayMotionClip({...clip,calibrationFinishedOffsetMs:600});
+  assert.equal(staleCalibration.error,'calibration_unusable');
+
+  const duplicateEvents = events.map(({type, sample}) => ({
+    type,
+    sample: {...sample, timestampNs: sample.timestampNs + 2_000 * MS,
+      arrivalOffsetMs: sample.arrivalOffsetMs + 2_000},
+  }));
+  const duplicate = replayMotionClip({...clip, events:[...events,
+    {type:'context', context:{ready:true, epoch:2, mode:'family'}}, ...duplicateEvents]});
+  assert.equal(duplicate.actions.length, 2);
+  assert.equal(duplicate.pass, false, 'two deliveries cannot pass a one-delivery recording');
 });
 
 test('gentle swings work in Little Bowlers and stronger effort raises power', () => {
@@ -309,13 +517,13 @@ test('rotation-only wrist flicks and fast phone turns do not deliver', () => {
   assert.equal(rotation.armed, true);
 });
 
-test('an isolated linear acceleration spike cannot satisfy sustained travel', () => {
+test('an isolated lateral acceleration spike cannot satisfy forward travel', () => {
   const recognizer = calibratedRecognizer();
   frame(recognizer, 1_000 * MS, {linear: {x: 5, y: 0, z: 0}});
   for (let i = 1; i <= 30; i++) frame(recognizer, (1_000 + i * 10) * MS);
   assert.equal(recognizer.acceptances, 0);
   assert.equal(recognizer.armed, true);
-  assert.ok(recognizer.rejections > 0);
+  assert.equal(recognizer.lastAction, null);
 });
 
 test('candidate movement locks controls only after translation is confirmed', () => {
@@ -382,6 +590,7 @@ test('a backswing followed by forward delivery remains one gesture across a shor
     action = frame(recognizer, t * MS, {
       orientation: axisQuaternion('x', angle),
       gyro: {x: 2, y: 0, z: 0},
+      linear: {x: 0, y: 0, z: 0.8},
     }) || action;
   }
   for (let i = 1; i <= 5; i++) {
@@ -397,7 +606,7 @@ test('a backswing followed by forward delivery remains one gesture across a shor
     action = frame(recognizer, t * MS, {
       orientation: axisQuaternion('x', angle),
       gyro: {x: -3.2, y: 0, z: 0},
-      linear: {x: 1.8, y: 0, z: 0},
+      linear: {x: 0, y: 0, z: -1.8},
     }) || action;
   }
   for (let i = 1; i <= 18 && !action; i++) {
@@ -416,18 +625,82 @@ test('stale sensor batches clear incomplete gestures without a phantom throw', (
     frame(recognizer, (1_000 + i * 10) * MS, {
       orientation: axisQuaternion('x', 3.1 * i * 0.01),
       gyro: {x: 3.1, y: 0, z: 0},
-      linear: {x: 1.8, y: 0, z: 0},
+      linear: {x: 0, y: 0, z: -1.8},
     });
   }
   recognizer.addSample({
     sensor: 'gyroscope', timestampNs: 1_130 * MS,
-    x: bias.x, y: bias.y, z: bias.z, queueAgeUs: 100_001,
+    x: bias.x, y: bias.y, z: bias.z, queueAgeUs: 200_001,
   }, 1_130);
   assert.equal(recognizer.acceptances, 0);
-  assert.equal(recognizer.droppedSamples, 1);
+  assert.ok(recognizer.droppedSamples >= 1);
   assert.equal(recognizer.lastRejection, 'stale_sample');
   assert.ok(motion(recognizer, {startMs: 2_000}), 'a fresh complete gesture works after interruption');
   assert.equal(recognizer.acceptances, 1);
+});
+
+test('native batch and bridge age both reject stale input before it can complete a gesture', () => {
+  for (const age of [{nativeBatchAgeUs: 200_000}, {bridgeAgeUs: 500_000}]) {
+    const recognizer = calibratedRecognizer();
+    const action = frame(recognizer, 1_000 * MS, {
+      orientation: axisQuaternion('x', 0.35),
+      gyro: {x: 3.1, y: 0, z: 0},
+      linear: {x: 0, y: 0, z: -1.8},
+      ...age,
+    });
+    assert.equal(action, null);
+    assert.equal(recognizer.acceptances, 0);
+    assert.equal(recognizer.lastRejection, 'stale_sample');
+  }
+});
+
+test('missing orientation or acceleration interrupts the active sensor window', () => {
+  for (const missing of ['orientation', 'acceleration']) {
+    const recognizer = calibratedRecognizer();
+    let action = null;
+    for (let i = 1; i <= 22 && !action; i++) {
+      action = frame(recognizer, (390 + i * 10) * MS, {
+        gyro: {x: 3.1, y: 0, z: 0},
+        linear: {x: 0, y: 0, z: -1.8},
+        includeOrientation: missing !== 'orientation',
+        includeLinear: missing !== 'acceleration',
+        includeRaw: missing !== 'acceleration',
+      });
+    }
+    assert.equal(action, null);
+    assert.equal(recognizer.acceptances, 0);
+    assert.ok(['missing_sensor_data', 'sensor_gap'].includes(recognizer.lastRejection));
+  }
+});
+
+test('a fresh raw accelerometer cannot hide a missing calibrated linear-acceleration stream', () => {
+  const recognizer=calibratedRecognizer();
+  let action=null;
+  for(let i=1;i<=24&&!action;i++)action=frame(recognizer,(390+i*10)*MS,{
+    orientation:axisQuaternion('x',.25+i*.025),
+    gyro:{x:3.1,y:0,z:0},
+    linear:{x:0,y:0,z:-1.8},
+    includeLinear:false,
+    includeRaw:true,
+  });
+  assert.equal(action,null);
+  assert.equal(recognizer.acceptances,0);
+  assert.equal(recognizer.lastRejection,'missing_sensor_data');
+});
+
+test('an interruption releases a temporary aim lock without moving the bowler', () => {
+  const recognizer=calibratedRecognizer();
+  for(let i=1;i<=12;i++)frame(recognizer,(1000+i*10)*MS,{
+    orientation:axisQuaternion('x',3.1*i*.01),gyro:{x:3.1,y:0,z:0},
+    linear:{x:0,y:0,z:-1.8},
+  });
+  assert.ok(recognizer.locked);
+  const before=recognizer.position,locked={...recognizer.locked};
+  recognizer.interrupt('app_interruption');
+  assert.equal(recognizer.locked,null);
+  assert.equal(recognizer.snapshot().gesture,null);
+  assert.equal(recognizer.position,locked.x);
+  assert.ok(Math.abs(recognizer.position-before)<0.02);
 });
 
 test('game epochs allow exactly one automatic delivery per shot cycle', () => {
@@ -441,6 +714,18 @@ test('game epochs allow exactly one automatic delivery per shot cycle', () => {
   assert.equal(recognizer.armed, true);
   assert.ok(motion(recognizer, {startMs: 3_000}));
   assert.equal(recognizer.acceptances, 2);
+});
+
+test('manual Pro arming cannot create a second delivery in the same turn epoch', () => {
+  const recognizer = calibratedRecognizer({profile: 'pro', epoch: 9});
+  assert.equal(recognizer.arm(), true);
+  assert.ok(motion(recognizer));
+  assert.equal(recognizer.arm(), false);
+  recognizer.setGameContext({ready: false, epoch: 9, mode: 'pro'});
+  recognizer.setGameContext({ready: true, epoch: 9, mode: 'pro'});
+  assert.equal(recognizer.arm(), false);
+  recognizer.setGameContext({ready: true, epoch: 10, mode: 'pro'});
+  assert.equal(recognizer.arm(), true);
 });
 
 test('Pro requires a deliberate lock and preserves locked direction through the swing', () => {
@@ -491,7 +776,7 @@ test('hook ignores preparation rotation and follows intentional release twist an
       action = frame(recognizer, t * MS, {
         orientation: q,
         gyro: {x: 2.8, y: 0, z: i > 16 ? releaseTwist : 0},
-        linear: {x: 2.2, y: 0, z: 0},
+        linear: {x: 0, y: 0, z: -2.2},
       }) || action;
     }
     for (let i = 1; i <= 22 && !action; i++) {

@@ -1,6 +1,6 @@
 import {BowlingMotionRecognizer} from './bowling-motion-recognizer.mjs';
 
-const STORE_KEY = 'motion-games:sunset-strike-motion-lab:v1';
+const STORE_KEY = 'motion-games:sunset-strike-motion-lab:v2';
 const ACCEPT_LABELS = new Set([
   'gentle_bowling',
   'normal_bowling',
@@ -13,6 +13,94 @@ const vector = (value) => value
   ? `${norm(value.x)}, ${norm(value.y)}, ${norm(value.z)}`
   : '—';
 const vectorMagnitude = (value) => value ? Math.hypot(value.x, value.y, value.z) : 0;
+
+function sampleArrival(sample, fallback = 0) {
+  return Number.isFinite(sample?.arrivalOffsetMs)
+    ? sample.arrivalOffsetMs
+    : Number.isFinite(sample?.timestampNs) ? sample.timestampNs / 1e6 : fallback;
+}
+
+/** Replays a versioned clip through the production recognizer and requires its exact delivery count. */
+export function replayMotionClip(clip, profile = clip?.profile) {
+  if (!clip || ![1, 2].includes(clip.version) ||
+      clip.version === 1 && !Array.isArray(clip.samples) ||
+      clip.version === 2 && !Array.isArray(clip.events)) {
+    throw new TypeError('Unsupported motion recording.');
+  }
+  const replay = new BowlingMotionRecognizer();
+  const calibrationResults = [];
+  replay.setProfile(profile);
+  replay.setHandedness(clip.handedness);
+  replay.setGameContext({ready: clip.readyAtStart === true, epoch: clip.epochAtStart, mode: profile});
+  replay.beginCalibration();
+  for (const sample of clip.calibrationSamples || []) replay.addSample(sample, sampleArrival(sample));
+  const calibrationNow = Number.isFinite(clip.calibrationFinishedOffsetMs)
+    ? clip.calibrationFinishedOffsetMs
+    : (clip.calibrationSamples || []).reduce(
+      (latest, sample) => Math.max(latest, sampleArrival(sample)), 0);
+  const initialCalibrationSucceeded = replay.finishCalibration(calibrationNow);
+  if (typeof clip.initialCalibrationSucceeded === 'boolean') {
+    calibrationResults.push({expected: clip.initialCalibrationSucceeded, actual: initialCalibrationSucceeded});
+  }
+  if (!initialCalibrationSucceeded) {
+    return {pass: false, error: 'calibration_unusable', actions: [], recognizer: replay};
+  }
+  if (clip.initialState) replay.restoreReplayState(clip.initialState);
+  else if (clip.armedAtStart && !replay.armed) replay.arm();
+  const actions = [];
+  const events = clip.version === 1
+    ? clip.samples.map((sample) => ({type: 'sample', sample}))
+    : clip.events;
+  for (const event of events) {
+    switch (event.type) {
+      case 'sample': {
+        const sample = event.sample;
+        if (clip.version === 1 && typeof sample.gameReady === 'boolean') {
+          replay.setGameContext({
+            ready: sample.gameReady,
+            epoch: Number.isFinite(sample.gameEpoch) ? sample.gameEpoch : clip.epochAtStart,
+            mode: profile,
+          });
+        }
+        const action = replay.addSample(sample, sampleArrival(sample));
+        if (action) actions.push(action);
+        break;
+      }
+      case 'context': replay.setGameContext(event.context); break;
+      case 'arm': replay.arm(); break;
+      case 'disarm': replay.disarm(event.reason || 'cancel'); break;
+      case 'interrupt': replay.interrupt(event.reason || 'sensor_interruption', event.count || 1); break;
+      case 'calibration_begin': replay.beginCalibration(); break;
+      case 'calibration_finish': {
+        const actual = replay.finishCalibration(event.arrivalMs);
+        if (typeof event.success === 'boolean') calibrationResults.push({expected: event.success, actual});
+        break;
+      }
+    }
+  }
+  const expectedDeliveries = Number.isInteger(clip.expectedDeliveries)
+    ? clip.expectedDeliveries
+    : ACCEPT_LABELS.has(clip.label) ? 1 : 0;
+  const live = Array.isArray(clip.liveDeliveries) ? clip.liveDeliveries : null;
+  const replayed = actions.map(({power, position, angle, spin}) => ({power, position, angle, spin}));
+  const equivalentToLive = !live || live.length === replayed.length &&
+    live.every((item, index) => ['power', 'position', 'angle', 'spin'].every((key) =>
+      Math.abs((item[key] || 0) - (replayed[index][key] || 0)) <= 0.015));
+  const calibrationEquivalent = calibrationResults.every(({expected, actual}) => expected === actual);
+  return {
+    pass: actions.length === expectedDeliveries && equivalentToLive && calibrationEquivalent,
+    expectedDeliveries,
+    actions,
+    replayedDeliveries: replayed,
+    equivalentToLive,
+    calibrationEquivalent,
+    calibrationResults,
+    legacy: clip.version === 1,
+    rejections: replay.rejections,
+    lastRejection: replay.lastRejection,
+    recognizer: replay,
+  };
+}
 
 /** Live diagnostics and local record/replay for the production bowling recognizer. */
 export class BowlingMotionLab {
@@ -35,6 +123,9 @@ export class BowlingMotionLab {
     this.lastAcceptanceCount = 0;
     this.lastRejectionCount = 0;
     this.lastReplay = null;
+    this.calibrationStartMs = null;
+    this.savedCalibrationFinishOffsetMs = null;
+    this.recordingStartMs = null;
     this._wire();
     this._render(this.recognizer.snapshot());
   }
@@ -77,40 +168,77 @@ export class BowlingMotionLab {
   beginCalibration() {
     this.calibrating = true;
     this.calibrationSamples = [];
+    this.calibrationStartMs = performance.now();
+    if (this.recording) this.recording.events.push({type: 'calibration_begin'});
     this._log('Calibration started. Hold the phone comfortably still.');
   }
 
   finishCalibration(success) {
     this.calibrating = false;
+    const finishOffsetMs = this.calibrationStartMs == null
+      ? null
+      : performance.now() - this.calibrationStartMs;
+    if (this.recording) this.recording.events.push({
+      type: 'calibration_finish',
+      arrivalMs: this.recordingStartMs == null ? 0 : performance.now() - this.recordingStartMs,
+      success: success === true,
+    });
     if (success) {
       this.savedCalibration = this.calibrationSamples.map((sample) => ({...sample}));
+      this.savedCalibrationFinishOffsetMs = finishOffsetMs;
       this._log(`Calibration saved (${this.savedCalibration.length} sensor samples).`);
     } else {
       this._log('Calibration rejected. Hold still and try again.');
     }
+    this.calibrationStartMs = null;
   }
 
   captureBatch(batch) {
     if (batch?.droppedSamples > 0) {
+      if (this.recording) this.recording.events.push({
+        type: 'interrupt', reason: 'dropped_samples', count: batch.droppedSamples,
+      });
+      if (this.recording) this.recording.droppedSamples += batch.droppedSamples;
       this._log(`Sensor bridge dropped ${batch.droppedSamples} samples; the recognizer reset its active gesture.`);
     }
   }
 
-  captureSample(sample) {
+  captureContext(context) {
+    if (!this.recording) return;
+    const events = this.recording.events;
+    const last = events.at(-1);
+    if (last?.type === 'context' && JSON.stringify(last.context) === JSON.stringify(context)) return;
+    events.push({type: 'context', context: {...context}});
+  }
+
+  captureArm(armed, reason = 'cancel') {
+    if (!this.recording) return;
+    this.recording.events.push(armed ? {type: 'arm'} : {type: 'disarm', reason});
+  }
+
+  captureInterruption(reason, count = 1) {
+    if (this.recording) this.recording.events.push({type: 'interrupt', reason, count});
+  }
+
+  captureSample(sample, arrivalMs = performance.now()) {
     if (!sample || !Number.isFinite(sample.timestampNs)) return;
-    const snapshot = this.recognizer.snapshot();
-    const entry = {
-      ...sample,
-      gameReady: snapshot.gameReady,
-      gameEpoch: snapshot.gameEpoch,
-      profile: snapshot.profile,
-    };
+    if (this.root.hidden && !this.recording && !this.calibrating) return;
+    const entry = {...sample};
+    if (this.calibrating) entry.arrivalOffsetMs = arrivalMs - (this.calibrationStartMs ?? arrivalMs);
     if (this.calibrating) this.calibrationSamples.push(entry);
     if (this.recording) {
-      this.recording.samples.push(entry);
-      this.recording.droppedSamples = snapshot.droppedSamples;
-      if (this.recording.samples.length >= 60000) this.stopRecording('Stopped at the 60,000 sample safety limit.');
+      entry.arrivalOffsetMs = arrivalMs - (this.recordingStartMs ?? arrivalMs);
+      this.recording.events.push({type: 'sample', sample: entry});
+      this.recording.sampleCount++;
+      if (this.recognizer.acceptances > this.recording.liveAcceptanceCount) {
+        const {power, position, angle, spin} = this.recognizer.lastAction;
+        this.recording.liveDeliveries.push({power, position, angle, spin});
+        this.recording.liveAcceptanceCount = this.recognizer.acceptances;
+      }
+      if (this.recording.sampleCount >= 60000) this.stopRecording('Stopped at the 60,000 sample safety limit.');
     }
+    if (this.root.hidden || arrivalMs - this.lastRender < 80) return;
+    const snapshot = this.recognizer.snapshot(arrivalMs);
     if (sample.sensor === 'gyroscope' || sample.sensor === 'linearAcceleration' || sample.sensor === 'accelerometer') {
       const gyro = this.recognizer._latestGyro;
       const linear = this.recognizer._latestLinearAcceleration;
@@ -122,11 +250,8 @@ export class BowlingMotionLab {
       });
       if (this.trace.length > 320) this.trace.shift();
     }
-    const now = performance.now();
-    if (now - this.lastRender >= 80) {
-      this.lastRender = now;
-      this._render(snapshot);
-    }
+    this.lastRender = arrivalMs;
+    this._render(snapshot);
     if (snapshot.acceptanceCount > this.lastAcceptanceCount) {
       this.lastAcceptanceCount = snapshot.acceptanceCount;
       const action = this.recognizer.lastAction;
@@ -145,7 +270,7 @@ export class BowlingMotionLab {
     }
     const snapshot = this.recognizer.snapshot();
     this.recording = {
-      version: 1,
+      version: 2,
       id: `sunset-motion-${Date.now()}`,
       label: this._el('labLabel').value,
       profile: snapshot.profile,
@@ -153,11 +278,19 @@ export class BowlingMotionLab {
       readyAtStart: snapshot.gameReady,
       epochAtStart: snapshot.gameEpoch,
       armedAtStart: snapshot.armed,
+      initialState: this.recognizer.exportReplayState(),
       calibrationSamples: this.savedCalibration.map((sample) => ({...sample})),
-      samples: [],
+      calibrationFinishedOffsetMs: this.savedCalibrationFinishOffsetMs,
+      initialCalibrationSucceeded: snapshot.calibrated,
+      expectedDeliveries: ACCEPT_LABELS.has(this._el('labLabel').value) ? 1 : 0,
+      events: [],
+      sampleCount: 0,
+      liveDeliveries: [],
+      liveAcceptanceCount: this.recognizer.acceptances,
       droppedSamples: 0,
       startedAt: new Date().toISOString(),
     };
+    this.recordingStartMs = performance.now();
     this._el('labRecord').textContent = 'Stop and save recording';
     this._log(`Recording “${this.recording.label}”. Perform one labeled movement, then stop.`);
   }
@@ -166,6 +299,13 @@ export class BowlingMotionLab {
     if (!this.recording) return;
     const clip = this.recording;
     this.recording = null;
+    this.recordingStartMs = null;
+    delete clip.sampleCount;
+    delete clip.liveAcceptanceCount;
+    Object.defineProperty(clip, 'samples', {
+      value: {length: clip.events.filter((event) => event.type === 'sample').length},
+      enumerable: false,
+    });
     clip.endedAt = new Date().toISOString();
     this.dataset.push(clip);
     this.lastReplay = clip;
@@ -184,13 +324,15 @@ export class BowlingMotionLab {
       const clips = Array.isArray(value) ? value : Array.isArray(value.clips) ? value.clips : [value];
       let imported = 0;
       for (const clip of clips) {
-        if (clip?.version === 1 && Array.isArray(clip.samples) && Array.isArray(clip.calibrationSamples)) {
+        if ((clip?.version === 1 && Array.isArray(clip.samples) ||
+            clip?.version === 2 && Array.isArray(clip.events)) &&
+            Array.isArray(clip.calibrationSamples)) {
           this.dataset.push(clip);
           this.lastReplay = clip;
           imported++;
         }
       }
-      if (!imported) throw new Error('The file did not contain a version 1 motion recording.');
+      if (!imported) throw new Error('The file did not contain a supported motion recording.');
       this._save();
       this._log(`Imported ${imported} recording${imported === 1 ? '' : 's'}.`);
     } catch (error) {
@@ -202,50 +344,18 @@ export class BowlingMotionLab {
     const clip = this.lastReplay || this.dataset.at(-1);
     if (!clip) {
       this._log('Record or import a labeled movement first.');
-      return;
+      return null;
     }
-    const profile = this._el('labProfile').value;
-    const replay = new BowlingMotionRecognizer();
-    replay.setProfile(profile);
-    replay.setHandedness(clip.handedness);
-    replay.setGameContext({ready: clip.readyAtStart === true, epoch: clip.epochAtStart, mode: profile});
-    replay.beginCalibration();
-    for (const sample of clip.calibrationSamples) replay.addSample(sample, 0);
-    if (!replay.finishCalibration()) {
+    const report = replayMotionClip(clip, this._el('labProfile').value);
+    if (report.error === 'calibration_unusable') {
       this._log('Replay failed: the saved calibration window is not usable.');
-      return;
+      return report;
     }
-    if (clip.armedAtStart && !replay.armed) replay.arm();
-    const actions = [];
-    for (const sample of clip.samples) {
-      if (typeof sample.gameReady === 'boolean') {
-        replay.setGameContext({
-          ready: sample.gameReady,
-          epoch: Number.isFinite(sample.gameEpoch) ? sample.gameEpoch : clip.epochAtStart,
-          mode: profile,
-        });
-      }
-      const action = replay.addSample(sample, 0);
-      if (action) actions.push(action);
-    }
-    const expected = ACCEPT_LABELS.has(clip.label) ? 'accept' : 'reject';
-    const actual = actions.length > 0 ? 'accept' : 'reject';
-    const report = {
-      clip: clip.label,
-      profile,
-      result: actual,
-      expected,
-      pass: actual === expected,
-      throws: actions.length,
-      rejections: replay.rejections,
-      lastRejection: replay.lastRejection,
-      latencyMs: actions.map((action) => action.recognitionLatencyMs),
-      power: actions.map((action) => action.power),
-      maxLinearSpeed: actions.map((action) => action.peakLinearSpeed),
-      droppedSamples: clip.droppedSamples,
-    };
-    this.lastReplay = clip;
-    this._log(`Replay ${report.pass ? 'PASS' : 'FAIL'} · ${clip.label} · ${actual}, expected ${expected} · ${actions.length} throw(s) · ${actions[0] ? norm(actions[0].recognitionLatencyMs) + ' ms' : replay.lastRejection || 'no candidate'}.`);
+    const live = report.equivalentToLive ? 'matches live recognition' : 'differs from live recognition';
+    const legacy = report.legacy ? ' (legacy clip; event transitions were not recorded)' : '';
+    this._log('Replay ' + (report.pass ? 'PASS' : 'FAIL') + ' | ' + clip.label + ' | ' +
+      report.actions.length + ' delivery(s), expected exactly ' + report.expectedDeliveries +
+      ' | ' + live + legacy + ' | ' + (report.lastRejection || 'candidate accepted'));
     return report;
   }
 
@@ -257,7 +367,7 @@ export class BowlingMotionLab {
 
   exportDataset() {
     if (!this.dataset.length) return this._log('There are no saved recordings to export yet.');
-    this._download({version: 1, clips: this.dataset}, 'sunset-strike-motion-dataset.json');
+    this._download({version: 2, clips: this.dataset}, 'sunset-strike-motion-dataset.json');
   }
 
   async _download(value, name) {
@@ -286,8 +396,11 @@ export class BowlingMotionLab {
 
   _load() {
     try {
-      const value = JSON.parse(localStorage.getItem(STORE_KEY) || '[]');
-      return Array.isArray(value) ? value.filter((clip) => clip?.version === 1 && Array.isArray(clip.samples)) : [];
+      const value = JSON.parse(localStorage.getItem(STORE_KEY) ||
+        localStorage.getItem('motion-games:sunset-strike-motion-lab:v1') || '[]');
+      return Array.isArray(value) ? value.filter((clip) =>
+        clip?.version === 1 && Array.isArray(clip.samples) ||
+        clip?.version === 2 && Array.isArray(clip.events)) : [];
     } catch {
       return [];
     }
@@ -332,8 +445,11 @@ export class BowlingMotionLab {
       ['Gesture', snapshot.gesture ? `arc ${norm(snapshot.gesture.arcRad)} rad · angular ${norm(snapshot.gesture.peakAngularSpeed)} rad/s · travel ${norm(snapshot.gesture.peakLinearSpeed)} m/s · active ${norm(snapshot.gesture.linearActiveMs)} ms · consistency ${norm(snapshot.gesture.trajectoryConsistency)}` : '—'],
       ['Estimate', `power ${norm(snapshot.power)} · direction ${norm(snapshot.releaseDirection)} rad · hook ${norm(snapshot.hook)} · latency ${norm(snapshot.recognitionLatencyMs)} ms`],
       ['Last decision', snapshot.lastAcceptance ? 'accepted' : snapshot.lastRejection || 'waiting'],
-      ['Recordings', `${this.dataset.length} saved locally${this.recording ? ` · ${this.recording.samples.length} live samples` : ''}`],
+      ['Recordings', `${this.dataset.length} saved locally${this.recording ? ` · ${this.recording.sampleCount} live samples` : ''}`],
     ];
+    metrics.push(['Release timing', snapshot.lastAcceptance
+      ? `estimated release-to-recognition ${norm(snapshot.lastAcceptance.estimatedReleaseAgeMs)} ms · quiet-window wait ${norm(snapshot.lastAcceptance.recognitionLatencyMs)} ms`
+      : 'waiting for an accepted delivery']);
     const target = this._el('labMetrics');
     target.replaceChildren(...metrics.map(([label, value]) => {
       const row = document.createElement('div');
