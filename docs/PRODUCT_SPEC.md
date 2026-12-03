@@ -1,7 +1,7 @@
 # My Family's Games — Product specification
 
 **Status:** Product direction and proposed requirements; not a statement of implemented features  
-**Date:** 2026-12-02  
+**Date:** 2026-12-03  
 **Working product name:** My Family's Games (branding provisional)  
 **Existing repository:** motion-games  
 **Primary platform:** Windows desktop, built on the existing Flutter application
@@ -19,7 +19,7 @@ The aim is not to reproduce a specific commercial console, but to make shared pl
 - Fun and responsiveness take precedence over visual complexity and technical novelty.
 - The Windows host is the only mandatory device for console use. Each game declares any additional capabilities needed for a particular control mode.
 - Local play first: no account or internet dependency for core gameplay after installation. Casting discovery or launch may have external dependencies; a direct local browser connection must remain available.
-- Phones can join through a browser without mandatory app installation. Native mobile apps remain valid alternatives where browser capabilities are inadequate.
+- Phones can join through an ordinary browser without mandatory app installation for compatible controller pages. A single universal Flutter companion app with an embedded WebView is the preferred delivery path for motion-enabled and other hardware-intensive controllers; individual games still supply their own web controller pages.
 - TV and phone connections are optional, not global prerequisites.
 - A single, ungrouped game library for now. Do not introduce categories, collections or sub-apps on the home screen prematurely.
 - Family-friendly, approachable content for children, teenagers and adults; preserve Zimbabwean/African relevance while welcoming international audiences.
@@ -89,18 +89,18 @@ In single player there is one human perspective; a TV can be the gameplay displa
 
 The Windows Flutter application remains the console shell and local session host. It starts network services only when needed, serves bundled browser assets, coordinates device connections and manages an authoritative match. Retain the existing native WebView2 rendering approach if it remains suitable.
 
-For two-player tennis with a TV, there are three external browser instances:
+For two-player tennis with a TV, there are three external client instances:
 
-- Phone A: controller for player 1.
-- Phone B: controller for player 2.
+- Phone A: controller for player 1, using the companion app or a compatible ordinary browser.
+- Phone B: controller for player 2, independently choosing its compatible controller page and runtime.
 - TV: player 2 game view and primary audio renderer.
 
-The PC also renders player 1's view using the existing embedded renderer or an equivalent approach. The two phones enter a shared pairing/launcher experience but may load different game-specific controller pages. If both choose the same page, reuse its implementation with distinct authenticated player roles. Three external browser instances describe this tennis configuration, not the number of controller implementations or a platform-wide limit. Example conceptual routes are /controller and /display; exact paths and protocol choices are implementation decisions.
+The PC also renders player 1's view using the existing embedded renderer or an equivalent approach. The two phones enter a shared pairing/launcher experience but may load different game-specific controller pages. If both choose the same page, reuse its implementation with distinct authenticated player roles. Three external clients describe this tennis configuration, not the number of controller implementations or a platform-wide limit. Example conceptual routes are /controller and /display; exact paths and protocol choices are implementation decisions.
 
 ```mermaid
 flowchart TD
-    P1[Phone 1 browser] -->|Player 1 input| H[Windows console host]
-    P2[Phone 2 browser] -->|Player 2 input| H
+    P1[Phone 1 companion app or browser] -->|Player 1 input| H[Windows console host]
+    P2[Phone 2 companion app or browser] -->|Player 2 input| H
     C[Optional webcam tracking] --> H
     W[Future smartwatch adapter] --> H
     H -->|Authoritative state| PC[PC player view]
@@ -162,13 +162,58 @@ Support both discrete actions (swing, attack, release) and continuous state (gua
 
 Keep inertial and pose pages independent; do not require camera pose inference for inertial or touch pages. Retain existing webcam recognition for hands-free modes. Motion power is a calibrated gameplay estimate, not a physical force measurement.
 
-### 5.3 Browser feasibility gate
+### 5.3 Ordinary browser compatibility
 
 Mobile motion and camera APIs, pose inference performance, permission prompts, sampling rates, background throttling and haptic support vary by OS/browser. Test real target phones early. Browser sensor access generally needs a trusted secure context; a LAN HTTP page or untrusted self-signed HTTPS certificate must not be assumed to work. The Windows virtual WebView origin does not solve external phone TLS.
 
-Design a secure local onboarding solution with minimal friction, document certificate trust and expiry if applicable, and avoid asking users to bypass warnings or install broad-trust roots casually. If browser controllers cannot deliver adequate sensor access or responsiveness, offer a native controller fallback while retaining the same device/input protocol. Keep offline requirements explicit. Do not make unvalidated 100–200 Hz browser sampling a requirement for all devices.
+Retain ordinary browser access for touch and other compatible pages. Where browser-based hardware access is supported, it may remain an alternative, but secure-context restrictions must not block the motion-first product experience. The universal companion app described below is the preferred route for native hardware capabilities. Do not ask users to bypass certificate warnings or casually install broad-trust roots. Keep offline requirements explicit; do not make unvalidated 100–200 Hz browser sampling a requirement for all devices.
 
 Phone screen sleep, orientation changes, interruptions and browser visibility must be handled. Request supported wake lock while active; explain OS limitations and recover safely when foregrounded. Do not continue using stale movement when a controller loses focus or connection.
+
+### 5.4 Universal hybrid Flutter companion app (approved product direction)
+
+Build one reusable smartphone companion application, initially targeting Android, with iOS feasibility and distribution to be evaluated. It is a specialised, restricted gaming browser: a Flutter shell embeds a WebView that loads the active game's HTML, CSS and JavaScript controller pages from the paired Windows console. It is not a separate native app per game and is not a general-purpose browser.
+
+The native shell owns pairing, capability negotiation, permissions, native hardware access, screen wake management, connection recovery and device preferences. Games own their controller interfaces, game-specific gesture interpretation and input semantics. The Windows host continues to own session coordination and authoritative match rules. Adding a game or a new controller page should not require a mobile app release unless it needs a new native capability, bridge contract or platform permission.
+
+```mermaid
+flowchart TD
+    H[Windows console: controller pages and match authority] <-->|Authenticated local connection| F[Flutter companion shell]
+    F --> V[Restricted WebView: game-specific controller UI]
+    V <-->|Versioned capability bridge| N[Native device services]
+    N --> S[Accelerometer, gyroscope and orientation]
+    N --> K[Haptics, wake lock and optional local audio]
+    N --> C[Future camera, pose, Bluetooth and wearables]
+    H --> T[PC / TV gameplay display and primary audio]
+```
+
+#### Capability bridge and input model
+
+Provide a documented, versioned JavaScript-to-native bridge and controller SDK so game pages can discover and request supported capabilities without knowing the underlying Android or iOS APIs. A game may use the browser's normal touch/UI functionality alongside bridge-provided hardware capabilities. Begin with accelerometer, gyroscope, orientation where available, and lifecycle/readiness events; add haptics and wake management as appropriate. Camera/pose processing, Bluetooth and smartwatches are extensions, not initial release blockers. Optional personal controller sounds must not duplicate primary room audio.
+
+Support three levels of motion access where demonstrated useful:
+
+| Level | Purpose |
+| --- | --- |
+| Raw sensor samples | Game-specific algorithms, calibration and diagnostics |
+| Processed samples | Normalised axes, units, timestamps, orientation and gravity-compensated motion |
+| Recognised gestures | Reusable native recognisers where profiling or multiple games justify them |
+
+Prefer local gesture processing and compact gameplay input commands. JavaScript-based game-specific recognisers are valid; native processing may be preferable for high-rate streams or expensive pose inference. Select the boundary through profiling rather than forcing every sample across the WebView or network. Use batching or coalescing for replaceable updates, bounded queues and unique committed action IDs. Bridge calls must expose actual capabilities, delivered sampling cadence, errors and permission state; requested sampling rates are not guarantees.
+
+#### Local onboarding and security
+
+A player opens the companion app, scans a console/session QR code, confirms pairing and chooses their player role and compatible controller page. The app reuses pairing across game changes when safe, opens the selected page full-screen and requests only the capabilities it needs. Players may independently choose different controller pages or use ordinary browsers for compatible pages. A phone is never required for a laptop-only mode.
+
+Native sensor acquisition does not depend on the web page being an HTTPS secure context. The shell can expose authorised native data to the controller via the bridge even when browser sensor APIs are unavailable. Local HTTP loading or native transport requires explicit platform configuration and a security design; it is not a blanket exception to WebView security. Ordinary local play should not require an internet connection or manual installation of a root certificate.
+
+Treat controller pages and LAN traffic as untrusted until authenticated and integrity-verified. Pairing must establish trust in the intended host, protect session credentials and prevent another LAN device from substituting controller code or impersonating a player. Evaluate pinned local TLS, authenticated content delivery or an equivalent integrity-protected design; a QR code or origin allowlist alone is not sufficient against active LAN tampering. Do not expose the native bridge to arbitrary navigations, third-party frames or unauthorised pages. Enforce allowed origins/routes, session-scoped capability grants, schema validation, rate limits, explicit permissions and revocation. Disable native capabilities on page switch, navigation, backgrounding, disconnection and session expiry; require fresh readiness before resuming. Do not globally disable certificate validation or enable unrestricted cleartext traffic. The initial security/transport implementation remains an engineering feasibility decision.
+
+#### Initial validation: bowling
+
+Use bowling as the first inertial-motion reference controller because its deliberate, turn-based swing and release allow focused evaluation before extending to latency-sensitive tennis or combat. The game-specific page should support aiming, a safe hold/swing/release interaction, calibrated power and wrist-derived spin, and an appropriate touch/desktop fallback. The player must retain a secure grip on the phone. The game receives one authoritative throw command per valid gesture; actual ball movement and scoring remain with the match authority.
+
+Validate physical Android phones, including a Pixel 7 Pro where available, and compare native sensor cadence, bridge throughput, recognition repeatability, false triggers, input-to-display latency and sustained stability. Test left/right handedness, gentle swings, mixed controller types, sensor permission denial, offline LAN play, page switching and reconnect. Use the existing performance objectives as aspirational targets and record measured results. Do not claim native motion readiness until demonstrated on real hardware.
 
 ## 6. Displays and tennis
 
@@ -202,7 +247,7 @@ There is exactly one active primary audio renderer for a session.
 | TV active, including dual-view tennis | TV |
 | TV unavailable or audio cannot initialise | PC fallback |
 
-The match authority emits sound-relevant events (racket contact, bounce, hit, block, point, round, match end). The chosen audio renderer plays bundled, preloaded sound effects, music, ambience and announcer clips locally; no continuous audio streaming or duplicate speaker playback. Reuse existing Web Audio and asset handling where feasible. Play impact audio in alignment with the receiving view's displayed contact, not merely on receipt of a motion gesture. Phones are silent by default; optional haptic feedback is distinct from room audio.
+The match authority emits sound-relevant events (racket contact, bounce, hit, block, point, round, match end). The chosen audio renderer plays bundled, preloaded sound effects, music, ambience and announcer clips locally; no continuous audio streaming or duplicate speaker playback. Reuse existing Web Audio and asset handling where feasible. Play impact audio in alignment with the receiving view's displayed contact, not merely on receipt of a motion gesture. Phones are silent by default; optional haptic feedback and deliberately controller-local cues are distinct from room audio and must not duplicate the primary audio renderer.
 
 Provide master/music/effects volume and mute. Handle browser autoplay denial with an explicit TV-side enable sound action, status reporting and PC fallback. Use a readiness/ownership handoff so that PC and TV never play the same music or event simultaneously. When the TV is lost, resume PC audio; when it reconnects and confirms readiness, transfer ownership cleanly. Avoid replaying old impacts or restarting music repeatedly during reconnects. Audio/visual skew on PC during TV-first audio should be measured rather than assumed negligible.
 
@@ -278,19 +323,19 @@ Game Night is a later migration, not justification to destabilise motion gamepla
 
 ### P0 — Baseline, discovery and feasibility
 
-Review current Windows and Android paths, preserve existing tests, reproduce the sustained-play regression, and measure current controller/display/audio pipelines. Validate secure browser sensor onboarding, physical phone sensor delivery and real TV remote rendering/audio. Decide how to retain a single host-side authority without a premature engine rewrite. Document measured baselines and any hardware restrictions.
+Review current Windows and Android paths, preserve existing tests, reproduce the sustained-play regression, and measure current controller/display/audio pipelines. Prototype the universal Flutter companion shell, QR pairing, restricted WebView and native motion bridge; validate secure local onboarding, physical phone sensor delivery, browser compatibility for touch, and real TV remote rendering/audio. Use bowling as the initial native motion reference without delaying preservation of working games. Decide how to retain a single host-side authority without a premature engine rewrite. Document measured baselines and any hardware restrictions.
 
-Exit: existing modes exercised; external browser sensor and TV feasibility demonstrated or an explicit fallback selected; performance bottlenecks identified with evidence.
+Exit: existing modes exercised; native companion sensor/bridge and TV feasibility demonstrated or limitations explicitly documented; compatible browser touch access retained; performance bottlenecks identified with evidence.
 
 ### P1 — Windows console foundation and solo configurations
 
-Evolve the current Flutter shell and flat game library under provisional branding. Extend local session/device pairing, role and input routing. Implement the game-specific controller catalogue/launcher with independent per-phone selection and one initial working browser controller page; retain webcam solo. Make additional tennis controller pages incremental deliverables without redesigning the launcher. Support PC-only play, optional TV and TV-first audio, connection status and recovery.
+Evolve the current Flutter shell and flat game library under provisional branding. Extend local session/device pairing, role and input routing. Implement the game-specific controller catalogue/launcher with independent per-phone selection and one initial working browser-compatible controller page and companion app support for dynamically loaded pages; retain webcam solo. Deliver the bowling native-motion reference and verify safe switching and teardown. Make additional tennis controller pages incremental deliverables without redesigning the launcher. Support PC-only play, optional TV and TV-first audio, connection status and recovery.
 
 Exit: a player can start a CPU match using only laptop/webcam or laptop plus phone; neither mode requires TV; optional TV works and audio has one owner; existing Android and Windows modes pass regression tests.
 
 ### P2 — Two-human tennis with dual views
 
-Implement two independently selectable browser controller instances, host-authoritative tennis, PC player 1 and remote TV player 2 views. Deliver and validate touch, phone-camera pose and inertial tennis pages incrementally; support mixed controller types in the same match. Keep Family and Advanced semantics, role-relative controls and correct score/contact behavior. Add diagnostics, fair timing and reconnection.
+Implement two independently selectable controller client instances (companion app or compatible browser), host-authoritative tennis, PC player 1 and remote TV player 2 views. Deliver and validate touch, phone-camera pose and inertial tennis pages incrementally; support mixed controller types in the same match. Keep Family and Advanced semantics, role-relative controls and correct score/contact behavior. Add diagnostics, fair timing and reconnection.
 
 Exit: two real players play the same match from opposite perspectives; no CPU, divergent scores or duplicate collisions; both controllers work concurrently with independently chosen pages, including mixed and matching types; TV plays audio exclusively with fallback; measure end-to-end latency and verify sustained stability on physical hardware.
 
@@ -314,7 +359,7 @@ Exit: measurable improvement in gesture recognition or player experience over ex
 
 ## 13. Test and release approach
 
-Use existing Flutter, Node and browser smoke tests, recorded motion fixtures and deterministic simulations where applicable. Add protocol tests for concurrent clients, role isolation, duplicate/stale events, snapshot recovery, display divergence, authority invariants, orientation transforms, audio ownership and reconnect. Test zero/one/many controller page catalogues, independent selection on each phone, mixed and matching controller types, game switching, safe page switching with clean sensor teardown, permission denial, backgrounding, rotation, screen sleep, Wi-Fi interruptions, browser incompatibility, TV casting failure, pause/restart and switching games. Verify offline play with WAN unavailable and local network functioning; document any receiver launch dependency.
+Use existing Flutter, Node and browser smoke tests, recorded motion fixtures and deterministic simulations where applicable. Add protocol tests for concurrent clients, role isolation, duplicate/stale events, snapshot recovery, display divergence, authority invariants, orientation transforms, audio ownership and reconnect. Test zero/one/many controller page catalogues, independent selection on each phone, mixed and matching controller types, game switching, safe page switching with clean sensor teardown, permission denial, backgrounding, rotation, screen sleep, Wi-Fi interruptions, browser incompatibility, TV casting failure, pause/restart and switching games. Test the companion app's native capability bridge, version negotiation, untrusted navigation/frame rejection, session revocation, content integrity, permission isolation, sensor cadence and queue bounds. Verify offline play with WAN unavailable and local network functioning; document any receiver launch dependency.
 
 Physical acceptance includes a solo webcam session, solo phone session, PC/TV dual-human tennis, game switches, audio transfer, and extended play by representative adults and children with suitable supervision. Evaluate comfort, learning time, false gestures, missed valid gestures, rally success, perceived responsiveness and fairness. A benchmark or headless browser test does not establish playability. Record tested hardware and software versions and explicitly label untested configurations.
 
@@ -323,7 +368,7 @@ Do not regress functioning features just to reach a theoretical architecture. Ea
 ## 14. Open decisions
 
 - Final product name and distribution identity; My Family's Games is the working name.
-- Secure, low-friction offline phone onboarding and supported browser/OS matrix.
+- Secure, low-friction offline phone onboarding, including authenticated controller content delivery and transport, supported browser/OS matrix, bridge versioning and measured throughput. The universal hybrid companion app is the selected product direction; exact security and implementation mechanisms remain open.
 - How to extract or host authoritative game state while preserving existing browser engines and their timing semantics.
 - TV compatibility, stable graphics profiles and achievable latency targets on real hardware.
 - Whether hybrid camera/phone multiplayer offers a fair and enjoyable experience.
