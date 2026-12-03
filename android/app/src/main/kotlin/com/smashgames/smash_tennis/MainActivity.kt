@@ -82,6 +82,35 @@ class MainActivity : FlutterFragmentActivity() {
         super.configureFlutterEngine(engine)
         castDiscovery = CastDiscovery(this, engine.dartExecutor.binaryMessenger)
         motionSensors = MotionSensorBridge(this, engine.dartExecutor.binaryMessenger)
+        MethodChannel(engine.dartExecutor.binaryMessenger, "companion/lab_haptics").setMethodCallHandler { call, result ->
+            val kind = call.argument<String>("kind")
+            if (call.method != "cue" || kind !in listOf("ready", "captured")) {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            val vibrator = getSystemService(android.os.Vibrator::class.java)
+            val pattern = if (kind == "ready") longArrayOf(0, 70) else longArrayOf(0, 65, 100, 65)
+            val timestamp = SystemClock.elapsedRealtimeNanos().toString()
+            try {
+                val available = vibrator?.hasVibrator() == true
+                if (available && vibrator != null) {
+                    if (Build.VERSION.SDK_INT >= 26) {
+                        vibrator.vibrate(android.os.VibrationEffect.createWaveform(pattern, -1))
+                    } else {
+                        @Suppress("DEPRECATION")
+                        vibrator.vibrate(pattern, -1)
+                    }
+                }
+                result.success(mapOf(
+                    "timestampNs" to timestamp,
+                    "durationMs" to pattern.sum(),
+                    "available" to available,
+                ))
+            } catch (error: Exception) {
+                // Keep visual cues available on devices without usable vibration.
+                result.success(mapOf("timestampNs" to timestamp, "durationMs" to 0, "available" to false))
+            }
+        }
         MethodChannel(engine.dartExecutor.binaryMessenger, "companion/files").setMethodCallHandler { call, result ->
             if (call.method != "shareJson") {
                 result.notImplemented()

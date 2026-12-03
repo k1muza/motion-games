@@ -20,6 +20,7 @@ class MotionLabPage extends StatefulWidget {
 class _MotionLabPageState extends State<MotionLabPage> {
   static const _asset = 'assets/motion_lab/index.html';
   static const _files = MethodChannel('companion/files');
+  static const _haptics = MethodChannel('companion/lab_haptics');
   late final WebViewController _web;
   late final MotionCapabilityService _motion;
   StreamSubscription<MotionBatch>? _subscription;
@@ -167,6 +168,16 @@ class _MotionLabPageState extends State<MotionLabPage> {
           }
           await _send('started', result);
           await _status('recording');
+          break;
+        case 'cue':
+          if (!_accept || !_motion.active) return;
+          final kind = data['kind'];
+          final token = data['token'];
+          if ((kind != 'ready' && kind != 'captured') || token is! int) return;
+          final cue = await _haptics.invokeMapMethod<String, Object?>(
+            'cue', {'kind': kind},
+          );
+          await _send('cue', {'token': token, ...?cue});
           break;
         case 'stop':
           await _finish('Capture stopped');
