@@ -8,10 +8,14 @@ import 'display_tls.dart';
 import 'pad_hub.dart';
 
 class DisplayServer extends ChangeNotifier {
-  DisplayServer({Future<DisplayTlsMaterial> Function(List<String>)? tlsIssuer})
-    : _tlsIssuer = tlsIssuer ?? DisplayTlsMaterial.issue,
-      _enableTls = tlsIssuer != null || Platform.isAndroid;
+  DisplayServer({
+    Future<DisplayTlsMaterial> Function(List<String>)? tlsIssuer,
+    Future<List<String>> Function()? addressProvider,
+  }) : _tlsIssuer = tlsIssuer ?? DisplayTlsMaterial.issue,
+       _addressProvider = addressProvider,
+       _enableTls = tlsIssuer != null || Platform.isAndroid;
   final Future<DisplayTlsMaterial> Function(List<String>) _tlsIssuer;
+  final Future<List<String>> Function()? _addressProvider;
   final bool _enableTls;
   HttpServer? _server, _secureServer;
   DisplayTlsMaterial? _tls;
@@ -50,6 +54,9 @@ class DisplayServer extends ChangeNotifier {
         for (final a in i.addresses) (i.name, a.address),
     ]);
   }
+
+  Future<List<String>> _readAddresses() =>
+      _addressProvider?.call() ?? _lanAddresses();
 
   /// Private IPv4 addresses, most likely reachable from a phone or TV on the home network first.
   /// A computer often has several: Wi-Fi or Ethernet, but also virtual adapters (WSL, Hyper-V, VPNs,
@@ -106,7 +113,7 @@ class DisplayServer extends ChangeNotifier {
     tlsError = null;
     notifyListeners();
     try {
-      final current = await _lanAddresses();
+      final current = await _readAddresses();
       if (generation != _tlsGeneration || _server == null) return;
       addresses = current;
       if (current.isEmpty) throw StateError('Connect to private Wi-Fi.');
@@ -165,33 +172,27 @@ class DisplayServer extends ChangeNotifier {
   /// Browser phone controllers (`/pad`), when the host app offers them (Windows desktop).
   PadHub? pads;
 
-  /// Address a phone opens to control [player] (0 or 1), or null without a LAN address or [pads].
+  /// The shared browser/companion pairing URL for [player], or null before the
+  /// secure companion endpoint is ready on platforms that provide one.
   String? padUrl(int player) {
-    final base = url, hub = pads;
-    return base == null || hub == null ? null : hub.url(base, player);
-  }
-
-  /// A companion-only pairing link. The fingerprint is public and binds the
-  /// WebView to the exact short-lived leaf certificate shown by the host.
-  String? companionPadUrl(int player, {String path = '/pad'}) {
-    final server = _secureServer;
+    final base = url;
     final hub = pads;
-    final address = host;
     final fingerprint = _tls?.serverFingerprint;
-    if (server == null ||
-        hub == null ||
-        address == null ||
-        fingerprint == null ||
-        !const {'/pad', '/controller/bowling-motion'}.contains(path)) {
+    if (base == null || hub == null) return null;
+    if (_enableTls &&
+        (_secureServer == null || fingerprint == null || _tls == null)) {
       return null;
     }
-    return Uri(
-      scheme: 'https',
-      host: address,
-      port: server.port,
-      path: path,
-      queryParameters: {'k': hub.slots[player].token, 'fp': fingerprint},
-    ).toString();
+    return Uri.parse(base)
+        .replace(
+          path: '/pad',
+          queryParameters: {
+            'k': hub.slots[player].token,
+            if (_enableTls) 'fp': fingerprint!,
+            if (_enableTls) 'sp': '${_secureServer!.port}',
+          },
+        )
+        .toString();
   }
 
   List<String> addresses = [];
@@ -241,7 +242,7 @@ class DisplayServer extends ChangeNotifier {
   /// reconnects (with randomized MACs) change them while the app runs.
   Future<void> refreshAddresses() async {
     if (_server == null) return;
-    final current = await _lanAddresses();
+    final current = await _readAddresses();
     if (_server == null || listEquals(current, addresses)) return;
     addresses = current;
     notifyListeners();
@@ -507,7 +508,7 @@ class DisplayServer extends ChangeNotifier {
       _assets['/images/${path.substring('assets/images/'.length)}'] =
           await rootBundle.load(path);
     }
-    addresses = await _lanAddresses();
+    addresses = await _readAddresses();
     _securePort = securePort ?? (port == 0 ? 0 : 8788);
     _server = await HttpServer.bind(InternetAddress.anyIPv4, port);
     _server!.listen((r) => _handle(r, secure: false));
@@ -515,9 +516,8 @@ class DisplayServer extends ChangeNotifier {
     if (Platform.isAndroid) {
       await refreshSecure();
     } else if (_enableTls) {
-      // The desktop host's leaf key generation can take long enough to make
-      // the no-install browser QR feel stuck. HTTP touch pairing is ready now;
-      // the companion QR appears as soon as the pinned TLS listener is bound.
+      // Both clients use the same HTTP pairing URL. The QR appears as soon as
+      // its pinned TLS endpoint is ready for the Companion WebView to upgrade it.
       unawaited(refreshSecure());
     }
   }
@@ -645,8 +645,6 @@ class DisplayServer extends ChangeNotifier {
           ? '/index.html'
           : r.uri.path == '/pad' && pads != null
           ? '/pad.html'
-          : r.uri.path == '/controller/bowling-motion'
-          ? '/controller/bowling-motion.html'
           : r.uri.path;
       final bytes = _assets[path];
       if (bytes == null) {
@@ -658,9 +656,7 @@ class DisplayServer extends ChangeNotifier {
       // companion WebView. Keep them frame-free and same-origin so a third-party
       // frame or script cannot inherit that bridge. Ordinary browser touch input
       // remains available on the existing /pad route.
-      if (r.uri.path == '/pad' ||
-          path == '/pad.html' ||
-          path.startsWith('/controller/')) {
+      if (r.uri.path == '/pad' || path == '/pad.html') {
         final host = r.headers.value('host') ?? '';
         final socketScheme = secure ? 'wss' : 'ws';
         final socketSource =

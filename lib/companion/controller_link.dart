@@ -1,10 +1,10 @@
 import 'package:flutter/foundation.dart';
 
-/// A controller URL plus the exact page the user paired with.
+/// The existing browser pairing URL, resolved to its secure host endpoint for WebView use.
 ///
-/// The companion intentionally does not accept plain HTTP LAN URLs. The current
-/// Windows host still creates browser-only HTTP links; a native bridge must not
-/// grant sensor access to content that can be replaced on the local network.
+/// The shared QR remains an HTTP URL for ordinary browsers. It carries the host
+/// certificate pin and secure listener port as inert query parameters; the
+/// companion resolves that same `/pad` session to HTTPS before loading it.
 @immutable
 class ControllerLink {
   const ControllerLink._(
@@ -24,17 +24,19 @@ class ControllerLink {
 
   static ControllerLink parse(String raw, {bool debug = kDebugMode}) {
     final value = raw.trim();
-    final uri = Uri.tryParse(value);
-    if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
+    final scannedUri = Uri.tryParse(value);
+    if (scannedUri == null ||
+        !scannedUri.hasScheme ||
+        scannedUri.host.isEmpty) {
       throw const FormatException('Enter a complete controller URL.');
     }
-    if (uri.userInfo.isNotEmpty || uri.hasFragment) {
+    if (scannedUri.userInfo.isNotEmpty || scannedUri.hasFragment) {
       throw const FormatException(
         'Controller links cannot contain a username, password, or fragment.',
       );
     }
     String? fingerprint;
-    final fingerprintValues = uri.queryParametersAll['fp'];
+    final fingerprintValues = scannedUri.queryParametersAll['fp'];
     if (fingerprintValues != null) {
       if (fingerprintValues.length != 1) {
         throw const FormatException('The certificate pin is ambiguous.');
@@ -46,19 +48,45 @@ class ControllerLink {
         );
       }
     }
+    final securePortValues = scannedUri.queryParametersAll['sp'];
+    int? securePort;
+    if (securePortValues != null) {
+      if (securePortValues.length != 1 ||
+          !RegExp(r'^\d{1,5}$').hasMatch(securePortValues.single)) {
+        throw const FormatException('The secure pairing port is ambiguous.');
+      }
+      securePort = int.tryParse(securePortValues.single);
+      if (securePort == null || securePort < 1 || securePort > 65535) {
+        throw const FormatException('The secure pairing port is invalid.');
+      }
+    }
+    final tokenValues = scannedUri.queryParametersAll['k'];
+    final hasSingleSessionToken =
+        tokenValues != null &&
+        tokenValues.length == 1 &&
+        tokenValues.single.isNotEmpty;
     final loopback =
         debug &&
-        uri.scheme == 'http' &&
+        scannedUri.scheme == 'http' &&
         const {
           'localhost',
           '127.0.0.1',
           '::1',
-        }.contains(uri.host.toLowerCase());
-    if (uri.scheme != 'https' && !loopback) {
+        }.contains(scannedUri.host.toLowerCase());
+    final sharedPairingLink =
+        scannedUri.scheme == 'http' &&
+        scannedUri.path == '/pad' &&
+        hasSingleSessionToken &&
+        fingerprint != null &&
+        securePort != null;
+    if (scannedUri.scheme != 'https' && !loopback && !sharedPairingLink) {
       throw const FormatException(
-        'This link uses HTTP. Use a secure HTTPS pairing link to continue.',
+        'Scan the console’s shared controller QR so the companion can verify its secure host connection.',
       );
     }
+    final uri = sharedPairingLink
+        ? scannedUri.replace(scheme: 'https', port: securePort)
+        : scannedUri;
     if (uri.path.isEmpty) {
       return ControllerLink._(
         uri.replace(path: '/'),

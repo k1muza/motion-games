@@ -47,10 +47,10 @@ class PadSlot {
   }
 }
 
-/// Browser phone controllers (no app install): the phone scans a QR code, opens `/pad?k=TOKEN` from
-/// this computer's [DisplayServer] and sends touch input over `/pad-stream`. Each player slot has its
-/// own private token, so a phone only ever controls the player whose code it scanned. A phone that
-/// reconnects (page reload, Wi-Fi blip) replaces the previous connection for its slot.
+/// Phone controllers join the existing `/pad-stream` session from the shared player QR. A browser
+/// opens `/pad` over HTTP for touch input; Companion resolves that same URL to the pinned HTTPS
+/// listener and negotiates native capabilities in the page. Both clients use the same slot token,
+/// so a phone only controls the player whose QR it scanned. Reconnecting replaces that slot.
 class PadHub extends ChangeNotifier {
   PadHub({this.staleAfter = const Duration(milliseconds: 1500)});
 
@@ -61,7 +61,7 @@ class PadHub extends ChangeNotifier {
   static const maxMessageBytes = 1024, maxActionsPerSecond = 15;
   static const maxBowlingUpdatesPerSecond = 40;
 
-  /// Held movement or guard is released if a phone goes quiet this long (it sends a heartbeat twice a second).
+  /// Held inputs and changed bowling aim are reset if a phone goes quiet this long.
   final Duration staleAfter;
   final slots = [PadSlot(0), PadSlot(1)];
   final Stopwatch _clock = Stopwatch()..start();

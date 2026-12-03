@@ -790,7 +790,7 @@ class DesktopController extends ChangeNotifier {
 
   Future<DisplayServer?> _startServer(String purpose) async {
     final server = DisplayServer(
-      tlsIssuer: Platform.isWindows
+      tlsIssuer: Platform.isWindows && serverPort != 0
           ? DisplayTlsMaterial.issuePinnedSelfSigned
           : null,
     );
@@ -967,17 +967,8 @@ class DesktopController extends ChangeNotifier {
 
   /// The address [player]'s phone opens (shown as a QR code), once the local server is running.
   String? phoneUrl(int player) => _tv?.padUrl(player);
-
-  /// Secure QR for the companion app; bowling opens its native-motion page.
-  /// Browser-only touch remains on [phoneUrl].
-  String? phoneCompanionUrl(int player) {
-    final path = (playing ?? selected).id == 'bowling'
-        ? '/controller/bowling-motion'
-        : '/pad';
-    return _tv?.companionPadUrl(player, path: path);
-  }
-  bool get phoneCompanionTlsStarting => _tv?.tlsStarting ?? false;
-  String? get phoneCompanionTlsError => _tv?.tlsError;
+  bool get phonePairingTlsStarting => _tv?.tlsStarting ?? false;
+  String? get phonePairingTlsError => _tv?.tlsError;
   bool phoneConnected(int player) => _pads.slots[player].connected;
 
   /// This computer's addresses a phone might reach, best guess first; the QR codes use [phoneAddress].

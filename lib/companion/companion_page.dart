@@ -40,28 +40,7 @@ class _CompanionPageState extends State<CompanionPage> {
     });
     try {
       final link = ControllerLink.parse(value ?? _url.text);
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: Text('Connect to ${link.uri.host}?'),
-          content: Text(
-            link.certificateFingerprint == null
-                ? 'This HTTPS page can provide touch controls. It has no console certificate pin, so native motion, haptics, and screen wake stay unavailable.'
-                : 'The paired console can request motion data, haptics, and screen wake while the controller page is open. Its certificate pin is checked before those capabilities are enabled.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Continue'),
-            ),
-          ],
-        ),
-      );
-      if (!mounted || confirmed != true) return;
+      if (!mounted) return;
       await Navigator.of(context).push<void>(
         MaterialPageRoute(
           builder: (_) => CompanionWebControllerPage(link: link),
@@ -123,7 +102,7 @@ class _CompanionPageState extends State<CompanionPage> {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Join a console and load its controller page. Motion access is available only to a secure paired page.',
+                  'Scan the same player QR used by a phone browser. Companion opens that controller securely and adds native controls when the page supports them.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Palette.muted, height: 1.4),
                 ),
@@ -160,8 +139,8 @@ class _CompanionPageState extends State<CompanionPage> {
                   enableSuggestions: false,
                   onSubmitted: _connect,
                   decoration: const InputDecoration(
-                    labelText: 'Secure controller URL',
-                    hintText: 'https://console.local/controller',
+                    labelText: 'Console controller URL',
+                    hintText: 'http://console:8787/pad?k=…&fp=…&sp=…',
                     prefixIcon: Icon(Icons.link_rounded),
                     border: OutlineInputBorder(),
                   ),
@@ -178,7 +157,7 @@ class _CompanionPageState extends State<CompanionPage> {
                 OutlinedButton.icon(
                   onPressed: _opening ? null : _connect,
                   icon: const Icon(Icons.arrow_forward_rounded),
-                  label: Text(_opening ? 'Opening…' : 'Connect securely'),
+                  label: Text(_opening ? 'Opening…' : 'Open controller'),
                 ),
                 const SizedBox(height: 20),
                 const GlassCard(
@@ -191,7 +170,7 @@ class _CompanionPageState extends State<CompanionPage> {
                       ),
                       SizedBox(height: 6),
                       Text(
-                        'Touch-only controller pages can still be opened in your phone browser. This companion requires HTTPS pairing before it grants native motion access.',
+                        'The console shows one QR per player. A browser uses its touch controls; Companion securely opens the same pairing link and enables available native capabilities.',
                         style: TextStyle(
                           color: Palette.muted,
                           fontSize: 13,

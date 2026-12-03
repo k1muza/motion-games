@@ -3,7 +3,19 @@ import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 
 const source = await readFile(new URL('../assets/display/bowling-motion-recognizer.mjs', import.meta.url), 'utf8');
+const page = await readFile(new URL('../assets/display/pad.html', import.meta.url), 'utf8');
 const {BowlingMotionRecognizer} = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+
+test('existing pad page negotiates motion capabilities without a second controller route', () => {
+  const script = page.match(/<script type="module">([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(script);
+  assert.match(script, /Controller\.getCapabilities\(\)/);
+  assert.match(script, /BowlingMotionRecognizer/);
+  assert.doesNotMatch(page, /\/controller\/bowling-motion/);
+  assert.match(page, /Keep hold of the phone\. Never release or throw it\./);
+  const withoutImport = script.replace(/^\s*import \{BowlingMotionRecognizer\} from '[^']+';\r?\n/, '');
+  assert.doesNotThrow(() => new Function(withoutImport));
+});
 
 function calibratedRecognizer() {
   const recognizer = new BowlingMotionRecognizer();

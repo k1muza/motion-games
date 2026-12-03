@@ -2,7 +2,7 @@
 
 An offline motion-gaming platform with Smash Tennis, Little Knights and Sunset Strike, from one Flutter codebase:
 
-- **Android**: the phone is the camera and controller; games play on a TV browser display (native CameraX/MediaPipe pose tracking). Settings also opens the universal companion shell. Windows exposes a separate certificate-pinned Companion QR alongside the existing no-install browser `/pad` QR. Bowling opens an experimental calibrated swing controller; other Companion game routes retain touch control. The bowling motion estimate has not been validated on a physical phone.
+- **Android**: the phone is the camera and controller; games play on a TV browser display (native CameraX/MediaPipe pose tracking). Settings also opens the universal companion shell. Windows shows one `/pad` QR per player; it works in either a phone browser or Companion. Companion securely upgrades the shared pairing link and enables native motion controls in the existing page when supported. Bowling motion remains experimental and has not been validated on a physical phone.
 - **Windows**: the computer's webcam is the controller and games play directly on the computer, in a window, full screen or on a TV connected over HDMI. See [Windows desktop](docs/WINDOWS-DESKTOP.md).
 
 ## Setup

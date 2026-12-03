@@ -700,7 +700,6 @@ class _JoinCard extends StatelessWidget {
                 26 +
                 (tall ? 62 : 6) +
                 38 +
-                42 +
                 10 +
                 8 +
                 24 +
@@ -718,9 +717,13 @@ class _JoinCard extends StatelessWidget {
                 if (tall || !ready)
                   Text(
                     ready
-                        ? 'Choose Browser for no-install touch or Companion for native motion in the app. Keep the phone on this Wi-Fi.'
+                        ? 'Scan the same QR in a browser for touch controls or in Companion for native motion. Keep the phone on this Wi-Fi.'
                         : c.phoneError.isNotEmpty
                         ? c.phoneError
+                        : c.phonePairingTlsError != null
+                        ? c.phonePairingTlsError!
+                        : c.phonePairingTlsStarting
+                        ? 'Preparing the shared pairing QR…'
                         : c.phoneServerStarting
                         ? 'Starting… If Windows asks, allow Motion Games on private networks.'
                         : 'Connect this computer to Wi-Fi or a home network.',
@@ -773,9 +776,7 @@ class _JoinCard extends StatelessWidget {
   }
 }
 
-enum _PhoneQrMode { browser, companion }
-
-class _JoinTile extends StatefulWidget {
+class _JoinTile extends StatelessWidget {
   final DesktopController c;
   final int player;
   final double qr;
@@ -787,19 +788,10 @@ class _JoinTile extends StatefulWidget {
   });
 
   @override
-  State<_JoinTile> createState() => _JoinTileState();
-}
-
-class _JoinTileState extends State<_JoinTile> {
-  _PhoneQrMode _mode = _PhoneQrMode.browser;
-
-  @override
   Widget build(BuildContext context) {
-    final c = widget.c;
-    final player = widget.player;
-    final browserUrl = c.phoneUrl(player);
-    final companionUrl = c.phoneCompanionUrl(player);
-    final url = _mode == _PhoneQrMode.browser ? browserUrl : companionUrl;
+    final c = this.c;
+    final player = this.player;
+    final url = c.phoneUrl(player);
     final connected = c.phoneConnected(player), color = _playerColors[player];
     return Column(
       children: [
@@ -836,38 +828,10 @@ class _JoinTileState extends State<_JoinTile> {
               ),
           ],
         ),
-        const SizedBox(height: 4),
-        SegmentedButton<_PhoneQrMode>(
-          showSelectedIcon: false,
-          segments: const [
-            ButtonSegment(
-              value: _PhoneQrMode.browser,
-              icon: Icon(Icons.language_rounded, size: 16),
-              label: Text('Browser'),
-            ),
-            ButtonSegment(
-              value: _PhoneQrMode.companion,
-              icon: Icon(Icons.sensors_rounded, size: 16),
-              label: Text('Companion'),
-            ),
-          ],
-          selected: {_mode},
-          onSelectionChanged: (selection) =>
-              setState(() => _mode = selection.first),
-          style: const ButtonStyle(
-            visualDensity: VisualDensity.compact,
-            textStyle: WidgetStatePropertyAll(
-              TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
-            ),
-            padding: WidgetStatePropertyAll(
-              EdgeInsets.symmetric(horizontal: 8),
-            ),
-          ),
-        ),
         const SizedBox(height: 10),
         SizedBox(
-          width: widget.qr,
-          height: widget.qr,
+          width: qr,
+          height: qr,
           child: connected
               ? DecoratedBox(
                   decoration: BoxDecoration(
@@ -897,24 +861,23 @@ class _JoinTileState extends State<_JoinTile> {
                     ),
                   ),
                 )
-              : QrView(data: url, size: widget.qr),
+              : QrView(data: url, size: qr),
         ),
         const SizedBox(height: 8),
         StatusLine(
           color: connected
               ? Ui.good
-              : _mode == _PhoneQrMode.companion &&
-                    c.phoneCompanionTlsError != null
+              : c.phonePairingTlsError != null
               ? Ui.bad
               : Ui.warn,
           label: connected
               ? 'Phone connected'
-              : _mode == _PhoneQrMode.companion && url == null
-              ? c.phoneCompanionTlsError ??
-                    (c.phoneCompanionTlsStarting
-                        ? 'Preparing secure link'
-                        : 'Secure link unavailable')
-              : 'Waiting for phone',
+              : url == null
+              ? c.phonePairingTlsError ??
+                    (c.phonePairingTlsStarting
+                        ? 'Preparing shared pairing QR'
+                        : 'Secure pairing unavailable')
+              : 'Scan with browser or Companion',
         ),
       ],
     );

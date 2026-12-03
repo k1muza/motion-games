@@ -72,6 +72,11 @@ void main() {
           final body = await res.transform(utf8.decoder).join();
           expect(body, contains('pad-stream'));
           expect(body, contains('/controller-sdk.js'));
+          expect(body, contains('Controller.getCapabilities()'));
+          expect(
+            body,
+            contains('Keep hold of the phone. Never release or throw it.'),
+          );
           final sdk = await (await client.getUrl(
             Uri.parse('$base/controller-sdk.js'),
           )).close();
@@ -80,24 +85,16 @@ void main() {
             await sdk.transform(utf8.decoder).join(),
             contains('getCapabilities'),
           );
-          final bowling = await (await client.getUrl(
+          final shared = await (await client.getUrl(
             Uri.parse(
-              '$base/controller/bowling-motion?k=${hub.slots[0].token}',
+              '$base/pad?k=${hub.slots[0].token}&fp=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&sp=8788',
             ),
           )).close();
-          expect(bowling.statusCode, 200);
+          expect(shared.statusCode, 200);
           expect(
-            bowling.headers.value('content-security-policy'),
-            contains("frame-src 'none'"),
+            await shared.transform(utf8.decoder).join(),
+            contains('motionPanel'),
           );
-          final bowlingPage = await bowling.transform(utf8.decoder).join();
-          expect(
-            bowlingPage,
-            contains(
-              'Keep hold of the phone. Never release or throw the phone.',
-            ),
-          );
-          expect(bowlingPage, contains('/bowling-motion-recognizer.mjs'));
         } finally {
           client.close(force: true);
         }

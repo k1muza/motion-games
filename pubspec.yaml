@@ -67,7 +67,6 @@ flutter:
   assets:
     - assets/images/
     - assets/display/
-    - assets/display/controller/
     - assets/display/fonts/
     - assets/display/games/fight/
     - assets/display/games/fight/assets/arenas/
