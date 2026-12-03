@@ -19,7 +19,10 @@ let view = 'idle', game = null, revision = 0, paused = false, gameReady = false,
 const hostSession = Math.random().toString(16).slice(2) + Date.now().toString(16);
 
 // ---------------------------------------------------------------- Game display (shared with the TV)
-const display = createDisplay({frame, send: m => { if (m.type === 'telemetry') toShell({type: 'telemetry', data: m.data}); },
+const display = createDisplay({frame, send: m => {
+  if (m.type === 'telemetry') toShell({type: 'telemetry', data: m.data});
+  if (m.type === 'bowling-state') toShell({type: 'bowlingState', state: m.state});
+ },
   onReady: g => { gameReady = true; hookGameKeys(); toShell({type: 'gameReady', game: g}); sendPause(); },
   onWait: () => {}, query: () => gameQuery, syncDeliver: true,
   // Smash Tennis snapshots for a TV showing the match from Player 2's end (relayed by Flutter).
@@ -141,7 +144,7 @@ let gameHasDepth = false;
 // player is "tracked" while their phone is connected; Player 2's presence (`p2`) replaces the CPU.
 let pose1 = {tracked: false, calibrated: false, x: 0};
 let padPlayers = [false, false];
-const defaultBowling = () => ({x: 0, angle: 0, power: .72, spin: 0, motion: 0, yaw: 0, pitch: 0, roll: 0, armed: 0, energy: 0});
+const defaultBowling = () => ({x: 0, angle: 0, power: .72, spin: 0, motion: 0, yaw: 0, pitch: 0, roll: 0, armed: 0, energy: 0, gestureStage: 0, progress: 0});
 const padState = [0, 1].map(() => ({connected: false, move: 'neutral', guard: false, bowling: defaultBowling()}));
 function padPacket(i, shot) {
   const s = padState[i];
@@ -175,6 +178,8 @@ function onPad(m) {
       roll: clamp(m.bowling.roll, -Math.PI, Math.PI, s.bowling.roll),
       armed: clamp(m.bowling.armed, 0, 1, s.bowling.armed),
       energy: clamp(m.bowling.energy, 0, 3, s.bowling.energy),
+      gestureStage: Math.round(clamp(m.bowling.gestureStage, 0, 4, s.bowling.gestureStage)),
+      progress: clamp(m.bowling.progress, 0, 1, s.bowling.progress),
     };
   }
   if (!game || view !== 'play' || !padPlayers[i]) return;

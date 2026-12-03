@@ -13,11 +13,17 @@ const {createDisplay} = await import('../assets/display/display-core.js');
 
 function harness() {
   const delivered = [];
+  const sent = [];
   const game = {postMessage: p => delivered.push(p.packet), dispatchEvent: e => { delivered.push(e.data.packet); return true; }};
   const frame = {src: '', contentWindow: game};
-  const display = createDisplay({frame, send: () => {}, audioEnabled: false, syncDeliver: true});
+  const display = createDisplay({frame, send: message => sent.push(message), audioEnabled: false, syncDeliver: true});
   const ready = name => listeners.forEach(fn => fn({source: game, origin: location.origin, data: {channel: 'motion-games', game: name, type: 'ready'}}));
-  return {display, delivered, frame, ready};
+  const report = (name, type, data = {}) => listeners.forEach(fn => fn({
+    source: game,
+    origin: location.origin,
+    data: {channel: 'motion-games', game: name, type, ...data},
+  }));
+  return {display, delivered, sent, frame, ready, report};
 }
 
 test('options sent after the game packet of a new session reach the game when it is ready', () => {
@@ -43,6 +49,20 @@ test('options changed during play are delivered at once', () => {
   h.ready('brawl');
   h.display.packet({type: 'options', game: 'brawl', options: {cpu: true, player1: 'Knight'}});
   assert.deepEqual(h.delivered.filter(p => p.type === 'options').at(-1), {type: 'options', options: {cpu: true, player1: 'Knight'}});
+});
+
+test('bowling aim-phase readiness returns to the active host with its revision', () => {
+  const h = harness();
+  h.display.packet({type: 'game', game: 'bowling', revision: 8, hostSession: 'motion'});
+  h.report('bowling', 'bowling-state', {
+    state: {phase: 'aim', mode: 'little', player: 0, epoch: 12, ready: true},
+  });
+  assert.deepEqual(h.sent.at(-1), {
+    type: 'bowling-state',
+    game: 'bowling',
+    revision: 8,
+    state: {phase: 'aim', mode: 'little', player: 0, epoch: 12, ready: true},
+  });
 });
 
 // Regression: Sunset Strike was in the app but had no route, so the desktop and TV showed only the

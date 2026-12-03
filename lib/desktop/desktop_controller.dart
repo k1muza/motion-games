@@ -355,6 +355,20 @@ class DesktopController extends ChangeNotifier {
       case 'telemetry':
         _onTelemetry(m['data']);
         return;
+      case 'bowlingState':
+        final raw = m['state'];
+        if (raw is Map && playing?.id == 'bowling') {
+          _localBowlingPhase = raw['phase'] as String? ?? 'idle';
+          _localBowlingMode =
+              const ['little', 'family', 'pro'].contains(raw['mode'])
+              ? raw['mode'] as String
+              : 'family';
+          _localBowlingEpoch = (raw['epoch'] as num?)?.toInt() ?? -1;
+          _localBowlingReady =
+              raw['ready'] == true && _localBowlingPhase == 'aim' && !paused;
+          _pushPadState();
+        }
+        return;
       case 'gameReady':
         gameReady = true;
         _log('Game ready: ${m['game']}');
@@ -500,7 +514,10 @@ class DesktopController extends ChangeNotifier {
       'modes': List.filled(settings.bowlingPlayers, settings.bowlingMode),
       'characters': [
         for (var i = 0; i < settings.bowlingPlayers; i++)
-          DesktopSettings.bowlingCharacters[(DesktopSettings.bowlingCharacters.indexOf(settings.bowlingCharacter) + i) % 2],
+          DesktopSettings.bowlingCharacters[(DesktopSettings.bowlingCharacters
+                      .indexOf(settings.bowlingCharacter) +
+                  i) %
+              2],
       ],
       // The bowlers on screen throw with the same hand the camera watches.
       'hand': settings.rightHand ? 'right' : 'left',
@@ -905,6 +922,7 @@ class DesktopController extends ChangeNotifier {
 
   void _onServerChanged() {
     _checkTv();
+    _pushPadState();
     notifyListeners();
   }
 
@@ -958,6 +976,9 @@ class DesktopController extends ChangeNotifier {
   final PadHub _pads = PadHub();
   String phoneError = '';
   int _padShot = 0;
+  bool _localBowlingReady = false;
+  String _localBowlingMode = 'family', _localBowlingPhase = 'idle';
+  int _localBowlingEpoch = -1;
 
   /// Snapshots on the TV run this far behind the match (MIRROR_DELAY in the tennis game).
   static const mirrorDelayMs = 60;
@@ -1035,6 +1056,15 @@ class DesktopController extends ChangeNotifier {
 
   void _pushPadState() {
     final g = playing ?? selected;
+    final remoteBowlingState =
+        _tv?.gameSelected == true && _tv?.game == 'bowling';
+    final mode = remoteBowlingState ? _tv!.bowlingMode : _localBowlingMode;
+    final phase = remoteBowlingState ? _tv!.bowlingPhase : _localBowlingPhase;
+    final epoch = remoteBowlingState ? _tv!.bowlingEpoch : _localBowlingEpoch;
+    final ready =
+        playing?.id == 'bowling' &&
+        !paused &&
+        (remoteBowlingState ? _tv!.bowlingReady : _localBowlingReady);
     String screen(int player) =>
         (castPlaying || (mirrorPlaying && player == 1)) ? 'tv' : 'computer';
     _pads.setState({
@@ -1043,6 +1073,10 @@ class DesktopController extends ChangeNotifier {
       'playing': playing != null,
       'inUse': [usesPhone(g, 0), usesPhone(g, 1)],
       'screens': [screen(0), screen(1)],
+      'bowlingReady': ready,
+      'bowlingMode': mode,
+      'bowlingPhase': phase,
+      'bowlingEpoch': epoch,
     });
   }
 

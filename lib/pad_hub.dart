@@ -32,11 +32,22 @@ class PadSlot {
   bool get connected => _socket != null;
   String move = 'neutral';
   bool guard = false;
+
   /// Bowling aim, plus what the phone's motion sensors read (`motion` 1 while they drive the aim):
   /// tilt in radians, `armed` 0/1 and swing `energy` (1 = swing threshold). The game draws these.
   static const idleBowling = <String, double>{
-    'x': 0, 'angle': 0, 'power': .72, 'spin': 0,
-    'motion': 0, 'yaw': 0, 'pitch': 0, 'roll': 0, 'armed': 0, 'energy': 0,
+    'x': 0,
+    'angle': 0,
+    'power': .72,
+    'spin': 0,
+    'motion': 0,
+    'yaw': 0,
+    'pitch': 0,
+    'roll': 0,
+    'armed': 0,
+    'energy': 0,
+    'gestureStage': 0,
+    'progress': 0,
   };
   Map<String, double> bowling = Map.of(idleBowling);
   int? rtt;
@@ -231,6 +242,13 @@ class PadHub extends ChangeNotifier {
       'roll': read('roll', slot.bowling['roll']!, -pi, pi),
       'armed': read('armed', slot.bowling['armed']!, 0, 1).roundToDouble(),
       'energy': read('energy', slot.bowling['energy']!, 0, 3),
+      'gestureStage': read(
+        'gestureStage',
+        slot.bowling['gestureStage']!,
+        0,
+        4,
+      ).roundToDouble(),
+      'progress': read('progress', slot.bowling['progress']!, 0, 1),
     };
     final changed = next.entries.any(
       (entry) => (entry.value - slot.bowling[entry.key]!).abs() > .002,

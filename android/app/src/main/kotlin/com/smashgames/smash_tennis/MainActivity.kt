@@ -1,6 +1,8 @@
 package com.smashgames.smash_tennis
 
 import android.Manifest
+import android.content.ClipData
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -25,6 +27,7 @@ import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.components.containers.NormalizedLandmark
 import com.google.mediapipe.tasks.core.BaseOptions
@@ -41,6 +44,7 @@ import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.io.File
 
 class MainActivity : FlutterFragmentActivity() {
     private var castDiscovery: CastDiscovery? = null
@@ -78,6 +82,41 @@ class MainActivity : FlutterFragmentActivity() {
         super.configureFlutterEngine(engine)
         castDiscovery = CastDiscovery(this, engine.dartExecutor.binaryMessenger)
         motionSensors = MotionSensorBridge(this, engine.dartExecutor.binaryMessenger)
+        MethodChannel(engine.dartExecutor.binaryMessenger, "companion/files").setMethodCallHandler { call, result ->
+            if (call.method != "shareJson") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            val name = call.argument<String>("name")
+            val contents = call.argument<String>("contents")
+            if (name == null || !Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.json$").matches(name) || contents == null) {
+                result.error("INVALID_EXPORT", "The JSON export details are invalid.", null)
+                return@setMethodCallHandler
+            }
+            if (contents.toByteArray(Charsets.UTF_8).size > 16 * 1024 * 1024) {
+                result.error("EXPORT_TOO_LARGE", "The JSON export exceeds the 16 MB limit.", null)
+                return@setMethodCallHandler
+            }
+            try {
+                val directory = File(cacheDir, "motion-exports").apply { mkdirs() }
+                val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+                directory.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
+                val file = File(directory, name)
+                file.writeText(contents, Charsets.UTF_8)
+                val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/json"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, name)
+                    clipData = ClipData.newUri(contentResolver, name, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(Intent.createChooser(share, "Export motion recording"))
+                result.success(null)
+            } catch (error: Exception) {
+                result.error("EXPORT_FAILED", error.message ?: "Could not share the JSON export.", null)
+            }
+        }
         MethodChannel(engine.dartExecutor.binaryMessenger, "companion/wake_lock").setMethodCallHandler { call, result ->
             if (call.method != "setEnabled") {
                 result.notImplemented()

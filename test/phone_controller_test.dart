@@ -75,7 +75,9 @@ void main() {
           expect(body, contains('Controller.getCapabilities()'));
           expect(
             body,
-            contains('Keep hold of the phone. Never release or throw it.'),
+            contains(
+              'Keep hold of the phone. Use a comfortable, controlled movement.',
+            ),
           );
           final sdk = await (await client.getUrl(
             Uri.parse('$base/controller-sdk.js'),
@@ -173,7 +175,14 @@ void main() {
         ws.add(
           jsonEncode({
             'type': 'bowling',
-            'state': {'x': 3, 'angle': -2, 'power': 0, 'spin': 4},
+            'state': {
+              'x': 3,
+              'angle': -2,
+              'power': 0,
+              'spin': 4,
+              'gestureStage': 5,
+              'progress': 2,
+            },
           }),
         );
         await until(() => hub.slots[1].bowling['x'] == .43);
@@ -188,6 +197,8 @@ void main() {
           'roll': 0.0,
           'armed': 0.0,
           'energy': 0.0,
+          'gestureStage': 4.0,
+          'progress': 1.0,
         });
 
         ws.add(
@@ -195,7 +206,14 @@ void main() {
             'type': 'action',
             'action': 'swing',
             'power': .64,
-            'bowling': {'x': -.8, 'angle': .2, 'power': 1.4, 'spin': -3},
+            'bowling': {
+              'x': -.8,
+              'angle': .2,
+              'power': 1.4,
+              'spin': -3,
+              'gestureStage': -1,
+              'progress': -1,
+            },
           }),
         );
         await until(() => actions.isNotEmpty);
@@ -212,6 +230,8 @@ void main() {
           'roll': 0.0,
           'armed': 0.0,
           'energy': 0.0,
+          'gestureStage': 0.0,
+          'progress': 0.0,
         });
         await ws.close();
       },

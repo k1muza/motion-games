@@ -212,6 +212,7 @@ internal class MotionSensorBridge(
             droppedSamples = 0
             samples to lost
         }
+        val flushedAtNs = SystemClock.elapsedRealtimeNanos()
         val batch = mapOf(
             "type" to "batch",
             "requestedSampleRateHz" to requestedHz,
@@ -221,6 +222,7 @@ internal class MotionSensorBridge(
                     "sensor" to sample.sensor,
                     "timestampNs" to sample.timestampNs,
                     "queueAgeUs" to ((sample.receivedAtNs - sample.timestampNs).coerceAtLeast(0L) / 1_000),
+                    "nativeBatchAgeUs" to ((flushedAtNs - sample.receivedAtNs).coerceAtLeast(0L) / 1_000),
                 )
                 when (sample.sensor) {
                     "orientation" -> {

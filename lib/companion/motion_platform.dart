@@ -9,6 +9,8 @@ const int defaultMotionRateHz = 100;
 
 const _motionMethods = MethodChannel('companion/motion');
 const _motionEvents = EventChannel('companion/motion/events');
+final Stopwatch _motionMonotonicClock = Stopwatch()..start();
+int motionMonotonicNowUs() => _motionMonotonicClock.elapsedMicroseconds;
 
 @immutable
 class MotionRequest {
@@ -95,6 +97,7 @@ class MotionSample {
     required this.z,
     this.w,
     this.queueAgeUs = 0,
+    this.nativeBatchAgeUs = 0,
   });
 
   final String sensor;
@@ -104,6 +107,7 @@ class MotionSample {
   final double z;
   final double? w;
   final int queueAgeUs;
+  final int nativeBatchAgeUs;
 
   Map<String, Object> toJson() => {
     'sensor': sensor,
@@ -113,6 +117,7 @@ class MotionSample {
     'z': z,
     'w': ?w,
     'queueAgeUs': queueAgeUs,
+    'nativeBatchAgeUs': nativeBatchAgeUs,
   };
 
   factory MotionSample.fromMap(Object? value) {
@@ -143,6 +148,9 @@ class MotionSample {
       queueAgeUs: value['queueAgeUs'] is num
           ? (value['queueAgeUs'] as num).toInt()
           : 0,
+      nativeBatchAgeUs: value['nativeBatchAgeUs'] is num
+          ? (value['nativeBatchAgeUs'] as num).toInt()
+          : 0,
     );
   }
 }
@@ -153,11 +161,13 @@ class MotionBatch {
     required this.requestedSampleRateHz,
     required this.droppedSamples,
     required this.samples,
+    this.receivedAtUs = 0,
   });
 
   final int requestedSampleRateHz;
   final int droppedSamples;
   final List<MotionSample> samples;
+  final int receivedAtUs;
 
   factory MotionBatch.fromMap(Object? value) {
     if (value is! Map ||
@@ -172,6 +182,7 @@ class MotionBatch {
       samples: (value['samples'] as List)
           .map(MotionSample.fromMap)
           .toList(growable: false),
+      receivedAtUs: motionMonotonicNowUs(),
     );
   }
 }

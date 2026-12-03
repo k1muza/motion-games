@@ -87,6 +87,9 @@
     screen: Object.freeze({
       setKeepAwake: enabled => request('screen.keepAwake', {enabled: enabled === true}),
     }),
+    files: Object.freeze({
+      exportJson: (name, contents) => request('files.exportJson', {name, contents}),
+    }),
   });
 
   Object.defineProperty(window, 'Controller', {value: api, configurable: false, writable: false});

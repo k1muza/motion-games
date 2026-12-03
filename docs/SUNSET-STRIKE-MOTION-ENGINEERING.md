@@ -1,0 +1,118 @@
+# Sunset Strike motion engineering
+
+Updated 2026-12-03. This is the working record for the bowling motion controller and the next engineer who continues it.
+
+## Scope and current status
+
+The production path is the Companion WebView at `/pad` → Android `MotionSensorBridge` → Flutter `MotionCapabilityService` and `ControllerBridgeDispatcher` → controller JavaScript → `PadHub` → desktop or TV display → bowling game. Touch controls and the local pairing QR remain available.
+
+The controller now uses the production `BowlingMotionRecognizer` for both play and the Bowling Motion Lab. The recognizer fuses a short gyro/orientation arc with gravity-compensated linear acceleration and a bounded velocity estimate. Position uses tilt-to-move with a dead zone and stop hysteresis. Little Bowlers and Family Arcade arm once per game-provided aim epoch; Pro Bowling keeps its explicit lock action. Translation-confirmed swing movement freezes the pre-swing position and aim. A candidate rejected by the recognizer returns control to aiming; a delivered swing cannot re-arm until the game enters a new aim epoch.
+
+Progress telemetry reaches the game before a throw is committed. During the candidate, the character eases into the delivery pose; the accepted motion starts the remaining animation from that pose. Normal touch throws keep the existing animation timing and physics.
+
+**Physical-device validation is still outstanding.** The current tunings and tests are engineering starting points. They are not evidence that a Pixel 7 Pro or a child will meet the targets in the request.
+
+## Baseline investigation
+
+The local baseline was `main` at `2aaab19` (`Merge desktop bowling and Companion TLS fixes`), with a clean worktree.
+
+- `pad.html` already requested accelerometer, gyroscope, and orientation data. The preliminary note that acceleration was not requested was stale. The recognizer itself ignored accelerometer readings and only made delivery decisions from gyroscope magnitude and its integrated rotation.
+- Position and angle were direct offsets from relative yaw and pitch. The controller locked them only after the player tapped **Lock aim**. A preparation movement could therefore change aim unless the player had already tapped the lock control.
+- Delivery required about 50° of net gyro arc, a fixed angular-speed threshold, and a long quiet interval. The action arrived only after the phone settled. Power was mainly derived from peak angular velocity.
+- Tests covered quaternions, bias, drift, lock behavior, and synthetic gyro traces. They had no accelerometer samples or timestamped physical captures.
+- Android sampled at a requested 100 Hz, queued sensor events, and flushed about every 20 ms. Flutter coalesced batches when WebView JavaScript was busy and reported the dropped count, but the page did not act on it. The native `queueAgeUs` excluded time waiting for the native flush and Flutter/WebView bridge.
+- Bowler animation began when the completed action reached the display; the ball was released 750 ms into the animation. No progression telemetry connected the physical preparation to the animated delivery.
+- The game rejected a shot outside its `aim` phase, but the phone did not know that phase. Pro Bowling also used a later incoming shot as a way to advance the result, so automatic re-arming needed an explicit turn-cycle signal.
+
+## Research and alternatives
+
+Android distinguishes raw accelerometer data, which includes gravity, from `TYPE_LINEAR_ACCELERATION`, which removes gravity and is intended for gesture detection. The Android game rotation vector already fuses accelerometer and gyroscope data into an orientation estimate without using the magnetometer; its heading can drift. The implementation therefore uses the platform quaternion for relative orientation and the linear-acceleration sensor where available. If that virtual sensor is absent, it uses a slow high-pass estimate from raw acceleration and exposes the fallback in the lab. It does not integrate acceleration into persistent absolute position. [Android motion sensors](https://developer.android.com/develop/sensors-and-location/sensors/sensors_motion), [AOSP sensor types](https://source.android.com/docs/core/interaction/sensors/sensor-types)
+
+The baseline and implementation were compared against these options:
+
+| Approach | Benefits | Limits for Sunset Strike | Decision |
+|---|---|---|---|
+| Gyro-only magnitude thresholds | Small, fast, low CPU | Wrist rotation and arm movement look alike; peak rate is a poor proxy for travel or effort | Replace as sole evidence |
+| Short temporal rules over fused orientation, gyro, and linear acceleration | Low latency, explainable rejection reasons, no player training | Requires real device captures to tune; an IMU cannot infer arm anatomy | Use as the production baseline |
+| Quaternion Kalman/Madgwick/VQF filter implemented in the page | Can improve raw IMU orientation in a controlled pipeline | Android already supplies a fused rotation quaternion; a second filter adds tuning, latency, and device-specific risk without improving hand position observability | Keep OS fusion; revisit only if lab traces show it is a problem |
+| DTW templates, HMM, or learned classifier | Can model complete movement sequences and variation | Need representative labeled data across hands, grips, children, and devices; less transparent and may add model maintenance | Evaluate after collecting physical recordings; do not train on synthetic traces |
+| Tilt-to-move positioning | Returning to center stops; small tremor inside the dead zone cannot accumulate | Children must learn the neutral tilt; lane responsiveness needs physical tuning | Implement bounded yaw-rate mapping with hysteresis |
+| Discrete position zones | Very stable and easy to explain | Coarse control and visible jumps; not suitable for precise adult aiming | Keep as an optional future accessibility experiment |
+
+Madgwick's report describes a low-cost quaternion filter for raw IMU data; VQF is a more recent evaluated quaternion filter with bias and disturbance handling. Neither solves the core ambiguity between wrist and arm trajectories when the sensors sit in the same phone. DTW and HMM are well-established time-series recognizers, while studies of inertial gesture segmentation show that a single acceleration threshold can split noise into false gestures. Those methods become useful when the lab has a labeled physical dataset, not before. [Madgwick report](https://x-io.co.uk/downloads/madgwick_internal_report.pdf), [VQF paper](https://arxiv.org/abs/2203.17024), [uWave / DTW](https://doi.org/10.1016/j.pmcj.2009.07.007), [segmentation study](https://pmc.ncbi.nlm.nih.gov/articles/PMC4507623/)
+
+Nintendo's public material confirms that Wii Remote motion play combined accelerometer data with the MotionPlus gyroscope and treated bowling as a held-controller movement. Public descriptions do not expose Wii Sports' exact recognition algorithm, so its feel is used as a product benchmark rather than copied as an undocumented implementation. [Nintendo Wii MotionPlus interview](https://iwataasks.nintendo.com/interviews/wii/wiimotionplus/0/0/), [Joy-Con motion sensor overview](https://www.nintendo.com/en-gb/games/oms/Nintendo-Switch-Digital-Brochure/23/)
+
+## Architecture decisions
+
+1. **Recognize a short physical trajectory, not a peak.** Candidate movement is segmented from angular motion or acceleration. The decision checks angular excursion, duration, linear acceleration activity, short-window velocity, travel, and path consistency. A single spike cannot satisfy the duration and travel checks.
+2. **Bound every estimate.** Linear acceleration is integrated only into a leaky short-window velocity during active motion, capped and cleared at rest, interruption, or gesture rejection. Bowler position is bounded to the existing lane limits.
+3. **Keep controls separate from delivery.** Yaw tilt provides left/right movement; pitch remains the aim control. Dead-zone hysteresis stops movement at neutral. Lane position continues during unconfirmed rotation-only positioning. Once linear motion stays active for 35 ms, the recognizer freezes aim and lane position from 120 ms before that confirmation.
+4. **Use explicit game readiness.** The bowling game announces its phase, mode, and a monotonically increasing aim epoch. The host relays these to the paired phone, including when the game is on the TV. Auto profiles accept at most one delivery in an epoch. A new aim epoch follows the next valid shot/reset. Sensor gaps clear the candidate; stale samples never complete a gesture.
+5. **Keep release direction stable.** The shot uses the aim captured before the swing. Spin is profile-limited and sums wrist rotation only in the final 240 ms of active motion, reducing the effect of preparation; physical traces must validate whether this window matches release timing for each grip. The physics and existing Little/Family shot assistance remain in place.
+6. **Ease the animated bowler into the delivery.** Motion progress starts a visual preparation while the game is still aiming; the accepted gesture continues from the preview pose. A candidate rejection eases back to idle.
+7. **Keep profile differences broad.** Little Bowlers uses a larger positioning dead zone, lower motion minima, a power floor, automatic arming, and no hook. Family is balanced with automatic arming and bounded hook. Pro uses higher minima, no automatic arm, and a smaller position dead zone.
+8. **Do not train a classifier yet.** Threshold rules expose evidence and failure reasons. A future DTW or compact classifier should be tested against the exported phone recordings and held-out players, with no synthetic physical-data claims.
+
+## Bowling Motion Lab
+
+Open the controller's **Motion** page, then **Motion lab**. It runs in the existing paired page, so native motion permissions and the secure controller bridge remain intact. It displays sensor samples, rates, age estimates, drops, calibration noise, filtered acceleration, bounded velocity, gesture phase/progress, position/aim, estimated power/hook, and recognition/rejection details. The chart shows recent gyro, acceleration, and velocity magnitudes.
+
+Record a labeled clip, stop it, replay it using Little Bowlers, Family Arcade, and Pro Bowling profiles, and export either the clip or local dataset as JSON. In the Android Companion WebView, export opens the native share chooser with a JSON file attachment; in a regular browser it downloads the JSON file. Recordings stay in local storage until exported; they are not uploaded. Imported clips replay through a fresh instance of the production recognizer. Labels for positive bowling movements are expected to accept; the other supplied labels are expected to reject. The clip stores its calibration samples and per-sample game readiness/epoch so turn gating can be replayed.
+
+### Physical-phone capture workflow
+
+1. Start a bowling match with the Companion phone assigned to the player, select **Motion**, and open **Motion lab**.
+2. Start sensors and hold the phone still in a comfortable bowling grip; run the lab calibration.
+3. Select one label and record only that movement. Keep hold of the phone; use a small, comfortable motion.
+4. Stop the clip, replay it at each profile, and export the recording JSON.
+5. Transfer the JSON into `tools/bowling_motion_recordings/` and preserve the player/device/profile notes alongside it. Do not combine unlabeled movements into one clip.
+6. Repeat the acceptance matrix below with multiple adults and children, both hands, and more than one phone before changing thresholds.
+
+No physical recordings are checked in yet. The test suite must not present synthetic traces as phone data.
+
+## Validation plan and open questions
+
+| Measure | Request target | Evidence to collect |
+|---|---:|---|
+| Stationary hold (60 seconds) | 0 throws | At least 10 clips per phone/profile |
+| 50 small tilts; 20 grip changes; 20 wrist flicks | 0 throws | Labeled negative clips, with separate grip styles |
+| 20 gentle swings | ≥90% accepted | Child and adult clips, both hands |
+| 20 normal swings | ≥95% accepted | Repeated sets across Little/Family/Pro |
+| Backswing and follow-through | 0/0 extra throws | Separate clips and full delivery captures |
+| Position during swing | 0 unintended change | Log lane before candidate and at release |
+| Qualifying-motion to recognition | <100 ms target | Recognition quiet-window latency distribution |
+| Sensor interruption/reconnect | 0 phantom throws | Stop/resume, background, stale queue, and dropped batch tests |
+| Learning | <1 minute target | Observe children without coaching; record time and errors |
+
+Also report positioning jitter, time to move across the lane, power consistency for repeated gestures, aim drift, per-sensor Hz and P95 intervals, queue/bridge ages, dropped samples, recognition latency percentiles, and long-session CPU/memory. Android sensor event timestamps are monotonic; native queue age, native flush age, and Flutter-to-WebView queue age are now exposed separately. Those values do not include a calibrated Android-to-Windows clock offset or the full TV render delay, so label them as pipeline estimates rather than a complete end-to-end latency measurement.
+
+An IMU on the phone cannot distinguish two movements with identical phone trajectories, even if one comes from the wrist and one from the shoulder. Combined translation/rotation evidence should suppress ordinary wrist flicks, but the zero-false-positive requirement needs physical recordings. Backswing-only versus a slow forward swing also needs validation with the real grip and a display-facing posture. If traces overlap, add a quick calibration/demo gesture or evaluate camera/hand tracking rather than raising a gyro threshold until gentle swings fail.
+
+## Work completed in this iteration
+
+- Replaced the gyro-only detector with a temporal, multi-sensor recognizer and profile-specific thresholds, bounded velocity, tilt-to-move positioning, pre-swing aim locking, rejection reasons, and one-shot game-epoch gating.
+- Added the aim phase/mode/epoch round trip for local display and Cast/TV display; automatic Little/Family ready state and manual Pro arming.
+- Added progressive delivery-pose telemetry and carried the animation from motion preview into the accepted shot.
+- Added native batch-age and Flutter/WebView queue-age instrumentation, and reset incomplete detection when batches were dropped.
+- Added the in-controller Bowling Motion Lab with live diagnostics, local labeled recording/import/export, and deterministic production-recognizer replay.
+- Added a native Android share-sheet export for lab JSON files; browser sessions use a normal download.
+
+## Validation results (2026-12-03)
+
+- `node --test tools/bowling_motion.test.mjs tools/bowling-motion-lab.test.mjs tools/display_core_test.mjs`: 26 passed, including native export handoff and error reporting.
+- `tools/pad_test.mjs` in headless Edge: 8 browser-controller checks passed, including bowling layout and controls.
+- `flutter test --concurrency=1 --reporter=expanded`: 152 passed, 14 skipped, no failures. The secure HTTPS fixture explicitly skipped because OpenSSL is unavailable.
+- `flutter analyze`: no errors or warnings; 32 info-level lint findings remain in the repository.
+- `flutter build apk --debug`: succeeded; output is `build/app/outputs/flutter-apk/app-debug.apk`.
+- `adb devices -l` returned no connected devices. No Android runtime, Pixel 7 Pro, physical movement, share chooser, or sensor-timing validation was available. Use the capture workflow above before treating recognition targets as met.
+
+## Research references
+
+- Android Developers, *Motion sensors*: https://developer.android.com/develop/sensors-and-location/sensors/sensors_motion
+- Android Open Source Project, *Sensor types*: https://source.android.com/docs/core/interaction/sensors/sensor-types
+- S. O. H. Madgwick, *An efficient orientation filter for inertial and inertial/magnetic sensor arrays*: https://x-io.co.uk/downloads/madgwick_internal_report.pdf
+- D. Laidig and T. Seel, *VQF: Highly Accurate IMU Orientation Estimation with Bias Estimation and Magnetic Disturbance Rejection*: https://arxiv.org/abs/2203.17024
+- T. Liu et al., *uWave: Accelerometer-based personalized gesture recognition and its applications*: https://doi.org/10.1016/j.pmcj.2009.07.007
+- *Inertial Sensor-Based Touch and Shake Metaphor for Expressive Control of 3D Virtual Avatars*: https://pmc.ncbi.nlm.nih.gov/articles/PMC4507623/
+- Nintendo, *Iwata Asks: Wii MotionPlus*: https://iwataasks.nintendo.com/interviews/wii/wiimotionplus/0/0/

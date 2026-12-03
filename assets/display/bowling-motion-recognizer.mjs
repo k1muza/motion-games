@@ -1,7 +1,72 @@
 const clamp = (value, minimum, maximum) =>
   Math.min(maximum, Math.max(minimum, value));
+const mix = (from, to, amount) => from + (to - from) * amount;
+const magnitude = (v) => Math.hypot(v.x, v.y, v.z);
 
-function normalizeQuaternion(value) {
+const PROFILES = Object.freeze({
+  little: Object.freeze({
+    automatic: true,
+    positionDeadZone: 0.15,
+    positionRate: 0.24,
+    minimumArcRad: 0.30,
+    minimumGyroRadS: 0.75,
+    minimumLinearSpeed: 0.20,
+    minimumLinearActiveMs: 100,
+    minimumDurationMs: 130,
+    minimumPathM: 0.03,
+    minimumTrajectoryConsistency: 0.16,
+    accelerationStart: 0.38,
+    accelerationActive: 0.30,
+    velocityLeakSeconds: 0.48,
+    releaseQuietMs: 80,
+    maximumDurationMs: 1800,
+    spinScale: Infinity,
+    powerFloor: 0.38,
+    powerWeights: [0.52, 0.25, 0.23],
+  }),
+  family: Object.freeze({
+    automatic: true,
+    positionDeadZone: 0.12,
+    positionRate: 0.32,
+    minimumArcRad: 0.40,
+    minimumGyroRadS: 0.95,
+    minimumLinearSpeed: 0.27,
+    minimumLinearActiveMs: 110,
+    minimumDurationMs: 150,
+    minimumPathM: 0.04,
+    minimumTrajectoryConsistency: 0.20,
+    accelerationStart: 0.45,
+    accelerationActive: 0.35,
+    velocityLeakSeconds: 0.42,
+    releaseQuietMs: 85,
+    maximumDurationMs: 1800,
+    spinScale: 1.5,
+    powerFloor: 0.25,
+    powerWeights: [0.50, 0.25, 0.25],
+  }),
+  pro: Object.freeze({
+    automatic: false,
+    positionDeadZone: 0.09,
+    positionRate: 0.40,
+    minimumArcRad: 0.55,
+    minimumGyroRadS: 1.2,
+    minimumLinearSpeed: 0.36,
+    minimumLinearActiveMs: 120,
+    minimumDurationMs: 170,
+    minimumPathM: 0.05,
+    minimumTrajectoryConsistency: 0.27,
+    accelerationStart: 0.52,
+    accelerationActive: 0.40,
+    velocityLeakSeconds: 0.36,
+    releaseQuietMs: 90,
+    maximumDurationMs: 1600,
+    spinScale: 0.85,
+    powerFloor: 0.15,
+    powerWeights: [0.48, 0.24, 0.28],
+  }),
+});
+
+const normalizeQuaternion = (value) => {
   if (!value || ![value.x, value.y, value.z, value.w].every(Number.isFinite)) {
     return null;
   }
@@ -13,7 +78,9 @@ function normalizeQuaternion(value) {
     z: value.z / length,
     w: value.w / length,
   };
-}
+};
+
+const conjugate = (q) => ({x: -q.x, y: -q.y, z: -q.z, w: q.w});
 
 function multiply(a, b) {
   return {
@@ -24,28 +91,17 @@ function multiply(a, b) {
   };
 }
 
-const wrap = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle));
+function rotateVector(q, vector) {
+  const point = {x: vector.x, y: vector.y, z: vector.z, w: 0};
+  const rotated = multiply(multiply(q, point), conjugate(q));
+  return {x: rotated.x, y: rotated.y, z: rotated.z};
+}
 
-// Aim is held inside these bands, so hand tremor and sensor noise do not move a steady aim.
-const AIM_BAND_X = 0.012, AIM_BAND_ANGLE = 0.0015;
-// Arming locks the aim from this long before the tap, so the tap's own jolt is not part of it.
-const LOCK_BEFORE_NS = 150e6;
-// What counts as a real bowling swing rather than a twitch, a tap or a jiggle. The phone must turn
-// through a real arc (net rotation away from where the swing began, so shaking back and forth does
-// not add up), reach a real swing speed, and keep moving long enough. A pause shorter than
-// SWING_QUIET_MS (the top of a backswing) does not split a swing in two.
-const SWING_MIN_ARC_RAD = 0.9;       // about 50 degrees
-const SWING_MIN_PEAK_RAD_S = 2.5;    // a gentle arm swing; a wrist twitch stays well below
-const SWING_MIN_MS = 150;
-const SWING_QUIET_MS = 150;
-const SWING_MAX_MS = 2500;
+const wrap = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle));
 
 function relativeAngles(reference, current) {
   if (!reference || !current) return {yaw: 0, pitch: 0, roll: 0};
-  const relative = multiply(
-    {x: -reference.x, y: -reference.y, z: -reference.z, w: reference.w},
-    current,
-  );
+  const relative = multiply(conjugate(reference), current);
   const {x, y, z, w} = relative;
   return {
     yaw: Math.atan2(2 * (w * y + x * z), 1 - 2 * (y * y + z * z)),
@@ -54,153 +110,706 @@ function relativeAngles(reference, current) {
   };
 }
 
-/// Short-window, game-specific swing estimator. It reports relative aim and a
-/// calibrated gameplay estimate; it does not estimate absolute hand position.
+function quaternionArc(a, b) {
+  if (!a || !b) return 0;
+  const delta = multiply(conjugate(a), b);
+  return 2 * Math.atan2(Math.hypot(delta.x, delta.y, delta.z), Math.abs(delta.w));
+}
+
+/**
+ * Short-window bowling gesture recognizer. Orientation is used for stable controls and the
+ * rotational path; gravity-compensated acceleration supplies independent evidence of travel.
+ * Velocity is integrated only over an active gesture and is discarded at rest or interruption.
+ */
 export class BowlingMotionRecognizer {
   constructor() {
     this.calibrated = false;
     this.armed = false;
+    this.autoArmed = false;
+    this.gameReady = false;
+    this.gameEpoch = null;
+    this.spentEpoch = null;
+    this.profileName = 'family';
+    this.profile = PROFILES.family;
+    this.handedness = 'right';
     this.bias = {x: 0, y: 0, z: 0};
     this.noiseRms = 0;
-    this.threshold = 1.1;
+    this.accelerationBias = {x: 0, y: 0, z: 0};
+    this.accelerationNoise = 0;
+    this.accelerationSource = 'unavailable';
+    this._hasLinearAcceleration = false;
     this.referenceOrientation = null;
     this.latestOrientation = null;
-    this.handedness = 'right';
     this._calibration = null;
     this._lastGyroTimestampNs = null;
-    this._candidateStartNs = null;
-    this._candidateSamples = 0;
-    this._gesture = null;
-    this.lastSpeed = 0;
-    /// Position and direction frozen while armed: the swing then only sets power (and hook).
-    this.locked = null;
-    /// Why the last arm ended: 'thrown' or 'cancel'. Nothing else unlocks the aim.
-    this.lastDisarmReason = null;
-    /// Movements that were not a swing while armed: 'small' (too little arc), 'gentle' (too slow)
-    /// or 'long' (kept moving). [rejections] counts them so a page can react to each one.
-    this.lastRejection = null;
-    this.rejections = 0;
-    this._latestGyroNs = null;
-    this._clearAim();
-  }
-
-  _clearAim() {
-    this._drift = {yaw: 0, pitch: 0, roll: 0};
+    this._lastAccelerationTimestampNs = null;
+    this._lastOrientationTimestampNs = null;
+    this._latestGyro = {x: 0, y: 0, z: 0};
+    this._latestRawAcceleration = null;
+    this._latestLinearAcceleration = {x: 0, y: 0, z: 0};
+    this._filteredAcceleration = {x: 0, y: 0, z: 0};
+    this._velocity = {x: 0, y: 0, z: 0};
+    this._rawGravity = null;
+    this._gravityAgeSeconds = 0;
     this._previousOrientation = null;
-    this._shown = {x: 0, angle: 0};
+    this._drift = {yaw: 0, pitch: 0, roll: 0};
+    this._filteredTilt = {yaw: 0, pitch: 0, roll: 0};
+    this._shownAngle = 0;
+    this.position = 0;
+    this._positionYawActive = false;
     this._aimHistory = [];
+    this._gesture = null;
+    this._candidateStartNs = null;
+    this._lastSampleArrivalMs = null;
+    this._lastQueueAgeMs = 0;
+    this._lastNativeBatchAgeMs = 0;
+    this._lastBridgeAgeMs = 0;
+    this._sensorStats = new Map();
+    this.sampleCount = 0;
+    this.droppedSamples = 0;
+    this.lastSpeed = 0;
+    this.lastDisarmReason = null;
+    this.lastRejection = null;
+    this.lastAcceptance = null;
+    this.rejections = 0;
+    this.acceptances = 0;
+    this.lastAction = null;
   }
 
-  /// Below this gyro speed (rad/s) the phone counts as still. Orientation changes while still are
-  /// sensor drift: the game rotation vector has no compass, so its heading slowly wanders.
-  _stillSpeed() {
-    return Math.max(0.03, this.noiseRms * 4);
-  }
-
-  _minPeak() {
-    return Math.max(SWING_MIN_PEAK_RAD_S, this.threshold * 1.12);
+  setProfile(value) {
+    const name = Object.hasOwn(PROFILES, value) ? value : 'family';
+    if (name === this.profileName) return;
+    const wasAutomatic = this.profile.automatic;
+    this.profileName = name;
+    this.profile = PROFILES[name];
+    if (wasAutomatic !== this.profile.automatic) this.disarm('profile_changed');
+    if (this.gameReady && this.profile.automatic && this.calibrated &&
+        this.spentEpoch !== this.gameEpoch) {
+      this._setAutomaticReady();
+    }
   }
 
   setHandedness(value) {
     this.handedness = value === 'left' ? 'left' : 'right';
   }
 
+  /** Apply game phase updates. A new aim epoch is the only automatic re-arm signal. */
+  setGameContext({ready = false, epoch = null, mode = this.profileName} = {}) {
+    this.setProfile(mode);
+    const wasReady = this.gameReady;
+    this.gameReady = ready === true;
+    if (Number.isFinite(epoch) && epoch !== this.gameEpoch) {
+      this.gameEpoch = epoch;
+      this.spentEpoch = null;
+      this._resetDetection();
+    }
+    if (!this.gameReady) {
+      if (this.armed) this.disarm('game_not_ready');
+      this.autoArmed = false;
+      return;
+    }
+    if (this.profile.automatic && this.calibrated &&
+        (this.spentEpoch !== this.gameEpoch || (!wasReady && this.gameEpoch == null))) {
+      this._setAutomaticReady();
+    }
+  }
+
+  _setAutomaticReady() {
+    this.armed = true;
+    this.autoArmed = true;
+    this.locked = null;
+    this._resetDetection();
+    this._phase = 'ready';
+  }
+
   beginCalibration() {
     this.calibrated = false;
-    this.armed = false;
-    this._gesture = null;
-    this._lastGyroTimestampNs = null;
-    this._candidateStartNs = null;
-    this._candidateSamples = 0;
+    this.disarm('calibration');
+    this.bias = {x: 0, y: 0, z: 0};
+    this.noiseRms = 0;
+    this.accelerationBias = {x: 0, y: 0, z: 0};
+    this.accelerationNoise = 0;
+    this.accelerationSource = 'unavailable';
+    this._hasLinearAcceleration = false;
     this.referenceOrientation = null;
-    this._clearAim();
-    this._calibration = {gyro: [], orientations: []};
+    this._latestGyro = {x: 0, y: 0, z: 0};
+    this._latestRawAcceleration = null;
+    this._latestLinearAcceleration = {x: 0, y: 0, z: 0};
+    this._filteredAcceleration = {x: 0, y: 0, z: 0};
+    this._velocity = {x: 0, y: 0, z: 0};
+    this._rawGravity = null;
+    this._lastGyroTimestampNs = null;
+    this._lastAccelerationTimestampNs = null;
+    this._lastOrientationTimestampNs = null;
+    this._calibration = {gyro: [], orientations: [], linear: []};
+    this.position = 0;
+    this._shownAngle = 0;
+    this._filteredTilt = {yaw: 0, pitch: 0, roll: 0};
+    this._aimHistory = [];
   }
 
   finishCalibration() {
     const calibration = this._calibration;
     this._calibration = null;
     if (!calibration || calibration.gyro.length < 20) return false;
-    const means = {x: 0, y: 0, z: 0};
-    for (const sample of calibration.gyro) {
-      means.x += sample.x;
-      means.y += sample.y;
-      means.z += sample.z;
-    }
-    means.x /= calibration.gyro.length;
-    means.y /= calibration.gyro.length;
-    means.z /= calibration.gyro.length;
-    let variance = 0;
-    for (const sample of calibration.gyro) {
-      variance += (sample.x - means.x) ** 2;
-      variance += (sample.y - means.y) ** 2;
-      variance += (sample.z - means.z) ** 2;
-    }
-    this.noiseRms = Math.sqrt(variance / (calibration.gyro.length * 3));
+    this.bias = this._mean(calibration.gyro);
+    this.noiseRms = this._rmsResidual(calibration.gyro, this.bias);
     if (!Number.isFinite(this.noiseRms) || this.noiseRms > 1.5) return false;
-    this.bias = means;
-    this.threshold = clamp(Math.max(1.1, this.noiseRms * 6), 1.1, 2.6);
-    this.referenceOrientation = this._averageOrientation(
-      calibration.orientations,
-    );
+    this.referenceOrientation = this._averageOrientation(calibration.orientations);
+    if (calibration.linear.length > 8) {
+      this.accelerationBias = this._mean(calibration.linear);
+      this.accelerationNoise = this._rmsResidual(calibration.linear, this.accelerationBias);
+      this.accelerationSource = 'linearAcceleration';
+      this._hasLinearAcceleration = true;
+    } else if (this._latestRawAcceleration) {
+      this.accelerationSource = 'accelerometer-high-pass';
+    }
     this.calibrated = true;
+    this._resetDetection();
+    if (this.gameReady && this.profile.automatic && this.spentEpoch !== this.gameEpoch) {
+      this._setAutomaticReady();
+    }
     return true;
   }
 
+  _mean(values) {
+    const result = {x: 0, y: 0, z: 0};
+    for (const value of values) {
+      result.x += value.x;
+      result.y += value.y;
+      result.z += value.z;
+    }
+    result.x /= values.length;
+    result.y /= values.length;
+    result.z /= values.length;
+    return result;
+  }
+
+  _rmsResidual(values, mean) {
+    let variance = 0;
+    for (const value of values) {
+      variance += (value.x - mean.x) ** 2;
+      variance += (value.y - mean.y) ** 2;
+      variance += (value.z - mean.z) ** 2;
+    }
+    return Math.sqrt(variance / (values.length * 3));
+  }
+
   arm() {
-    if (!this.calibrated) return false;
-    const lock = this._latestGyroNs == null ? this.aim() : this._aimBefore(this._latestGyroNs - LOCK_BEFORE_NS);
+    if (!this.calibrated || !this.gameReady) return false;
+    const lock = this._latestGyroTimestampNs == null
+      ? this.aim()
+      : this._aimBefore(this._latestGyroTimestampNs - 120e6);
     this.locked = {x: lock.x, angle: lock.angle};
     this.armed = true;
-    this._gesture = null;
-    this._lastGyroTimestampNs = null;
-    this._candidateStartNs = null;
-    this._candidateSamples = 0;
+    this.autoArmed = false;
+    this._resetDetection();
+    this._phase = 'ready';
     return true;
   }
 
   disarm(reason = 'cancel') {
     if (this.armed) this.lastDisarmReason = reason;
     this.armed = false;
+    this.autoArmed = false;
     this.locked = null;
-    this._gesture = null;
-    this._candidateStartNs = null;
-    this._candidateSamples = 0;
+    this._resetDetection();
+    this._phase = reason === 'thrown' ? 'recovery' : 'aiming';
   }
 
-  /// Orientation relative to the calibrated hold, without the drift gathered while still.
+  /** Drop incomplete data after a sensor gap, bridge backlog, or app interruption. */
+  interrupt(reason = 'sensor_interruption', count = 1) {
+    this.droppedSamples += Math.max(1, Math.round(count));
+    this._velocity = {x: 0, y: 0, z: 0};
+    this._resetDetection();
+    this.lastRejection = reason;
+    this._phase = this.armed ? 'ready' : 'aiming';
+  }
+
   tilt() {
-    const r = relativeAngles(this.referenceOrientation, this.latestOrientation);
-    const drift = this._drift;
+    const raw = relativeAngles(this.referenceOrientation, this.latestOrientation);
     return {
-      yaw: wrap(r.yaw - drift.yaw),
-      pitch: wrap(r.pitch - drift.pitch),
-      roll: wrap(r.roll - drift.roll),
+      yaw: wrap(raw.yaw - this._drift.yaw),
+      pitch: wrap(raw.pitch - this._drift.pitch),
+      roll: wrap(raw.roll - this._drift.roll),
     };
   }
 
   aim() {
-    if (this.armed && this.locked) {
+    if (this.locked) {
       return {x: this.locked.x, angle: this.locked.angle, power: 0.72, spin: 0};
     }
-    const {yaw, pitch} = this.tilt();
-    const handedness = this.handedness === 'left' ? -1 : 1;
-    const x = clamp(yaw * handedness * (0.43 / 0.65), -0.43, 0.43);
-    const angle = clamp(pitch * 0.11, -0.065, 0.065);
-    const shown = this._shown;
-    shown.x = clamp(shown.x, x - AIM_BAND_X, x + AIM_BAND_X);
-    shown.angle = clamp(shown.angle, angle - AIM_BAND_ANGLE, angle + AIM_BAND_ANGLE);
-    return {x: shown.x, angle: shown.angle, power: 0.72, spin: 0};
+    const angle = clamp(this._shownAngle, -0.065, 0.065);
+    return {x: clamp(this.position, -0.43, 0.43), angle, power: 0.72, spin: 0};
   }
 
-  /// What the screen draws so players can see detection working: tilt (rad), armed, and swing
-  /// strength where 1 is the swing threshold.
   telemetry() {
+    const phase = this._phase || (this.armed ? 'ready' : 'aiming');
+    const gestureStage = ({preparation: 1, backswing: 2, forward: 3, release: 3, recovery: 4})[phase] || 0;
     return {
       ...this.tilt(),
       armed: this.armed ? 1 : 0,
-      energy: this.calibrated ? clamp(this.lastSpeed / this._minPeak(), 0, 3) : 0,
+      gestureStage,
+      progress: this._gesture
+        ? this._gestureProgress(this._gesture)
+        : this.lastAction?.preparationProgress ?? 0,
+      energy: this.calibrated
+        ? clamp((this._gesture?.peakSpeed ?? this.lastSpeed) / this.profile.minimumGyroRadS, 0, 3)
+        : 0,
     };
+  }
+
+  snapshot(nowMs = performance.now()) {
+    const sensorRates = {};
+    for (const [name, stats] of this._sensorStats) {
+      const sortedIntervals = [...stats.intervalsMs].sort((a, b) => a - b);
+      const intervalP95Ms = sortedIntervals.length
+        ? sortedIntervals[Math.floor((sortedIntervals.length - 1) * 0.95)]
+        : null;
+      sensorRates[name] = {
+        samples: stats.samples,
+        hz: intervalP95Ms && intervalP95Ms > 0 ? 1000 / intervalP95Ms : null,
+        intervalP95Ms,
+        ageMs: Math.max(0, nowMs - stats.arrivalMs + stats.queueAgeMs +
+          stats.nativeBatchAgeMs + stats.bridgeAgeMs),
+      };
+    }
+    const gyroRate = sensorRates.gyroscope;
+    const sampleAgeMs = this._lastSampleArrivalMs == null
+      ? null
+      : Math.max(0, nowMs - this._lastSampleArrivalMs + this._lastQueueAgeMs + this._lastNativeBatchAgeMs + this._lastBridgeAgeMs);
+    const gesture = this._gesture;
+    return {
+      calibrated: this.calibrated,
+      armed: this.armed,
+      autoArmed: this.autoArmed,
+      gameReady: this.gameReady,
+      gameEpoch: this.gameEpoch,
+      profile: this.profileName,
+      phase: this._phase || (this.armed ? 'ready' : 'aiming'),
+      position: this.position,
+      aim: this.aim(),
+      rawAcceleration: this._latestRawAcceleration,
+      linearAcceleration: this._latestLinearAcceleration,
+      filteredAcceleration: this._filteredAcceleration,
+      estimatedVelocity: this._velocity,
+      gyroscope: this._latestGyro,
+      orientation: this.latestOrientation,
+      tilt: this.tilt(),
+      accelerationSource: this.accelerationSource,
+      samples: this.sampleCount,
+      measuredHz: gyroRate?.hz ?? null,
+      intervalP95Ms: gyroRate?.intervalP95Ms ?? null,
+      sensorRates,
+      sampleAgeMs,
+      queueAgeMs: this._lastQueueAgeMs,
+      nativeBatchAgeMs: this._lastNativeBatchAgeMs,
+      bridgeAgeMs: this._lastBridgeAgeMs,
+      droppedSamples: this.droppedSamples,
+      noiseRms: this.noiseRms,
+      accelerationNoise: this.accelerationNoise,
+      progress: gesture ? this._gestureProgress(gesture) : 0,
+      gesture: gesture ? this._gestureMetrics(gesture) : null,
+      power: this.lastAction?.power ?? null,
+      releaseDirection: this.lastAction?.angle ?? null,
+      hook: this.lastAction?.spin ?? null,
+      recognitionLatencyMs: this.lastAction?.recognitionLatencyMs ?? null,
+      lastAcceptance: this.lastAcceptance,
+      lastRejection: this.lastRejection,
+      rejectionCount: this.rejections,
+      acceptanceCount: this.acceptances,
+    };
+  }
+
+  addSample(sample, arrivalMs = performance.now()) {
+    if (!sample || typeof sample.sensor !== 'string') return null;
+    if (!Number.isFinite(sample.timestampNs)) return null;
+    this.sampleCount++;
+    this._lastSampleArrivalMs = arrivalMs;
+    this._lastQueueAgeMs = Math.max(0, (sample.queueAgeUs || 0) / 1000);
+    this._lastNativeBatchAgeMs = Math.max(0, (sample.nativeBatchAgeUs || 0) / 1000);
+    this._lastBridgeAgeMs = Math.max(0, (sample.bridgeAgeUs || 0) / 1000);
+    const stats = this._sensorStats.get(sample.sensor) || {
+      samples: 0,
+      lastTimestampNs: null,
+      arrivalMs,
+      queueAgeMs: 0,
+      nativeBatchAgeMs: 0,
+      bridgeAgeMs: 0,
+      intervalsMs: [],
+    };
+    if (stats.lastTimestampNs != null && sample.timestampNs > stats.lastTimestampNs) {
+      stats.intervalsMs.push((sample.timestampNs - stats.lastTimestampNs) / 1e6);
+      if (stats.intervalsMs.length > 128) stats.intervalsMs.shift();
+    }
+    stats.samples++;
+    stats.lastTimestampNs = sample.timestampNs;
+    stats.arrivalMs = arrivalMs;
+    stats.queueAgeMs = this._lastQueueAgeMs;
+    stats.nativeBatchAgeMs = this._lastNativeBatchAgeMs;
+    stats.bridgeAgeMs = this._lastBridgeAgeMs;
+    this._sensorStats.set(sample.sensor, stats);
+    if (sample.queueAgeUs > 100000) {
+      this.interrupt('stale_sample');
+      return null;
+    }
+    if (sample.sensor === 'orientation') return this._addOrientation(sample);
+    if (sample.sensor === 'linearAcceleration') return this._addAcceleration(sample, true);
+    if (sample.sensor === 'accelerometer') return this._addAcceleration(sample, false);
+    if (sample.sensor === 'gyroscope') return this._addGyroscope(sample);
+    return null;
+  }
+
+  _addOrientation(sample) {
+    const orientation = normalizeQuaternion(sample);
+    if (!orientation) return null;
+    const dt = this._lastOrientationTimestampNs == null
+      ? 0.01
+      : (sample.timestampNs - this._lastOrientationTimestampNs) / 1e9;
+    this._lastOrientationTimestampNs = sample.timestampNs;
+    if (this.calibrated && this._previousOrientation && this.lastSpeed < this._stillSpeed()) {
+      const step = relativeAngles(this._previousOrientation, orientation);
+      const alpha = 1 - Math.exp(-Math.max(0, dt) / 8);
+      this._drift.yaw = mix(this._drift.yaw, this._drift.yaw + step.yaw, alpha);
+      this._drift.pitch = mix(this._drift.pitch, this._drift.pitch + step.pitch, alpha);
+      this._drift.roll = mix(this._drift.roll, this._drift.roll + step.roll, alpha);
+    }
+    this._previousOrientation = orientation;
+    this.latestOrientation = orientation;
+    if (this._calibration) this._calibration.orientations.push(orientation);
+    if (!this.calibrated) return null;
+    const raw = this.tilt();
+    const filterAlpha = 1 - Math.exp(-clamp(dt, 0, 0.12) / (this._gesture ? 0.035 : 0.075));
+    this._filteredTilt.yaw = mix(this._filteredTilt.yaw, raw.yaw, filterAlpha);
+    this._filteredTilt.pitch = mix(this._filteredTilt.pitch, raw.pitch, filterAlpha);
+    this._filteredTilt.roll = mix(this._filteredTilt.roll, raw.roll, filterAlpha);
+    this._updatePosition(dt);
+    const rawAngle = clamp(this._filteredTilt.pitch * 0.11, -0.065, 0.065);
+    this._shownAngle = clamp(this._shownAngle, rawAngle - 0.0025, rawAngle + 0.0025);
+    if (this.armed && !this.locked) this._recordAim(sample.timestampNs);
+    return null;
+  }
+
+  _updatePosition(dt) {
+    if (!(dt > 0) || dt > 0.12 || this.locked) return;
+    const yaw = this._filteredTilt.yaw;
+    const enter = this.profile.positionDeadZone;
+    const exit = enter * 0.68;
+    if (this._positionYawActive ? Math.abs(yaw) < exit : Math.abs(yaw) < enter) {
+      this._positionYawActive = false;
+      return;
+    }
+    this._positionYawActive = true;
+    const excess = (Math.abs(yaw) - enter) / Math.max(0.16, 0.45 - enter);
+    const velocity = Math.sign(yaw) * this.profile.positionRate * clamp(excess, 0, 1);
+    this.position = clamp(this.position + velocity * Math.min(dt, 0.04), -0.43, 0.43);
+  }
+
+  _addAcceleration(sample, isLinear) {
+    if (![sample.x, sample.y, sample.z].every(Number.isFinite)) return null;
+    const value = {x: sample.x, y: sample.y, z: sample.z};
+    if (isLinear) {
+      this._hasLinearAcceleration = true;
+      this.accelerationSource = 'linearAcceleration';
+      this._latestLinearAcceleration = value;
+      if (this._calibration) this._calibration.linear.push(value);
+    } else {
+      this._latestRawAcceleration = value;
+    }
+    if (this._calibration) {
+      if (!isLinear) {
+        const dt = this._lastAccelerationTimestampNs == null
+          ? 0.01
+          : clamp((sample.timestampNs - this._lastAccelerationTimestampNs) / 1e9, 0, 0.12);
+        this._lastAccelerationTimestampNs = sample.timestampNs;
+        this._rawGravity = this._rawGravity == null
+          ? {...value}
+          : this._mixVector(this._rawGravity, value, 1 - Math.exp(-dt / 0.8));
+      }
+      return null;
+    }
+    // Android can provide raw, gravity-inclusive acceleration and a separate
+    // gravity-compensated stream. Once the latter is available, keep raw data
+    // for diagnostics and do not mix its high-pass estimate into that stream.
+    if (!isLinear && this._hasLinearAcceleration) return null;
+    const dt = this._lastAccelerationTimestampNs == null
+      ? 0.01
+      : (sample.timestampNs - this._lastAccelerationTimestampNs) / 1e9;
+    this._lastAccelerationTimestampNs = sample.timestampNs;
+    if (!(dt > 0) || dt > 0.12) {
+      this._velocity = {x: 0, y: 0, z: 0};
+      return null;
+    }
+    const relative = this.referenceOrientation && this.latestOrientation
+      ? multiply(conjugate(this.referenceOrientation), this.latestOrientation)
+      : null;
+    let linear;
+    let alreadyInHoldFrame = false;
+    if (isLinear) {
+      linear = {
+        x: value.x - this.accelerationBias.x,
+        y: value.y - this.accelerationBias.y,
+        z: value.z - this.accelerationBias.z,
+      };
+    } else {
+      const rawInHoldFrame = relative ? rotateVector(relative, value) : value;
+      this._rawGravity = this._rawGravity == null
+        ? {...rawInHoldFrame}
+        : this._mixVector(this._rawGravity, rawInHoldFrame, 1 - Math.exp(-dt / 0.8));
+      linear = {
+        x: rawInHoldFrame.x - this._rawGravity.x,
+        y: rawInHoldFrame.y - this._rawGravity.y,
+        z: rawInHoldFrame.z - this._rawGravity.z,
+      };
+      this._latestLinearAcceleration = linear;
+      this.accelerationSource = 'accelerometer-high-pass';
+      alreadyInHoldFrame = true;
+    }
+    const inHoldFrame = relative && !alreadyInHoldFrame ? rotateVector(relative, linear) : linear;
+    const alpha = 1 - Math.exp(-dt / 0.035);
+    this._filteredAcceleration = this._mixVector(this._filteredAcceleration, inHoldFrame, alpha);
+    const accelMagnitude = magnitude(this._filteredAcceleration);
+    const leak = Math.exp(-dt / this.profile.velocityLeakSeconds);
+    this._velocity = {
+      x: this._velocity.x * leak + this._filteredAcceleration.x * dt,
+      y: this._velocity.y * leak + this._filteredAcceleration.y * dt,
+      z: this._velocity.z * leak + this._filteredAcceleration.z * dt,
+    };
+    const speed = magnitude(this._velocity);
+    if (speed > 1.6) {
+      const scale = 1.6 / speed;
+      this._velocity.x *= scale;
+      this._velocity.y *= scale;
+      this._velocity.z *= scale;
+    }
+    this._gravityAgeSeconds += dt;
+    if (this._gravityAgeSeconds > 0.2 && accelMagnitude < this.profile.accelerationActive * 0.45) {
+      this._velocity = {
+        x: this._velocity.x * Math.exp(-dt / 0.10),
+        y: this._velocity.y * Math.exp(-dt / 0.10),
+        z: this._velocity.z * Math.exp(-dt / 0.10),
+      };
+    }
+    if (!this.armed) return null;
+    const accelerationStart = Math.max(this.profile.accelerationStart, this.accelerationNoise * 5);
+    const accelerationActive = Math.max(this.profile.accelerationActive, this.accelerationNoise * 3);
+    if (!this._gesture && accelMagnitude >= accelerationStart) {
+      this._startGesture(sample.timestampNs, 'acceleration');
+    }
+    if (this._gesture) {
+      const gesture = this._gesture;
+      if (accelMagnitude >= accelerationActive) {
+        gesture.linearActiveMs += Math.min(dt * 1000, 40);
+        gesture.lastMovementNs = sample.timestampNs;
+        if (!this.locked && gesture.linearActiveMs >= 35) this._freezeControls(sample.timestampNs);
+      }
+      gesture.peakLinearSpeed = Math.max(gesture.peakLinearSpeed, magnitude(this._velocity));
+      gesture.peakLinearAcceleration = Math.max(gesture.peakLinearAcceleration, accelMagnitude);
+      gesture.pathM = Math.min(1.6, gesture.pathM + magnitude(this._velocity) * Math.min(dt, 0.04));
+      gesture.lastNs = Math.max(gesture.lastNs, sample.timestampNs);
+    }
+    return null;
+  }
+
+  _mixVector(from, to, amount) {
+    return {
+      x: mix(from.x, to.x, amount),
+      y: mix(from.y, to.y, amount),
+      z: mix(from.z, to.z, amount),
+    };
+  }
+
+  _addGyroscope(sample) {
+    if (![sample.x, sample.y, sample.z].every(Number.isFinite)) return null;
+    const gyro = {
+      x: sample.x - this.bias.x,
+      y: sample.y - this.bias.y,
+      z: sample.z - this.bias.z,
+    };
+    const timestampNs = sample.timestampNs;
+    const dt = this._lastGyroTimestampNs == null
+      ? 0.01
+      : (timestampNs - this._lastGyroTimestampNs) / 1e9;
+    if (this._lastGyroTimestampNs != null && (!(dt > 0) || dt > 0.12)) {
+      this.interrupt('sensor_gap');
+      this._lastGyroTimestampNs = timestampNs;
+      return null;
+    }
+    this._lastGyroTimestampNs = timestampNs;
+    this._latestGyro = gyro;
+    this.lastSpeed = magnitude(gyro);
+    if (this._calibration) {
+      this._calibration.gyro.push({x: sample.x, y: sample.y, z: sample.z});
+      return null;
+    }
+    if (!this.calibrated || !this.armed) return null;
+    const accelMagnitude = magnitude(this._filteredAcceleration);
+    const startThreshold = Math.max(0.18, this.noiseRms * 5);
+    if (!this._gesture && this.lastSpeed >= startThreshold) {
+      this._startGesture(timestampNs, 'rotation');
+    }
+    const gesture = this._gesture;
+    if (!gesture) return null;
+    const boundedDt = clamp(dt, 0, 0.05);
+    const relative = this.referenceOrientation && this.latestOrientation
+      ? multiply(conjugate(this.referenceOrientation), this.latestOrientation)
+      : null;
+    const gyroHoldFrame = relative ? rotateVector(relative, gyro) : gyro;
+    gesture.integral.x += gyroHoldFrame.x * boundedDt;
+    gesture.integral.y += gyroHoldFrame.y * boundedDt;
+    gesture.integral.z += gyroHoldFrame.z * boundedDt;
+    gesture.twistSamples.push({timestampNs, delta: gyroHoldFrame.z * boundedDt});
+    while (gesture.twistSamples.length &&
+        gesture.twistSamples[0].timestampNs < timestampNs - 1.8e9) {
+      gesture.twistSamples.shift();
+    }
+    gesture.angularPath += this.lastSpeed * boundedDt;
+    const arc = quaternionArc(gesture.startOrientation, this.latestOrientation);
+    gesture.peakArc = Math.max(gesture.peakArc, arc, magnitude(gesture.integral));
+    gesture.peakSpeed = Math.max(gesture.peakSpeed, this.lastSpeed);
+    gesture.lastNs = Math.max(gesture.lastNs, timestampNs);
+    if (this.lastSpeed >= Math.max(startThreshold * 0.45, this.noiseRms * 3) ||
+        accelMagnitude >= Math.max(this.profile.accelerationActive, this.accelerationNoise * 3)) {
+      gesture.lastMovementNs = timestampNs;
+    }
+    if ((timestampNs - gesture.startNs) / 1e6 > this.profile.maximumDurationMs) {
+      return this._reject('long_motion');
+    }
+    const quietMs = (timestampNs - gesture.lastMovementNs) / 1e6;
+    if (quietMs < this.profile.releaseQuietMs) {
+      this._phase = this._gesturePhase(gesture);
+      return null;
+    }
+    return this._completeGesture(timestampNs);
+  }
+
+  _startGesture(timestampNs, trigger) {
+    if (!this.armed || this._gesture) return;
+    this._gesture = {
+      startNs: timestampNs,
+      lastNs: timestampNs,
+      lastMovementNs: timestampNs,
+      startOrientation: this.latestOrientation,
+      trigger,
+      integral: {x: 0, y: 0, z: 0},
+      twistSamples: [],
+      peakArc: 0,
+      angularPath: 0,
+      peakSpeed: 0,
+      peakLinearSpeed: magnitude(this._velocity),
+      peakLinearAcceleration: magnitude(this._filteredAcceleration),
+      linearActiveMs: 0,
+      pathM: 0,
+      controlsFrozen: false,
+    };
+    this._phase = 'preparation';
+  }
+
+  _freezeControls(timestampNs) {
+    if (!this._gesture || this.locked) return;
+    const controls = this._aimBefore(timestampNs - 120e6);
+    this.locked = {x: controls.x, angle: controls.angle};
+    this._gesture.controlsFrozen = true;
+  }
+
+  _gesturePhase(gesture) {
+    const elapsedMs = (gesture.lastNs - gesture.startNs) / 1e6;
+    if (elapsedMs < 100 && gesture.peakArc < this.profile.minimumArcRad * 0.55) return 'preparation';
+    if (gesture.peakArc < this.profile.minimumArcRad) return 'backswing';
+    return 'forward';
+  }
+
+  _gestureMetrics(gesture) {
+    return {
+      durationMs: Math.max(0, (gesture.lastNs - gesture.startNs) / 1e6),
+      angularPathRad: gesture.angularPath,
+      arcRad: gesture.peakArc,
+      peakAngularSpeed: gesture.peakSpeed,
+      peakLinearSpeed: gesture.peakLinearSpeed,
+      peakLinearAcceleration: gesture.peakLinearAcceleration,
+      linearActiveMs: gesture.linearActiveMs,
+      pathM: gesture.pathM,
+      trajectoryConsistency: gesture.angularPath > 1e-5
+        ? Math.min(1, gesture.peakArc / gesture.angularPath)
+        : 0,
+      trigger: gesture.trigger,
+    };
+  }
+
+  _gestureProgress(gesture) {
+    const arcPart = clamp(gesture.peakArc / (this.profile.minimumArcRad * 1.4), 0, 1);
+    const travelPart = clamp(gesture.peakLinearSpeed / (this.profile.minimumLinearSpeed * 1.7), 0, 1);
+    return clamp(0.55 * arcPart + 0.45 * travelPart, 0, 1);
+  }
+
+  _completeGesture(timestampNs) {
+    const gesture = this._gesture;
+    if (!gesture) return null;
+    const metrics = this._gestureMetrics(gesture);
+    const durationMs = (gesture.lastMovementNs - gesture.startNs) / 1e6;
+    let reason = null;
+    if (durationMs < this.profile.minimumDurationMs) reason = 'short_motion';
+    else if (gesture.peakArc < this.profile.minimumArcRad) reason = 'small_arc';
+    else if (gesture.peakSpeed < this.profile.minimumGyroRadS) reason = 'low_angular_motion';
+    else if (gesture.peakLinearSpeed < this.profile.minimumLinearSpeed ||
+        gesture.linearActiveMs < this.profile.minimumLinearActiveMs ||
+        gesture.pathM < this.profile.minimumPathM) reason = 'low_translation';
+    else if (metrics.trajectoryConsistency < this.profile.minimumTrajectoryConsistency) {
+      reason = 'inconsistent_path';
+    }
+    if (reason) return this._reject(reason);
+
+    const linearEffort = clamp(
+      (gesture.peakLinearSpeed - this.profile.minimumLinearSpeed) / 0.9,
+      0,
+      1,
+    );
+    const arcEffort = clamp(gesture.peakArc / 1.7, 0, 1);
+    const rotationEffort = clamp(
+      (gesture.peakSpeed - this.profile.minimumGyroRadS) / 5.5,
+      0,
+      1,
+    );
+    const weights = this.profile.powerWeights;
+    const effort = linearEffort * weights[0] + arcEffort * weights[1] + rotationEffort * weights[2];
+    const power = clamp(this.profile.powerFloor + (1 - this.profile.powerFloor) * effort, 0.18, 1);
+    const handedness = this.handedness === 'left' ? -1 : 1;
+    const hook = this.profile.spinScale === Infinity
+      ? 0
+      : clamp(gesture.twistSamples
+        .filter((sample) => sample.timestampNs >= gesture.lastMovementNs - 240e6)
+        .reduce((sum, sample) => sum + sample.delta, 0) * handedness / this.profile.spinScale, -1, 1);
+    const controls = this.locked || this.aim();
+    const quietMs = (timestampNs - gesture.lastMovementNs) / 1e6;
+    const action = {
+      position: controls.x,
+      angle: controls.angle,
+      power,
+      spin: hook,
+      peakAngularSpeed: gesture.peakSpeed,
+      peakLinearSpeed: gesture.peakLinearSpeed,
+      peakLinearAcceleration: gesture.peakLinearAcceleration,
+      arcRad: gesture.peakArc,
+      durationMs,
+      recognitionLatencyMs: quietMs,
+      preparationProgress: this._gestureProgress(gesture),
+      trigger: gesture.trigger,
+      metrics,
+    };
+    this.lastAction = action;
+    this.lastAcceptance = {timestampNs, ...metrics, power, spin: hook, recognitionLatencyMs: quietMs};
+    this.acceptances++;
+    if (this.autoArmed && this.gameEpoch != null) this.spentEpoch = this.gameEpoch;
+    this.disarm('thrown');
+    return action;
+  }
+
+  _recordAim(timestampNs) {
+    const aim = this.aim();
+    this._aimHistory.push({t: timestampNs, x: aim.x, angle: aim.angle});
+    while (this._aimHistory.length > 1 && this._aimHistory[0].t < timestampNs - 1e9) {
+      this._aimHistory.shift();
+    }
   }
 
   _aimBefore(timestampNs) {
@@ -210,139 +819,6 @@ export class BowlingMotionRecognizer {
       pick = entry;
     }
     return pick ?? this.aim();
-  }
-
-  addSample(sample) {
-    if (!sample || typeof sample.sensor !== 'string') return null;
-    if (sample.sensor === 'orientation') {
-      const orientation = normalizeQuaternion(sample);
-      if (!orientation) return null;
-      if (this.calibrated && this._previousOrientation &&
-          this.lastSpeed < this._stillSpeed()) {
-        const step = relativeAngles(this._previousOrientation, orientation);
-        this._drift.yaw += step.yaw;
-        this._drift.pitch += step.pitch;
-        this._drift.roll += step.roll;
-      }
-      this._previousOrientation = orientation;
-      this.latestOrientation = orientation;
-      if (this._calibration) {
-        this._calibration.orientations.push(orientation);
-      }
-      return null;
-    }
-    if (sample.sensor !== 'gyroscope') return null;
-    if (![sample.x, sample.y, sample.z, sample.timestampNs].every(Number.isFinite)) {
-      return null;
-    }
-    if (sample.queueAgeUs > 100000) {
-      this._resetDetection();
-      return null;
-    }
-    if (this._calibration) {
-      this._calibration.gyro.push({x: sample.x, y: sample.y, z: sample.z});
-      return null;
-    }
-    this._latestGyroNs = sample.timestampNs;
-    if (this.calibrated) {
-      this.lastSpeed = Math.hypot(
-        sample.x - this.bias.x,
-        sample.y - this.bias.y,
-        sample.z - this.bias.z,
-      );
-      if (!this._gesture) {
-        const aim = this.aim();
-        this._aimHistory.push({t: sample.timestampNs, x: aim.x, angle: aim.angle});
-        while (this._aimHistory.length > 1 &&
-            this._aimHistory[0].t < sample.timestampNs - 1e9) {
-          this._aimHistory.shift();
-        }
-      }
-    }
-    if (!this.calibrated || !this.armed) return null;
-
-    const timestampNs = sample.timestampNs;
-    const elapsedSeconds = this._lastGyroTimestampNs == null
-      ? 0.01
-      : (timestampNs - this._lastGyroTimestampNs) / 1e9;
-    this._lastGyroTimestampNs = timestampNs;
-    if (!(elapsedSeconds > 0) || elapsedSeconds > 0.12) {
-      this._resetDetection();
-      this._lastGyroTimestampNs = timestampNs;
-      return null;
-    }
-    const gyro = {
-      x: sample.x - this.bias.x,
-      y: sample.y - this.bias.y,
-      z: sample.z - this.bias.z,
-    };
-    const speed = Math.hypot(gyro.x, gyro.y, gyro.z);
-    if (!this._gesture) {
-      if (speed < this.threshold) {
-        this._candidateStartNs = null;
-        this._candidateSamples = 0;
-        return null;
-      }
-      this._candidateStartNs ??= timestampNs;
-      this._candidateSamples++;
-      if (this._candidateSamples < 2) return null;
-      this._gesture = {
-        startNs: this._candidateStartNs,
-        lastNs: timestampNs,
-        lastMovingNs: timestampNs,
-        peakSpeed: speed,
-        peakVector: gyro,
-        integralX: 0,
-        integralY: 0,
-        integralZ: 0,
-        arc: 0,
-      };
-      this._candidateStartNs = null;
-      this._candidateSamples = 0;
-      return null;
-    }
-
-    const gesture = this._gesture;
-    const dt = clamp((timestampNs - gesture.lastNs) / 1e9, 0, 0.05);
-    gesture.lastNs = timestampNs;
-    gesture.integralX += gyro.x * dt;
-    gesture.integralY += gyro.y * dt;
-    gesture.integralZ += gyro.z * dt;
-    gesture.arc = Math.max(
-      gesture.arc,
-      Math.hypot(gesture.integralX, gesture.integralY, gesture.integralZ),
-    );
-    if (speed > gesture.peakSpeed) {
-      gesture.peakSpeed = speed;
-      gesture.peakVector = gyro;
-    }
-    if (speed >= this.threshold * 0.55) gesture.lastMovingNs = timestampNs;
-
-    const durationMs = (gesture.lastMovingNs - gesture.startNs) / 1e6;
-    if ((timestampNs - gesture.startNs) / 1e6 > SWING_MAX_MS) {
-      return this._reject('long');
-    }
-    // Not finished until the phone has settled: a short pause (top of the backswing) continues it.
-    if ((timestampNs - gesture.lastMovingNs) / 1e6 < SWING_QUIET_MS) return null;
-    if (gesture.arc < SWING_MIN_ARC_RAD || durationMs < SWING_MIN_MS) {
-      return this._reject('small');
-    }
-    if (gesture.peakSpeed < this._minPeak()) return this._reject('gentle');
-
-    const handedness = this.handedness === 'left' ? -1 : 1;
-    const locked = this.locked ?? this.aim();
-    const action = {
-      direction: Math.sign(gesture.integralX || gesture.peakVector.x),
-      position: locked.x,
-      angle: locked.angle,
-      power: clamp(0.15 + (gesture.peakSpeed - this._minPeak()) / 5, 0.15, 1),
-      spin: clamp(gesture.integralZ * handedness / 1.1, -1, 1),
-      peakAngularSpeed: gesture.peakSpeed,
-      arcRad: gesture.arc,
-      durationMs,
-    };
-    this.disarm('thrown');
-    return action;
   }
 
   _averageOrientation(values) {
@@ -360,20 +836,27 @@ export class BowlingMotionRecognizer {
     return normalizeQuaternion(sum);
   }
 
-  /// A movement that was not a swing: forget it and stay armed. The aim stays locked.
+  _stillSpeed() {
+    return Math.max(0.035, this.noiseRms * 4);
+  }
+
   _reject(reason) {
     this.lastRejection = reason;
     this.rejections++;
     this._gesture = null;
-    this._candidateStartNs = null;
-    this._candidateSamples = 0;
+    this.locked = null;
+    this._velocity = {x: 0, y: 0, z: 0};
+    this._phase = this.armed ? 'ready' : 'aiming';
     return null;
   }
 
   _resetDetection() {
     this._gesture = null;
     this._candidateStartNs = null;
-    this._candidateSamples = 0;
     this._lastGyroTimestampNs = null;
+    this._lastAccelerationTimestampNs = null;
+    this._velocity = {x: 0, y: 0, z: 0};
   }
 }
+
+export const bowlingMotionProfiles = PROFILES;

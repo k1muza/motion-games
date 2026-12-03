@@ -38,11 +38,19 @@ class DisplayServer extends ChangeNotifier {
     displaySecure = null;
     wakeLockStatus = 'inactive';
     displayAudio = null;
+    bowlingReady = false;
+    bowlingMode = 'family';
+    bowlingPhase = 'idle';
+    bowlingEpoch = -1;
   }
 
   /// The TV page's audio state (`running`, `locked`, `unsupported`, `disabled`), or null before it reports.
   /// A host can let the TV be the only audio renderer while this is `running`.
   String? displayAudio;
+  bool bowlingReady = false;
+  String bowlingMode = 'family';
+  String bowlingPhase = 'idle';
+  int bowlingEpoch = -1;
 
   Future<List<String>> _lanAddresses() async {
     final interfaces = await NetworkInterface.list(
@@ -437,6 +445,30 @@ class DisplayServer extends ChangeNotifier {
         ].contains(b['state'])) {
       if (displayAudio != b['state']) {
         displayAudio = b['state'] as String;
+        notifyListeners();
+      }
+    }
+    if (b['type'] == 'bowling-state' &&
+        b['game'] == 'bowling' &&
+        b['revision'] == revision &&
+        b['state'] is Map) {
+      final state = b['state'] as Map;
+      final phase = state['phase'] is String
+          ? state['phase'] as String
+          : 'idle';
+      final mode = const ['little', 'family', 'pro'].contains(state['mode'])
+          ? state['mode'] as String
+          : 'family';
+      final epoch = (state['epoch'] as num?)?.toInt() ?? -1;
+      final ready = state['ready'] == true && phase == 'aim' && !_paused;
+      if (bowlingReady != ready ||
+          bowlingMode != mode ||
+          bowlingPhase != phase ||
+          bowlingEpoch != epoch) {
+        bowlingReady = ready;
+        bowlingMode = mode;
+        bowlingPhase = phase;
+        bowlingEpoch = epoch;
         notifyListeners();
       }
     }
