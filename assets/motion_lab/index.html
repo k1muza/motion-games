@@ -32,7 +32,8 @@ class BowlingPeakDetector {
     this.config={backStart:2.5, backMin:3, forwardMin:3, filterTau:0.018,
       reversalSpeed:0.5, minForwardSeconds:0.12, maxForwardSeconds:0.85,
       peakDrop:0.05, confirmSeconds:0.016, maxBackSeconds:2,
-      maxOrientationAge:0.06, maxGyroGap:0.1, guardSeconds:0.12,...options};
+      maxOrientationAge:0.06, maxGyroGap:0.1, guardSeconds:0.12,
+      axisReacquireRatio:1.25, axisReacquireAlignment:0.75,...options};
     this.arm();
   }
   arm(readyNs=null) {
@@ -40,6 +41,13 @@ class BowlingPeakDetector {
     this.orientation=null;this.orientationNs=null;this.lastGyroNs=null;
     this.filtered=null;this.axis=null;this.axisSum=null;this.backPeak=0;
     this.peak=0;this.peakNs=null;this.dropStart=null;this.backNs=null;this.forwardNs=null;
+    this.transitions=[];
+  }
+  trace(timestampNs,reason,details={}) {
+    if(this.transitions.length<64)this.transitions.push({timestampNs:timestampNs.toString(),state:this.state,reason,...details});
+  }
+  diagnostics() {
+    return {state:this.state,backPeakRadS:this.backPeak,forwardPeakRadS:this.peak,transitions:this.transitions.slice()};
   }
   push(sample) {
     const ts=BigInt(sample.timestampNs), cfg=this.config;
@@ -57,7 +65,7 @@ class BowlingPeakDetector {
     if(this.lastGyroNs!==null&&ts<=this.lastGyroNs)return null;
     const dt=this.lastGyroNs===null?0.008:seconds(ts,this.lastGyroNs);
     if(dt>cfg.maxGyroGap) {
-      if(this.state!=='READY'){this.state='INVALID';return null;}
+      if(this.state!=='READY'){this.state='INVALID';this.trace(ts,'gyro_gap',{gapSeconds:dt});return null;}
       this.filtered=null;
     }
     this.lastGyroNs=ts;
@@ -67,29 +75,39 @@ class BowlingPeakDetector {
     this.filtered=this.filtered?world.map((v,i)=>this.filtered[i]+alpha*(v-this.filtered[i])):world;
     const g=this.filtered, speed=peakNorm(g);
     if(this.state==='READY') {
-      if(speed>=cfg.backStart){this.axisSum=g.slice();this.axis=peakUnit(g);this.backPeak=speed;this.backNs=ts;this.state='BACKSWING';}
+      if(speed>=cfg.backStart){this.axisSum=g.slice();this.axis=peakUnit(g);this.backPeak=speed;this.backNs=ts;this.state='BACKSWING';this.trace(ts,'initial_axis',{speedRadS:speed,axis:this.axis.slice()});}
       return null;
     }
     let back=peakDot(g,this.axis);
     if(this.state==='BACKSWING') {
-      if(seconds(ts,this.backNs)>cfg.maxBackSeconds){this.state='INVALID';return null;}
+      if(seconds(ts,this.backNs)>cfg.maxBackSeconds){this.state='INVALID';this.trace(ts,'backswing_timeout');return null;}
+      // Initial motion may be grip/stance preparation. Reacquire only for a much
+      // stronger, off-axis excursion; an opposite movement on the same axis is
+      // a reversal, not a new backswing. Never reacquire after FORWARD begins.
+      if(speed>=Math.max(cfg.backMin,this.backPeak*cfg.axisReacquireRatio) &&
+          Math.abs(back)/speed<cfg.axisReacquireAlignment){
+        const previousAxis=this.axis.slice(),previousBackPeak=this.backPeak;
+        this.axisSum=g.slice();this.axis=peakUnit(g);this.backPeak=speed;back=speed;
+        this.trace(ts,'axis_reacquired',{previousAxis,axis:this.axis.slice(),previousBackPeakRadS:previousBackPeak,speedRadS:speed});
+      }
       if(back>=cfg.backStart && back/speed>0.75){
         this.axisSum=this.axisSum.map((v,i)=>v+g[i]*dt/0.008);this.axis=peakUnit(this.axisSum);back=peakDot(g,this.axis);
       }
       this.backPeak=Math.max(this.backPeak,back);
       if(back<=-cfg.reversalSpeed && this.backPeak>=cfg.backMin){
         this.state='FORWARD';this.forwardNs=ts;this.peak=-back;this.peakNs=ts;
+        this.trace(ts,'reversal',{backPeakRadS:this.backPeak});
       }
       return null;
     }
     if(this.state==='FORWARD') {
       const forward=-back, elapsed=seconds(ts,this.forwardNs);
-      if(elapsed>cfg.maxForwardSeconds){this.state='INVALID';return null;}
+      if(elapsed>cfg.maxForwardSeconds){this.state='INVALID';this.trace(ts,'forward_timeout',{peakRadS:this.peak});return null;}
       if(forward>this.peak){this.peak=forward;this.peakNs=ts;this.dropStart=null;}
       if(this.peak>=cfg.forwardMin && seconds(this.peakNs,this.forwardNs)>=cfg.minForwardSeconds && forward<=this.peak*(1-cfg.peakDrop)) {
         if(this.dropStart===null)this.dropStart=ts;
         if(seconds(ts,this.dropStart)>=cfg.confirmSeconds){
-          this.state='RELEASED';
+          this.state='RELEASED';this.trace(ts,'peak_confirmed',{peakRadS:this.peak});
           return {type:'release',timestampNs:ts.toString(),peakTimestampNs:this.peakNs.toString(),
             peakRadS:this.peak,confirmationDelayMs:seconds(ts,this.peakNs)*1000,
             swingAxis:this.axis.map(v=>-v),backswingPeakRadS:this.backPeak};
@@ -226,6 +244,7 @@ $('export').onclick=()=>{
 };
 function saveTake(complete,reason,finishedNs=null){
  if(!draft)return;
+ if(peakDetector)draft.detectorDiagnostics=peakDetector.diagnostics();
  draft.complete=complete;draft.reason=reason;draft.finishedNs=finishedNs;draft.nativeDropsAtEnd=nativeDrops;draft.bridgeDropsAtEnd=bridgeDrops;
  takes.push(draft);if(complete)completed++;draft=null;refreshTakes();
 }
