@@ -1119,6 +1119,7 @@ class DesktopController extends ChangeNotifier {
     int player, {
     Map<String, Object?>? shot,
     Map<String, Object?>? advance,
+    Map<String, Object?>? bowlingContext,
   }) {
     final s = _pads.slots[player];
     _post({
@@ -1130,6 +1131,7 @@ class DesktopController extends ChangeNotifier {
       'bowling': s.bowling,
       'shot': ?shot,
       'advance': ?advance,
+      'bowlingContext': ?bowlingContext,
     });
   }
 
@@ -1159,19 +1161,38 @@ class DesktopController extends ChangeNotifier {
           ? phoneSlots.single
           : activePlayer % 2;
       if (a.player != expectedSlot || matchEpoch < 0 || turnEpoch < 0) return;
-      final id = ++_padShot;
+      final deliveryId = a.deliveryId;
+      if (deliveryId == null ||
+          deliveryId < 0 ||
+          deliveryId > 9007199254740991 ||
+          a.matchEpoch != matchEpoch ||
+          a.matchPlayer != activePlayer ||
+          a.turnEpoch != turnEpoch ||
+          a.controllerSlot != a.player) {
+        return;
+      }
+      final context = <String, Object?>{
+        'phase': phase,
+        'mode': mode,
+        'player': activePlayer,
+        'matchEpoch': matchEpoch,
+        'turnEpoch': turnEpoch,
+        'ready': remoteBowlingState ? _tv!.bowlingReady : _localBowlingReady,
+      };
       if (a.action == 'bowlAdvance') {
         if (phase != 'result' || mode != 'pro') return;
         _sendPad(
           a.player,
           advance: {
-            'id': id,
+            'id': deliveryId,
+            'deliveryId': deliveryId,
             'player': activePlayer,
             'matchEpoch': matchEpoch,
             'turnEpoch': turnEpoch,
             'controllerSlot': a.player,
             'source': 'phone',
           },
+          bowlingContext: context,
         );
         return;
       }
@@ -1187,8 +1208,8 @@ class DesktopController extends ChangeNotifier {
       _sendPad(
         a.player,
         shot: {
-          'id': id,
-          'deliveryId': id,
+          'id': deliveryId,
+          'deliveryId': deliveryId,
           'player': activePlayer,
           'matchEpoch': matchEpoch,
           'turnEpoch': turnEpoch,
@@ -1202,6 +1223,7 @@ class DesktopController extends ChangeNotifier {
           'age': age,
           'net': a.netMs,
         },
+        bowlingContext: context,
       );
       return;
     }

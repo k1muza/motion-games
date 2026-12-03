@@ -848,19 +848,41 @@ class DisplayServer extends ChangeNotifier {
       'p2': ?second,
       'game': game,
       'revision': revision,
+      if (game == 'bowling') ...{
+        if (p['controllerMode'] is String)
+          'controllerMode': p['controllerMode'],
+        if (p['controllerSlot'] is int) 'controllerSlot': p['controllerSlot'],
+        if (p['padSlot'] is int) 'padSlot': p['padSlot'],
+        if (p['bowling'] is Map) 'bowling': p['bowling'],
+      },
     };
     final p2Shot = p2?['shot'];
+    final p2Advance = p2?['advance'];
     _send({
       ..._latest,
       if (shot is Map && live)
-        'shot': {...Map<String, dynamic>.from(shot), 'id': ++_id},
+        'shot': game == 'bowling'
+            ? Map<String, dynamic>.from(shot)
+            : {...Map<String, dynamic>.from(shot), 'id': ++_id},
+      if (p['advance'] is Map && live)
+        'advance': game == 'bowling'
+            ? Map<String, dynamic>.from(p['advance'] as Map)
+            : {...Map<String, dynamic>.from(p['advance'] as Map), 'id': ++_id},
       if (second != null)
         'p2': {
           ...second,
           if (p2Shot is Map &&
               second['tracked'] == true &&
               second['calibrated'] == true)
-            'shot': {...Map<String, dynamic>.from(p2Shot), 'id': ++_id},
+            'shot': game == 'bowling'
+                ? Map<String, dynamic>.from(p2Shot)
+                : {...Map<String, dynamic>.from(p2Shot), 'id': ++_id},
+          if (p2Advance is Map &&
+              second['tracked'] == true &&
+              second['calibrated'] == true)
+            'advance': game == 'bowling'
+                ? Map<String, dynamic>.from(p2Advance)
+                : {...Map<String, dynamic>.from(p2Advance), 'id': ++_id},
         },
     });
   }
@@ -876,6 +898,9 @@ class DisplayServer extends ChangeNotifier {
       'guard': tracked && calibrated && p['guard'] == true,
       if (move is String) 'move': move,
       if (p['pad'] == true) 'pad': true,
+      if (p['padSlot'] is int) 'padSlot': p['padSlot'],
+      if (p['controllerSlot'] is int) 'controllerSlot': p['controllerSlot'],
+      if (p['bowling'] is Map) 'bowling': p['bowling'],
     };
   }
 

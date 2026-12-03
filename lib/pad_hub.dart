@@ -17,14 +17,27 @@ class PadAction {
   /// Half the phone's measured round trip, in milliseconds (0 until measured).
   final int netMs;
   final double? estimatedReleaseAgeMs;
+  final int? matchEpoch;
+  final int? matchPlayer;
+  final int? turnEpoch;
+  final int? deliveryId;
+  final int? controllerSlot;
   const PadAction(
     this.player,
     this.action,
     this.power,
     this.netMs, {
     this.estimatedReleaseAgeMs,
+    this.matchEpoch,
+    this.matchPlayer,
+    this.turnEpoch,
+    this.deliveryId,
+    this.controllerSlot,
   });
 }
+
+int? _safeInteger(Object? value) =>
+    value is int && value.abs() <= 9007199254740991 ? value : null;
 
 /// One phone controller slot. Movement and guard are held while the button is held.
 class PadSlot {
@@ -213,6 +226,11 @@ class PadHub extends ChangeNotifier {
         final releaseAge = m['releaseAgeMs'] is num
             ? (m['releaseAgeMs'] as num).toDouble().clamp(0, 2000).toDouble()
             : null;
+        final matchEpoch = _safeInteger(m['matchEpoch']);
+        final matchPlayer = _safeInteger(m['player']);
+        final turnEpoch = _safeInteger(m['turnEpoch']);
+        final deliveryId = _safeInteger(m['deliveryId']);
+        final controllerSlot = _safeInteger(m['controllerSlot']);
         onAction?.call(
           PadAction(
             slot.player,
@@ -220,6 +238,11 @@ class PadHub extends ChangeNotifier {
             power,
             ((slot.rtt ?? 0) / 2).round().clamp(0, maxNetMs),
             estimatedReleaseAgeMs: releaseAge,
+            matchEpoch: matchEpoch,
+            matchPlayer: matchPlayer,
+            turnEpoch: turnEpoch,
+            deliveryId: deliveryId,
+            controllerSlot: controllerSlot,
           ),
         );
     }

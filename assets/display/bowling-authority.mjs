@@ -24,8 +24,11 @@ export function isAuthorizedBowlingAction({
   expectedPhase,
 }) {
   if (!packetSource?.tracked || !packetSource.calibrated || !action || phase !== expectedPhase) return false;
-  if (Number(action.matchEpoch) !== matchEpoch || Number(action.player) !== player ||
-      Number(action.turnEpoch) !== turnEpoch || !Number.isSafeInteger(Number(action.deliveryId))) return false;
+  if (!Number.isSafeInteger(action.matchEpoch) || action.matchEpoch !== matchEpoch ||
+      !Number.isSafeInteger(action.player) || action.player !== player ||
+      !Number.isSafeInteger(action.turnEpoch) || action.turnEpoch !== turnEpoch ||
+      !Number.isSafeInteger(action.deliveryId) || action.deliveryId < 0 ||
+      action.id !== action.deliveryId) return false;
   if (packetSource.pad) {
     const sourceSlot = Number.isInteger(packetSource.controllerSlot)
       ? packetSource.controllerSlot
@@ -35,6 +38,29 @@ export function isAuthorizedBowlingAction({
       Number(action.controllerSlot) === sourceSlot;
   }
   return expectedPhase === 'aim' && mode === 'camera' && action.source === 'camera';
+}
+
+/** Validate a phone action against the current host context without changing its origin identity. */
+export function authorizePhoneBowlingAction(action, {
+  context,
+  slot,
+  expectedSlot,
+  kind,
+}) {
+  if (!action || !context || slot !== expectedSlot || action.controllerSlot !== slot ||
+      !Number.isSafeInteger(action.matchEpoch) || !Number.isSafeInteger(action.player) ||
+      !Number.isSafeInteger(action.turnEpoch) || !Number.isSafeInteger(action.deliveryId) ||
+      action.deliveryId < 0 || action.id !== action.deliveryId ||
+      action.matchEpoch !== context.matchEpoch || action.player !== context.player ||
+      action.turnEpoch !== context.turnEpoch) return null;
+  if (kind === 'shot') {
+    if (context.phase !== 'aim' || context.ready !== true) return null;
+  } else if (kind === 'advance') {
+    if (context.phase !== 'result' || context.mode !== 'pro') return null;
+  } else {
+    return null;
+  }
+  return {...action, source: 'phone', controllerSlot: slot};
 }
 
 /** One delivery or result advance can be accepted for a player in a turn epoch. */

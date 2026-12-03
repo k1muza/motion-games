@@ -206,6 +206,10 @@ export class BowlingMotionRecognizer {
     this.handedness = value === 'left' ? 'left' : 'right';
   }
 
+  get gestureInProgress() {
+    return this._gesture != null;
+  }
+
   /** Apply game phase updates. A new aim epoch is the only automatic re-arm signal. */
   setGameContext({ready = false, epoch = null, mode = this.profileName} = {}) {
     const wasReady = this.gameReady;

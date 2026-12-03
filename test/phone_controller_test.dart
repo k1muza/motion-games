@@ -238,6 +238,40 @@ void main() {
     );
 
     test(
+      'bowling actions preserve their originating match, player, turn and delivery identity',
+      () async {
+        final (ws, r) = await join(1);
+        await next(r);
+        ws.add(
+          jsonEncode({
+            'type': 'action',
+            'action': 'bowlAdvance',
+            'id': 9001,
+            'deliveryId': 9001,
+            'matchEpoch': 42,
+            'player': 3,
+            'turnEpoch': 17,
+            'controllerSlot': 1,
+          }),
+        );
+        await until(() => actions.isNotEmpty);
+        final action = actions.single;
+        expect(action.action, 'bowlAdvance');
+        expect(
+          action.player,
+          1,
+          reason: 'the phone socket slot remains separate from match player',
+        );
+        expect(action.matchEpoch, 42);
+        expect(action.matchPlayer, 3);
+        expect(action.turnEpoch, 17);
+        expect(action.deliveryId, 9001);
+        expect(action.controllerSlot, 1);
+        await ws.close();
+      },
+    );
+
+    test(
       'oversized messages, tap floods and implausible delays are not trusted',
       () async {
         final (ws, r) = await join(1);
@@ -378,6 +412,65 @@ void main() {
         'guard': false,
       });
     });
+
+    test(
+      'bowling relay preserves phone source slots and match-bound delivery identities',
+      () {
+        final received = <Map<String, dynamic>>[];
+        final server = attached(received)..selectGame('bowling');
+        final shot = {
+          'id': 7001,
+          'deliveryId': 7001,
+          'matchEpoch': 88,
+          'player': 0,
+          'turnEpoch': 12,
+          'controllerSlot': 0,
+          'source': 'phone',
+        };
+        final advance = {
+          'id': 7002,
+          'deliveryId': 7002,
+          'matchEpoch': 88,
+          'player': 1,
+          'turnEpoch': 13,
+          'controllerSlot': 1,
+          'source': 'phone',
+        };
+        server.relayMotion({
+          'tracked': true,
+          'calibrated': true,
+          'x': 0,
+          'pad': true,
+          'padSlot': 0,
+          'controllerSlot': 0,
+          'controllerMode': 'separate',
+          'bowling': {'motion': 1, 'armed': 1, 'progress': .4},
+          'shot': shot,
+          'p2': {
+            'tracked': true,
+            'calibrated': true,
+            'pad': true,
+            'padSlot': 1,
+            'controllerSlot': 1,
+            'bowling': {'motion': 0},
+            'advance': advance,
+          },
+        });
+        final packet = received.last;
+        expect(packet['controllerMode'], 'separate');
+        expect(packet['controllerSlot'], 0);
+        expect(packet['padSlot'], 0);
+        expect(packet['bowling'], {'motion': 1, 'armed': 1, 'progress': .4});
+        expect(
+          packet['shot'],
+          shot,
+          reason: 'TV relay must not replace a bowling delivery ID',
+        );
+        expect((packet['p2'] as Map)['controllerSlot'], 1);
+        expect((packet['p2'] as Map)['bowling'], {'motion': 0});
+        expect((packet['p2'] as Map)['advance'], advance);
+      },
+    );
 
     test(
       'the TV loads Smash Tennis from Player 2\'s end and receives match snapshots',

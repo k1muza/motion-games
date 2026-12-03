@@ -155,6 +155,7 @@ export class BowlingMotionLab {
   }
 
   close() {
+    if (this.recording) this.stopRecording();
     this.root.hidden = true;
     this.onClose?.();
   }
@@ -220,7 +221,7 @@ export class BowlingMotionLab {
     if (this.recording) this.recording.events.push({type: 'interrupt', reason, count});
   }
 
-  captureSample(sample, arrivalMs = performance.now()) {
+  captureSample(sample, arrivalMs = performance.now(), recognizer = this.recognizer) {
     if (!sample || !Number.isFinite(sample.timestampNs)) return;
     if (this.root.hidden && !this.recording && !this.calibrating) return;
     const entry = {...sample};
@@ -230,19 +231,19 @@ export class BowlingMotionLab {
       entry.arrivalOffsetMs = arrivalMs - (this.recordingStartMs ?? arrivalMs);
       this.recording.events.push({type: 'sample', sample: entry});
       this.recording.sampleCount++;
-      if (this.recognizer.acceptances > this.recording.liveAcceptanceCount) {
-        const {power, position, angle, spin} = this.recognizer.lastAction;
+      if (recognizer.acceptances > this.recording.liveAcceptanceCount) {
+        const {power, position, angle, spin} = recognizer.lastAction;
         this.recording.liveDeliveries.push({power, position, angle, spin});
-        this.recording.liveAcceptanceCount = this.recognizer.acceptances;
+        this.recording.liveAcceptanceCount = recognizer.acceptances;
       }
       if (this.recording.sampleCount >= 60000) this.stopRecording('Stopped at the 60,000 sample safety limit.');
     }
     if (this.root.hidden || arrivalMs - this.lastRender < 80) return;
-    const snapshot = this.recognizer.snapshot(arrivalMs);
+    const snapshot = recognizer.snapshot(arrivalMs);
     if (sample.sensor === 'gyroscope' || sample.sensor === 'linearAcceleration' || sample.sensor === 'accelerometer') {
-      const gyro = this.recognizer._latestGyro;
-      const linear = this.recognizer._latestLinearAcceleration;
-      const velocity = this.recognizer._velocity;
+      const gyro = recognizer._latestGyro;
+      const linear = recognizer._latestLinearAcceleration;
+      const velocity = recognizer._velocity;
       this.trace.push({
         gyro: vectorMagnitude(gyro),
         acceleration: vectorMagnitude(linear),
@@ -254,7 +255,7 @@ export class BowlingMotionLab {
     this._render(snapshot);
     if (snapshot.acceptanceCount > this.lastAcceptanceCount) {
       this.lastAcceptanceCount = snapshot.acceptanceCount;
-      const action = this.recognizer.lastAction;
+      const action = recognizer.lastAction;
       this._log(`Accepted · power ${norm(action?.power)} · speed ${norm(action?.peakLinearSpeed)} m/s · latency ${norm(action?.recognitionLatencyMs)} ms.`);
     }
     if (snapshot.rejectionCount > this.lastRejectionCount) {

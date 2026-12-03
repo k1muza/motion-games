@@ -5,7 +5,7 @@ import test from 'node:test';
 import {BowlingMotionRecognizer} from '../assets/display/bowling-motion-recognizer.mjs';
 import {bowlingMotionProfiles} from '../assets/display/bowling-motion-recognizer.mjs';
 import {replayMotionClip} from '../assets/display/bowling-motion-lab.mjs';
-import {selectBowlingController,isAuthorizedBowlingAction,acceptBowlingTurnOnce} from '../assets/display/bowling-authority.mjs';
+import {selectBowlingController,isAuthorizedBowlingAction,authorizePhoneBowlingAction,acceptBowlingTurnOnce} from '../assets/display/bowling-authority.mjs';
 
 const root = new URL('../', import.meta.url);
 const page = await readFile(new URL('assets/display/pad.html', root), 'utf8');
@@ -133,7 +133,7 @@ test('the paired page keeps the existing controller route and loads the shared r
   assert.ok(script);
   assert.match(page, /Keep hold of the phone\. Use a comfortable, controlled movement\./);
   assert.match(script, /Controller\.motion\.onBatch\(onMotionBatch\)/);
-  assert.match(script, /bowlingMotion\.interrupt\('dropped_samples'/);
+  assert.match(script, /recognizer\.interrupt\('dropped_samples'/);
   assert.match(script, /new BowlingMotionLab/);
   assert.doesNotMatch(page, /\/controller\/bowling-motion/);
   assert.match(labSource, /new BowlingMotionRecognizer\(\)/);
@@ -159,7 +159,7 @@ test('bowling authority selects shared/separate controllers and rejects stale or
   assert.equal(selectBowlingController(separate,1).source,p2);
   const shared={...p1,p2,controllerMode:'shared',controllerSlot:1};
   assert.equal(selectBowlingController(shared,0).source,p2);
-  const action={source:'phone',controllerSlot:1,deliveryId:10,matchEpoch:4,player:1,turnEpoch:12};
+  const action={id:10,source:'phone',controllerSlot:1,deliveryId:10,matchEpoch:4,player:1,turnEpoch:12};
   const valid={packetSource:p2,action,mode:'separate',controllerSlot:-1,player:1,matchEpoch:4,turnEpoch:12,phase:'aim',expectedPhase:'aim'};
   assert.equal(isAuthorizedBowlingAction(valid),true);
   assert.equal(isAuthorizedBowlingAction({...valid,packetSource:p1}),false);
@@ -174,6 +174,17 @@ test('bowling authority selects shared/separate controllers and rejects stale or
   assert.equal(acceptBowlingTurnOnce(ledger,turn),true);
   assert.equal(acceptBowlingTurnOnce(ledger,turn),false);
   assert.equal(acceptBowlingTurnOnce(ledger,{...turn,turnEpoch:13}),true);
+});
+
+test('host authorizes phone commands against their original context and supplies the Pro delivery alias', () => {
+  const context={phase:'result',mode:'pro',player:2,matchEpoch:91,turnEpoch:34,ready:false};
+  const advance={id:504,deliveryId:504,matchEpoch:91,player:2,turnEpoch:34,controllerSlot:1};
+  const authorized=authorizePhoneBowlingAction(advance,{context,slot:1,expectedSlot:1,kind:'advance'});
+  assert.deepEqual(authorized,{...advance,source:'phone'});
+  assert.equal(authorizePhoneBowlingAction({...advance,deliveryId:undefined},{context,slot:1,expectedSlot:1,kind:'advance'}),null);
+  assert.equal(authorizePhoneBowlingAction({...advance,turnEpoch:33},{context,slot:1,expectedSlot:1,kind:'advance'}),null);
+  assert.equal(authorizePhoneBowlingAction(advance,{context,slot:1,expectedSlot:0,kind:'advance'}),null);
+  assert.equal(authorizePhoneBowlingAction(advance,{context:{...context,phase:'aim'},slot:1,expectedSlot:1,kind:'advance'}),null);
 });
 
 test('calibration auto-readies child and family modes but leaves Pro manual', () => {

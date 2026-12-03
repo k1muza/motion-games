@@ -2,6 +2,7 @@
 // the shared display core, and talks to the Flutter shell over the WebView2 message channel.
 // Pose inference runs here, frame-synchronously, or in pose_worker.js (see pose_pipeline.js).
 import {createDisplay} from '/display-core.js';
+import {authorizePhoneBowlingAction} from '/bowling-authority.mjs';
 
 const $ = id => document.getElementById(id);
 const body = document.body, frame = $('game'), video = $('video'), canvas = $('skeleton'), ctx = canvas.getContext('2d');
@@ -203,8 +204,21 @@ function onPad(m) {
     };
   }
   if (!game || view !== 'play' || !padPlayers[i]) return;
-  const shot = m.shot && typeof m.shot === 'object' ? m.shot : null;
-  const advance = m.advance && typeof m.advance === 'object' ? m.advance : null;
+  let shot = m.shot && typeof m.shot === 'object' ? m.shot : null;
+  let advance = m.advance && typeof m.advance === 'object' ? m.advance : null;
+  if (game === 'bowling' && (shot || advance)) {
+    const context = m.bowlingContext || bowlingState;
+    const phoneCount = padPlayers.filter(Boolean).length;
+    const expectedSlot = phoneCount > 1
+      ? Number(context?.player) % 2
+      : phoneCount === 1 ? padPlayers.findIndex(Boolean) : -1;
+    shot = shot && authorizePhoneBowlingAction(shot, {
+      context, slot: i, expectedSlot, kind: 'shot',
+    });
+    advance = advance && authorizePhoneBowlingAction(advance, {
+      context, slot: i, expectedSlot, kind: 'advance',
+    });
+  }
   sendMotion(i === 0 ? {shot, advance} : {shot2: shot, advance2: advance});
 }
 

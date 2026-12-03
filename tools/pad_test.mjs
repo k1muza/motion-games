@@ -32,9 +32,19 @@ let failed=false;
 const check=async(name,fn)=>{try{await fn();console.log('ok   '+name)}catch(e){failed=true;console.log('FAIL '+name+'\n     '+e.message.split('\n').join('\n     '))}};
 
 // One phone: a page with the socket answered by this test.
-async function phone(player,state,{landscape=false}={}){
+async function phone(player,state,{landscape=false,nativeMotion=false}={}){
  const ctx=await browser.newContext({viewport:landscape?{width:844,height:390}:{width:390,height:844},hasTouch:true,isMobile:true});
  const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ if(nativeMotion)await page.addInitScript(()=>{
+  window.__nativeRequests=[];
+  window.ControllerNative={postMessage(raw){
+   const request=JSON.parse(raw);window.__nativeRequests.push(request.method);
+   const value=request.method==='capabilities.get'
+    ?{native:true,platform:'android',bridgeVersion:1,sensors:{gyroscope:true,orientation:true,linearAcceleration:true,accelerometer:true}}
+    :request.method==='motion.start'?{activeSensors:['gyroscope','orientation','linearAcceleration','accelerometer']}:true;
+   setTimeout(()=>window.__ControllerBridge?.receive({id:request.id,ok:true,value}),0);
+  }};
+ });
  const got=[];let socket=null,url='';
  await page.routeWebSocket(/\/pad-stream/,ws=>{socket=ws;url=ws.url();ws.onMessage(m=>got.push(JSON.parse(m)));ws.send(JSON.stringify({type:'state',player,...state}))});
  await page.goto(base+'/pad?k=TOKEN'+player);
@@ -45,6 +55,32 @@ async function phone(player,state,{landscape=false}={}){
 }
 const press=async(page,text)=>{const b=page.locator('button.key',{hasText:text}).first();const box=await b.boundingBox();await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();return async()=>page.mouse.up()};
 const until=(fn)=>new Promise((res,rej)=>{const t0=Date.now();const loop=()=>{try{if(fn())return res()}catch{}if(Date.now()-t0>2000)return rej(Error('timed out'));setTimeout(loop,10)};loop()});
+const deliverSensors=async(page,samples)=>page.evaluate(samples=>window.__ControllerBridge.receive({type:'motion.sample',payload:{samples,droppedSamples:0,bridgeAgeUs:0}}),samples);
+const steadyCalibration=()=>{
+ const samples=[];
+ for(let i=0;i<40;i++){
+  const timestampNs=1_000_000_000+i*10_000_000;
+  samples.push({sensor:'orientation',timestampNs,x:0,y:0,z:0,w:1});
+  samples.push({sensor:'accelerometer',timestampNs,x:0,y:0,z:9.80665});
+  samples.push({sensor:'linearAcceleration',timestampNs,x:0,y:0,z:0});
+  samples.push({sensor:'gyroscope',timestampNs,x:.01,y:-.02,z:.005});
+ }
+ return samples;
+};
+const steadyFrame=timestampNs=>[
+ {sensor:'orientation',timestampNs,x:0,y:0,z:0,w:1},
+ {sensor:'accelerometer',timestampNs,x:0,y:0,z:9.80665},
+ {sensor:'linearAcceleration',timestampNs,x:0,y:0,z:0},
+ {sensor:'gyroscope',timestampNs,x:.01,y:-.02,z:.005},
+];
+const calibratePhone=async page=>{
+ await page.locator('#motionCalibrate').click();
+ const samples=steadyCalibration();
+ await deliverSensors(page,samples.slice(0,30*4));
+ await new Promise(r=>setTimeout(r,1070));
+ await deliverSensors(page,samples.slice(30*4));
+ await new Promise(r=>setTimeout(r,250));
+};
 
 try{
  const both=[true,true];
@@ -108,7 +144,7 @@ try{
  });
  await check('Sunset Strike in a browser: bowling sliders and BOWL, never the Little Knights buttons',async()=>{
   // Regression: without motion sensors, bowling fell through to ADVANCE / BACK / SHIELD / ATTACK.
-  const p=await phone(1,{game:'bowling',title:'Sunset Strike',playing:true,inUse:[true,false],screens:['computer','computer'],bowlingControllerMode:'shared',bowlingControllerSlot:0,bowlingPlayer:0,bowlingMode:'little',bowlingPhase:'aim',bowlingReady:true});
+  const p=await phone(1,{game:'bowling',title:'Sunset Strike',playing:true,inUse:[true,false],screens:['computer','computer'],bowlingControllerMode:'shared',bowlingControllerSlot:0,bowlingPlayer:0,bowlingMode:'little',bowlingPhase:'aim',bowlingReady:true,bowlingEpoch:5001,bowlingMatchEpoch:5,bowlingTurnEpoch:1});
   assert.equal(await p.page.locator('button.key').count(),1);
   assert.equal(await p.page.locator('button.key',{hasText:'ATTACK'}).count(),0);
   assert.equal(await p.page.locator('.bowl-slider').count(),4);
@@ -122,6 +158,10 @@ try{
   assert.equal(p.last('action').action,'swing');
   assert.equal(p.last('action').power,.9);
   assert.equal(p.last('action').bowling.x,-.2);
+  assert.equal(p.last('action').matchEpoch,5);
+  assert.equal(p.last('action').player,0);
+  assert.equal(p.last('action').turnEpoch,1);
+  assert.equal(p.last('action').deliveryId,p.last('action').id);
   await p.page.screenshot({path:path.join(shots,'pad-bowling.png')});
   // Switching to another game rebuilds the controller.
   p.send({type:'state',player:1,game:'fight',title:'Little Knights',playing:false,inUse:[true,false],screens:['computer','computer']});
@@ -131,16 +171,66 @@ try{
   await p.ctx.close();
  });
  await check('bowling Pro result has a separate Continue action; inactive phone has no controls',async()=>{
-  const p=await phone(1,{game:'bowling',title:'Sunset Strike',playing:true,inUse:[true,false],bowlingControllerMode:'shared',bowlingControllerSlot:0,bowlingPlayer:0,bowlingMode:'pro',bowlingPhase:'result',bowlingReady:false});
+  const p=await phone(1,{game:'bowling',title:'Sunset Strike',playing:true,inUse:[true,false],bowlingControllerMode:'shared',bowlingControllerSlot:0,bowlingPlayer:0,bowlingMode:'pro',bowlingPhase:'result',bowlingReady:false,bowlingEpoch:5001,bowlingMatchEpoch:5,bowlingTurnEpoch:1});
   assert.equal(await p.page.locator('button.key').count(),1);
   assert.match(await p.page.locator('button.key').first().textContent(),/CONTINUE/);
   const up=await press(p.page,'CONTINUE');await up();
   await until(()=>p.last('action')?.action==='bowlAdvance');
+  assert.equal(p.last('action').deliveryId,p.last('action').id);
   await p.ctx.close();
   const inactive=await phone(2,{game:'bowling',title:'Sunset Strike',playing:true,inUse:[true,true],bowlingControllerMode:'separate',bowlingControllerSlot:-1,bowlingPlayer:0,bowlingMode:'family',bowlingPhase:'aim',bowlingReady:true});
   assert.equal(await inactive.page.locator('button.key').count(),0);
   assert.match(await inactive.page.locator('#note').textContent(),/active bowler/);
   await inactive.ctx.close();
+ });
+ await check('two assigned motion phones keep calibration and sensor sessions across consecutive turns',async()=>{
+  const common={game:'bowling',title:'Sunset Strike',playing:true,inUse:[true,true],screens:['computer','computer'],bowlingControllerMode:'separate',bowlingControllerSlot:-1,bowlingPlayer:0,bowlingMode:'family',bowlingPhase:'aim',bowlingReady:true,bowlingEpoch:8001,bowlingMatchEpoch:8,bowlingTurnEpoch:1};
+  const p1=await phone(1,common,{nativeMotion:true}),p2=await phone(2,common,{nativeMotion:true});
+  await Promise.all([p1.page.waitForFunction(()=>!document.getElementById('motionPanel').hidden),p2.page.waitForFunction(()=>!document.getElementById('motionPanel').hidden)]);
+  for(const p of [p1,p2]){
+   await p.page.locator('#motionStart').click();
+   await p.page.waitForFunction(()=>window.__nativeRequests.filter(m=>m==='motion.start').length===1);
+   await p.page.waitForFunction(()=>document.getElementById('motionStart').textContent.includes('Stop motion controls'));
+   await calibratePhone(p.page);
+  }
+  await p2.page.waitForFunction(()=>document.getElementById('motionStatus').textContent.includes('Calibration is kept'),null,{timeout:5000});
+  const stateFor=(activePlayer,turnEpoch)=>({...common,bowlingPlayer:activePlayer,bowlingTurnEpoch:turnEpoch,bowlingEpoch:8000+turnEpoch});
+  p1.send({type:'state',player:1,...stateFor(1,2)});p2.send({type:'state',player:2,...stateFor(1,2)});
+  await new Promise(r=>setTimeout(r,150));
+  await p1.page.waitForFunction(()=>document.getElementById('motionStatus').textContent.includes('Calibration is kept'),null,{timeout:5000});
+  p1.got.length=0;p2.got.length=0;
+  await deliverSensors(p1.page,steadyFrame(1_400_000_000));
+  await deliverSensors(p2.page,steadyFrame(1_400_000_000));
+  await until(()=>p2.last('bowling')?.state?.motion===1);
+  await new Promise(r=>setTimeout(r,80));
+  assert.equal(p1.last('bowling'),undefined,'inactive phone cannot send live aim telemetry');
+  assert.equal(p1.last('action'),undefined,'inactive phone cannot send a shot');
+
+  p1.send({type:'state',player:1,...stateFor(0,3)});p2.send({type:'state',player:2,...stateFor(0,3)});
+  await p2.page.waitForFunction(()=>document.getElementById('motionStatus').textContent.includes('Calibration is kept'));
+  p1.got.length=0;p2.got.length=0;
+  await deliverSensors(p1.page,steadyFrame(1_410_000_000));
+  await deliverSensors(p2.page,steadyFrame(1_410_000_000));
+  await until(()=>p1.last('bowling')?.state?.motion===1);
+  await new Promise(r=>setTimeout(r,80));
+  assert.equal(p2.last('bowling'),undefined,'the other inactive phone stays out of gameplay');
+  p1.got.length=0;
+  await p1.page.locator('#motionLab').click();
+  await p1.page.waitForFunction(()=>!document.getElementById('motionLabPanel').hidden);
+  await deliverSensors(p1.page,steadyFrame(1_420_000_000));
+  await new Promise(r=>setTimeout(r,80));
+  assert.equal(p1.last('bowling'),undefined,'Motion Lab samples cannot publish live aim telemetry');
+  assert.equal(p1.last('action'),undefined,'Motion Lab samples cannot publish a game delivery');
+  await p1.page.locator('#labClose').click();
+  await p1.page.waitForFunction(()=>document.getElementById('motionLabPanel').hidden);
+  await deliverSensors(p1.page,steadyFrame(1_430_000_000));
+  await until(()=>p1.last('bowling')?.state?.motion===1);
+  for(const p of [p1,p2]){
+   assert.equal(await p.page.evaluate(()=>window.__nativeRequests.filter(m=>m==='motion.start').length),1);
+   assert.equal(await p.page.evaluate(()=>window.__nativeRequests.filter(m=>m==='motion.stop').length),0);
+   assert.deepEqual(p.errors,[]);
+  }
+  await p1.ctx.close();await p2.ctx.close();
  });
  await check('another phone taking over disables this one',async()=>{
   const p=await phone(2,{game:'tennis',title:'Smash Tennis',playing:true,inUse:both});

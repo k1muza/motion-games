@@ -26,9 +26,13 @@ Repeated identical readiness, profile, and epoch messages are no-ops. A successf
 
 Calibration requires fresh gyroscope, orientation, and acceleration streams with minimum counts and duration. Gyroscope bias, orientation spread, linear-acceleration bias/noise, and raw-acceleration gravity stability are checked before readiness. The phone reports a specific retry message when a required sensor is missing or the hold is not still. During play, queue, native batch, and bridge ages are summed; samples over 150 ms are rejected, and per-sensor gaps or missing orientation/acceleration interrupt the active candidate. Rejection and interruption release temporary aim locks and rebase the controls to the locked aim.
 
+Controller assignment, sensor session, calibration, active-player authorization, and gesture readiness are separate states. An assigned inactive phone keeps its sensor session and calibration while its gameplay controls remain gated. Only an actual sensor interruption/stop or a meaningful calibration failure requires recalibration. Calibration is not cleared by ordinary turn changes.
+
 ### Authority, replay, and latency
 
-The action protocol carries match epoch, active match player, turn epoch, controller slot, and delivery ID. Desktop validates the assigned controller: one phone can be shared across match players, while two phones are assigned by active seat. The display host forwards Player 2 actions in the nested packet, and the bowling game checks the host-stamped identity and accepts at most one delivery for each player/turn key. A Pro result advance is a separately validated action.
+The action protocol carries match epoch, originating match player, turn epoch, controller slot, and unique delivery ID from gesture recognition through Companion, desktop, TV relay, and game. The action's `id` and `deliveryId` must match. Desktop and the display host validate the original context against the active match state and assigned phone; they do not stamp stale commands with a newer turn. The bowling game checks the identity again and deduplicates delivery and Pro-advance IDs. A Pro result advance is a separately validated action and retains its delivery identity.
+
+The Motion Lab uses a separate recognizer instance. While the lab is open, samples go to lab recording/replay and bowling aim, readiness, and delivery telemetry are suppressed. Closing the lab saves any recording in progress before gameplay resumes. Lab experimentation must not alter the live recognizer or game state.
 
 New Motion Lab clips are version 2 event streams. They retain calibration, the recognizer seed, ordered samples, context changes, manual arm/disarm, dropped batches, and interruptions. Replay uses the same recognizer, compares its result to the live outcome, and requires the exact expected delivery count. Version 1 clips remain importable as legacy recordings but cannot prove equivalence because they did not save the event sequence. Normal gameplay skips lab snapshots and sorting while the lab is closed; open diagnostics render at most every 80 ms.
 
@@ -84,14 +88,17 @@ Record a labeled clip, stop it, replay it using Little Bowlers, Family Arcade, a
 
 ### Physical-phone capture workflow
 
-1. Start a bowling match with the Companion phone assigned to the player, select **Motion**, and open **Motion lab**.
-2. Start sensors and hold the phone still in a comfortable bowling grip; run the lab calibration.
-3. Select one label and record only that movement. Keep hold of the phone; use a small, comfortable motion.
-4. Stop the clip, replay it at each profile, and export the recording JSON.
-5. Transfer the JSON into `tools/bowling_motion_recordings/` and preserve the player/device/profile notes alongside it. Do not combine unlabeled movements into one clip.
-6. Repeat the acceptance matrix below with multiple adults and children, both hands, and more than one phone before changing thresholds.
+For a practical Pixel 7 Pro session, keep the phone paired and the sensors running while collecting a batch. Calibrate once in the first comfortable holding posture; do not recalibrate between clips unless the sensor session is interrupted or the grip changes enough to fail the stillness checks. For each clip, choose the label, perform one movement, stop/save it, then immediately choose the next label. Export the local dataset once at the end of a batch instead of sharing every clip separately. The ordered clip labels and event streams remain separate in that dataset for deterministic replay.
 
-No physical recordings are checked in yet. The test suite must not present synthetic traces as phone data.
+Record a short batch for each combination of hand and comfortable orientation (at least portrait and landscape), using the person's natural bowling grip. Include left-handed and right-handed movements. Keep clip notes to device/build, Android version, handedness, orientation, grip/hold description, label, and expected accept/reject; use adult/child group only, with no names or identifying details. Make a note when the holding frame starts to drift or the phone rotates in the grip.
+
+Capture these labels in separate clips: gentle underarm swings, normal swings, backswing with meaningful translation followed by delivery, wrist flicks, grip adjustments, stationary holding, interrupted gestures (including sensor stop/resume), and positioning movements. Include small and large comfortable lane-positioning tilts. Repeat representative clips in both hands and orientations, and record several takes of each label before exporting. A set of dozens of clips should require one calibration and one dataset export per uninterrupted batch.
+
+After export, replay every clip at all three profiles, retain its expected outcome and device notes in `tools/bowling_motion_recordings/`, and compare calibrated holding-frame stability and signed movement axes across grips/orientations. Inspect gyro bias, orientation spread, acceleration noise, and drift before attributing a rejection to gesture thresholds. Do not raise thresholds until physical captures show which samples fail and why. No physical recordings are checked in yet; synthetic test traces are not phone data.
+
+### Little Bowlers positioning experiment
+
+Continuous tilt-to-move remains the production behavior. As an accessibility experiment, compare three, five, and seven stable lane zones with continuous positioning using the same Lab sessions. Measure time to select a starting position, overshoot/correction count, accidental movement during aiming, and child-reported ease across natural grips. Do not replace continuous positioning until physical sessions show a clear usability benefit.
 
 ## Validation plan and open questions
 
@@ -122,12 +129,14 @@ An IMU on the phone cannot distinguish two movements with identical phone trajec
 
 ## Validation results (2026-12-03)
 
-- `node --check` passed for the changed JavaScript modules; `node --test tools/bowling_motion.test.mjs tools/display_core_test.mjs`: 38 passed, including adversarial direction, sensor age, calibration, replay, aim rebase, and authority cases.
-- `tools/pad_test.mjs` in headless Edge: 9 browser-controller checks passed, including Pro result continuation and inactive-player control gating.
-- `flutter test --concurrency=1 --reporter=expanded`: 152 passed, 14 skipped, no failures. The secure HTTPS fixture skipped because OpenSSL is unavailable.
+- `node --test tools/bowling_motion.test.mjs tools/bowling-motion-lab.test.mjs tools/display_core_test.mjs`: 41 passed.
+- `tools/pad_test.mjs` in headless Edge: 10 browser checks passed, including two independent phone pages over consecutive player turns, retained calibration, and Motion Lab isolation.
+- `flutter test --concurrency=1 --reporter=expanded test/phone_controller_test.dart test/desktop_phone_test.dart`: 19 passed, including phone identity parsing, TV relay preservation, and desktop Pro advance validation.
+- `tools/bowling_controller_integration.mjs` in headless Edge exercises real Companion page messages, host authorization, and the embedded bowling game's message listener with touch and native motion bridge fixtures. It covers Ready/aim lock, Bowling, Result, Pro Continue, reset, next delivery, duplicates, reconnect, stale actions, and match restart.
+- Earlier full-suite run: `flutter test --concurrency=1 --reporter=expanded`: 152 passed, 14 skipped, no failures. The secure HTTPS fixture skipped because OpenSSL is unavailable.
 - `flutter build apk --debug`: succeeded; output is `build/app/outputs/flutter-apk/app-debug.apk`.
 - `flutter analyze`: 32 info-level lint findings, no errors or warnings; the command exits nonzero for those repository lints.
-- `adb devices -l` returned no connected devices. No Android runtime, Pixel 7 Pro, physical movement, share chooser, or sensor-timing validation was available. Use the capture workflow above before treating recognition targets as met.
+- `adb devices -l` returned no connected devices. No Android runtime, Pixel 7 Pro, physical movement, share chooser, holding-frame suitability, or sensor-timing validation was available. Synthetic browser fixtures validate integration only; they are not physical usability evidence. Use the capture workflow above before treating recognition targets as met.
 
 ## Research references
 
