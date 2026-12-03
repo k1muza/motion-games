@@ -19,100 +19,94 @@
 </main><script>
 'use strict';
 // BEGIN BOWLING PEAK DETECTOR
-const peakDot = (a,b) => a.reduce((s,x,i)=>s+x*b[i],0);
-const peakNorm = a => Math.hypot(...a);
-const peakUnit = a => a.map(x=>x/peakNorm(a));
-const peakCross = (a,b) => [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
-function peakRotate(q,v) {
-  const u=q.slice(0,3), t=peakCross(u,v).map(x=>2*x), c=peakCross(u,t);
-  return v.map((x,i)=>x+q[3]*t[i]+c[i]);
-}
+// Causal displacement-gated bowling detector; one release per arm.
+const peakNorm = v=>Math.hypot(...v);
+const peakDot = (a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
+const peakScale = (v,s)=>v.map(x=>x*s);
+const peakAdd = (a,b)=>a.map((x,i)=>x+b[i]);
+const peakCross = (a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+function peakRotate(v,q){const n=peakNorm(q),u=q.slice(0,3).map(x=>x/n),w=q[3]/n;const t=peakScale(peakCross(u,v),2);return peakAdd(peakAdd(v,peakScale(t,w)),peakCross(u,t));}
 class BowlingPeakDetector {
   constructor(options={}) {
-    this.config={backStart:2.5, backMin:3, forwardMin:3, filterTau:0.018,
-      reversalSpeed:0.5, minForwardSeconds:0.12, maxForwardSeconds:0.85,
-      peakDrop:0.05, confirmSeconds:0.016, maxBackSeconds:2,
-      maxOrientationAge:0.06, maxGyroGap:0.1, guardSeconds:0.12,
-      axisReacquireRatio:1.25, axisReacquireAlignment:0.75,...options};
-    this.arm();
+    this.config={filterTau:0.012,startSpeed:1.3,candidateEnd:0.25,backMinAngle:0.65,backMinSpeed:3.5,candidateTimeout:1.4,backTimeout:2,reversalSpeed:0.6,forwardMinAngle:0.25,forwardMinSpeed:3,peakDrop:0.05,confirmSeconds:0.016,forwardTimeout:0.85,maxOrientationAge:0.06,maxGyroGap:0.10,guardSeconds:0.12,...options};
+    this.arm(null);
   }
-  arm(readyNs=null) {
-    this.readyNs=readyNs===null?null:BigInt(readyNs); this.state='READY';
-    this.orientation=null;this.orientationNs=null;this.lastGyroNs=null;
-    this.filtered=null;this.axis=null;this.axisSum=null;this.backPeak=0;
-    this.peak=0;this.peakNs=null;this.dropStart=null;this.backNs=null;this.forwardNs=null;
-    this.transitions=[];
+  arm(readyCueTimestampNs=null) {
+    this.ready=readyCueTimestampNs==null?null:BigInt(readyCueTimestampNs);
+    this.origin=null;this.prev=null;this.orientation=null;this.ot=null;
+    this.f=[0,0,0];this.state='SEEK';this.axis=null;this.event=null;
+    this.backPeak=0;this.fp=0;this.transitions=[];
   }
-  trace(timestampNs,reason,details={}) {
-    if(this.transitions.length<64)this.transitions.push({timestampNs:timestampNs.toString(),state:this.state,reason,...details});
+  trace(stamp,reason,details={}) {
+    if(this.transitions.length<64)this.transitions.push({timestampNs:String(stamp),state:this.state,reason,...details});
   }
   diagnostics() {
-    return {state:this.state,backPeakRadS:this.backPeak,forwardPeakRadS:this.peak,transitions:this.transitions.slice()};
+    return {state:this.state,backPeakRadS:this.backPeak,forwardPeakRadS:this.fp,transitions:this.transitions.slice()};
   }
-  push(sample) {
-    const ts=BigInt(sample.timestampNs), cfg=this.config;
-    const seconds=(a,b)=>Number(a-b)/1e9;
-    if(sample.sensor==='orientation') {
-      const q=[sample.x,sample.y,sample.z,sample.w];
-      if(q.every(Number.isFinite)&&peakNorm(q)>0 && (this.orientationNs===null||ts>=this.orientationNs)) {
-        this.orientation=peakUnit(q);this.orientationNs=ts;
+  push(s) {
+    if(this.ready===null||this.state==='RELEASED'||this.state==='INVALID')return null;
+    const stamp=BigInt(s.timestampNs);
+    if(this.origin===null)this.origin=stamp;
+    const t=Number(stamp-this.origin)/1e9;
+    const v=[s.x,s.y,s.z];
+    if(!v.every(Number.isFinite))return null;
+    if(s.sensor==='orientation'){
+      const q=[...v,s.w];
+      if(q.every(Number.isFinite)&&peakNorm(q)>0.5&&(this.ot===null||t>=this.ot)){this.orientation=q;this.ot=t;}
+      return null;
+    }
+    if(s.sensor!=='gyroscope'||!this.orientation||t-this.ot>this.config.maxOrientationAge||t<this.ot)return null;
+    if(this.prev===null){this.prev=t;return null;}
+    const dt=t-this.prev;
+    if(dt<=0)return null;
+    this.prev=t;
+    const c=this.config;
+    if(dt>c.maxGyroGap){
+      if(this.state!=='SEEK'||this.axis){this.state='INVALID';this.trace(stamp,'gyro_gap',{gapSeconds:dt});return null;}
+      this.f=[0,0,0];return null;
+    }
+    const a=1-Math.exp(-dt/c.filterTau);
+    this.f=peakAdd(this.f,peakScale(peakAdd(peakRotate(v,this.orientation),peakScale(this.f,-1)),a));
+    if(Number(stamp-this.ready)/1e9<c.guardSeconds)return null;
+    const g=this.f,m=peakNorm(g);
+    if(this.state==='SEEK'){
+      if(!this.axis){
+        if(m<c.startSpeed)return null;
+        this.axis=peakScale(g,1/m);this.angle=0;this.peak=0;this.start=t;this.vec=[0,0,0];
+        this.trace(stamp,'candidate_started',{speedRadS:m,axis:this.axis.slice()});
+      }
+      if(peakDot(g,this.axis)<c.candidateEnd||t-this.start>c.candidateTimeout){
+        this.trace(stamp,'candidate_rejected',{angleRad:this.angle,peakRadS:this.peak});this.axis=null;return null;
+      }
+      this.vec=peakAdd(this.vec,peakScale(g,dt));this.axis=peakScale(this.vec,1/peakNorm(this.vec));
+      const p=peakDot(g,this.axis);this.angle+=p*dt;this.peak=Math.max(this.peak,p);
+      if(this.angle>=c.backMinAngle&&this.peak>=c.backMinSpeed){
+        this.state='BACK';this.backPeak=this.peak;this.backAngle=this.angle;this.backLock=t;
+        this.trace(stamp,'backswing_confirmed',{angleRad:this.angle,backPeakRadS:this.backPeak,axis:this.axis.slice()});
       }
       return null;
     }
-    if(sample.sensor!=='gyroscope'||this.state==='RELEASED'||this.state==='INVALID') return null;
-    if(this.readyNs!==null&&seconds(ts,this.readyNs)<cfg.guardSeconds)return null;
-    if(!this.orientation||ts<this.orientationNs||seconds(ts,this.orientationNs)>cfg.maxOrientationAge)return null;
-    if(this.lastGyroNs!==null&&ts<=this.lastGyroNs)return null;
-    const dt=this.lastGyroNs===null?0.008:seconds(ts,this.lastGyroNs);
-    if(dt>cfg.maxGyroGap) {
-      if(this.state!=='READY'){this.state='INVALID';this.trace(ts,'gyro_gap',{gapSeconds:dt});return null;}
-      this.filtered=null;
-    }
-    this.lastGyroNs=ts;
-    const raw=[sample.x,sample.y,sample.z];if(!raw.every(Number.isFinite))return null;
-    const world=peakRotate(this.orientation,raw);
-    const alpha=1-Math.exp(-dt/cfg.filterTau);
-    this.filtered=this.filtered?world.map((v,i)=>this.filtered[i]+alpha*(v-this.filtered[i])):world;
-    const g=this.filtered, speed=peakNorm(g);
-    if(this.state==='READY') {
-      if(speed>=cfg.backStart){this.axisSum=g.slice();this.axis=peakUnit(g);this.backPeak=speed;this.backNs=ts;this.state='BACKSWING';this.trace(ts,'initial_axis',{speedRadS:speed,axis:this.axis.slice()});}
-      return null;
-    }
-    let back=peakDot(g,this.axis);
-    if(this.state==='BACKSWING') {
-      if(seconds(ts,this.backNs)>cfg.maxBackSeconds){this.state='INVALID';this.trace(ts,'backswing_timeout');return null;}
-      // Initial motion may be grip/stance preparation. Reacquire only for a much
-      // stronger, off-axis excursion; an opposite movement on the same axis is
-      // a reversal, not a new backswing. Never reacquire after FORWARD begins.
-      if(speed>=Math.max(cfg.backMin,this.backPeak*cfg.axisReacquireRatio) &&
-          Math.abs(back)/speed<cfg.axisReacquireAlignment){
-        const previousAxis=this.axis.slice(),previousBackPeak=this.backPeak;
-        this.axisSum=g.slice();this.axis=peakUnit(g);this.backPeak=speed;back=speed;
-        this.trace(ts,'axis_reacquired',{previousAxis,axis:this.axis.slice(),previousBackPeakRadS:previousBackPeak,speedRadS:speed});
-      }
-      if(back>=cfg.backStart && back/speed>0.75){
-        this.axisSum=this.axisSum.map((v,i)=>v+g[i]*dt/0.008);this.axis=peakUnit(this.axisSum);back=peakDot(g,this.axis);
-      }
-      this.backPeak=Math.max(this.backPeak,back);
-      if(back<=-cfg.reversalSpeed && this.backPeak>=cfg.backMin){
-        this.state='FORWARD';this.forwardNs=ts;this.peak=-back;this.peakNs=ts;
-        this.trace(ts,'reversal',{backPeakRadS:this.backPeak});
+    if(this.state==='BACK'){
+      if(t-this.backLock>c.backTimeout){this.state='INVALID';this.trace(stamp,'backswing_timeout');return null;}
+      const p=peakDot(g,this.axis);
+      if(p>this.backPeak){this.backPeak=p;this.axis=peakScale(g,1/m);}
+      if(p< -c.reversalSpeed){
+        this.state='FORWARD';this.fp=0;this.fa=0;this.rev=t;this.below=null;
+        this.trace(stamp,'reversal',{backPeakRadS:this.backPeak});
       }
       return null;
     }
-    if(this.state==='FORWARD') {
-      const forward=-back, elapsed=seconds(ts,this.forwardNs);
-      if(elapsed>cfg.maxForwardSeconds){this.state='INVALID';this.trace(ts,'forward_timeout',{peakRadS:this.peak});return null;}
-      if(forward>this.peak){this.peak=forward;this.peakNs=ts;this.dropStart=null;}
-      if(this.peak>=cfg.forwardMin && seconds(this.peakNs,this.forwardNs)>=cfg.minForwardSeconds && forward<=this.peak*(1-cfg.peakDrop)) {
-        if(this.dropStart===null)this.dropStart=ts;
-        if(seconds(ts,this.dropStart)>=cfg.confirmSeconds){
-          this.state='RELEASED';this.trace(ts,'peak_confirmed',{peakRadS:this.peak});
-          return {type:'release',timestampNs:ts.toString(),peakTimestampNs:this.peakNs.toString(),
-            peakRadS:this.peak,confirmationDelayMs:seconds(ts,this.peakNs)*1000,
-            swingAxis:this.axis.map(v=>-v),backswingPeakRadS:this.backPeak};
+    if(this.state==='FORWARD'){
+      if(t-this.rev>c.forwardTimeout){this.state='INVALID';this.trace(stamp,'forward_timeout',{peakRadS:this.fp});return null;}
+      const p=-peakDot(g,this.axis);this.fa+=Math.max(0,p)*dt;
+      if(p>this.fp){this.fp=p;this.pt=t;this.peakStamp=stamp;this.below=null;}
+      if(p<this.fp*(1-c.peakDrop)&&this.fp>=c.forwardMinSpeed&&this.fa>=c.forwardMinAngle){
+        if(this.below===null)this.below=t;
+        if(t-this.below>=c.confirmSeconds){
+          this.state='RELEASED';this.trace(stamp,'peak_confirmed',{peakRadS:this.fp,forwardAngleRad:this.fa});
+          return this.event={type:'release',timestampNs:String(stamp),peakTimestampNs:String(this.peakStamp),peakRadS:this.fp,confirmationDelayMs:(t-this.pt)*1000,backPeakRadS:this.backPeak,swingAxis:this.axis.map(x=>-x),backAngleAtLockRad:this.backAngle};
         }
-      } else this.dropStart=null;
+      }else this.below=null;
     }
     return null;
   }
