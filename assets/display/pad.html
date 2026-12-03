@@ -39,8 +39,8 @@ header{display:flex;align-items:center;gap:10px;min-height:44px}
 .motion-aim .bowl-slider{padding:9px 12px;font-size:13px}
 .motion-aim .bowl-slider input{height:30px}
 .motion-aim .bowl-slider input:disabled{opacity:.45}
-#motionLabPanel[hidden]{display:none}
-#motionLabPanel{position:fixed;z-index:20;inset:0;background:#071924;color:var(--text);padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));display:flex;flex-direction:column;gap:10px;overflow:auto;touch-action:pan-y}
+#motionLabPanel[hidden],#swingPlayground[hidden]{display:none}
+#motionLabPanel,#swingPlayground{position:fixed;z-index:20;inset:0;background:#071924;color:var(--text);padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));display:flex;flex-direction:column;gap:10px;overflow:auto;touch-action:pan-y}
 .lab-head{display:flex;align-items:center;gap:10px}.lab-head strong{font-size:20px;flex:1}.lab-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;min-width:0}.lab-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.lab-controls button,.lab-controls select,.lab-controls input{width:100%;min-height:42px;background:#071924;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:inherit;font-weight:800}.lab-controls button:disabled{opacity:.45}.lab-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;font:12px ui-monospace,monospace;color:var(--muted);overflow-wrap:anywhere}.lab-metrics strong{color:var(--text)}#labGraph{width:100%;height:150px;display:block;background:#071924;border-radius:10px}.lab-timeline{height:12px;background:#071924;border-radius:999px;overflow:hidden}.lab-timeline b{display:block;height:100%;background:linear-gradient(90deg,#69a8ff,#3ee6b8,#ffbd59);width:0;transition:width .08s}.lab-log{max-height:150px;overflow:auto;font:12px ui-monospace,monospace;color:var(--muted);white-space:pre-wrap}.lab-safety{color:var(--muted);font-size:12px;line-height:1.35}
 .group{display:flex;gap:12px;flex:1;min-width:0;min-height:0}
 .col{flex-direction:column}
@@ -71,6 +71,7 @@ button.key:disabled{opacity:.4}
   <span class="badge" id="badge">PLAYER</span>
   <div class="title"><strong id="game">Motion Games</strong><small><span class="dot" id="dot"></span><span id="status">Connecting…</span></small></div>
   <button id="motionMode" type="button" title="Switch controller mode" hidden>Motion</button>
+  <button id="swingPlaygroundButton" type="button" hidden>Swing test</button>
   <button id="full" type="button">Full screen</button>
 </header>
 <div id="note">Connecting to the computer…</div>
@@ -113,12 +114,14 @@ button.key:disabled{opacity:.4}
   <div class="lab-card"><div id="labLog" class="lab-log"></div></div>
   <div class="lab-safety">Keep hold of the phone throughout each movement. Use comfortable, controlled swings. Record one label per clip and export the dataset to preserve it.</div>
 </section>
+<section id="swingPlayground" hidden aria-label="Independent swing playground"></section>
 <main id="pad"></main>
 <div id="feedback"></div>
 <script src="/controller-sdk.js"></script>
 <script type="module">
 import {BowlingMotionRecognizer} from '/bowling-motion-recognizer.mjs';
 import {BowlingMotionLab} from '/bowling-motion-lab.mjs';
+import {SwingPlayground} from '/bowling-swing-playground.mjs';
 const $=id=>document.getElementById(id);
 const token=new URLSearchParams(location.search).get('k')||'';
 let socket=null,retry=0,linked=false,state={},rtt=null;
@@ -163,6 +166,14 @@ const motionLab=new BowlingMotionLab({
  onArm:armMotionLab,
  onClose:()=>{motionLabOpen=false;labMotion.interrupt('lab_closed');bowlingMotion.interrupt('lab_closed');syncMotionGameContext();updateMotionControls()},
 });
+const playground=new SwingPlayground(Controller,$('swingPlayground'));
+let playgroundOpening=false;
+$('swingPlaygroundButton').onclick=async()=>{
+ if(playgroundOpening||playground.isOpen||motionStarting)return;
+ playgroundOpening=true;
+ try{if(motionActive)await stopMotion();playground.open()}
+ finally{playgroundOpening=false}
+};
 const held={move:new Map(),guard:new Set()};
 function send(m){if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify(m))}
 function vibrate(ms){try{navigator.vibrate?.(ms)}catch{}}
@@ -434,7 +445,7 @@ function armMotionLab(){
  motionLab.setActive(motionActive);updateMotionControls();
 }
 async function startMotion(){
- if(!linked||!motionSessionAvailable()||motionActive||motionStarting)return;
+ if(playground.isOpen||playgroundOpening||!linked||!motionSessionAvailable()||motionActive||motionStarting)return;
  motionStarting=true;const generation=++motionGeneration;updateMotionControls();
  try{
   const result=await Controller.motion.start({accelerometer:true,linearAcceleration:true,gyroscope:true,orientation:true,sampleRate:100});
@@ -452,6 +463,7 @@ async function startMotion(){
  }finally{updateMotionControls()}
 }
 async function stopMotion(message='Motion controls stopped.'){
+ if(playground.isOpen)return; // Playground owns the native sensor session.
  if(motionActive||motionStarting){motionLab.captureInterruption('app_interruption');bowlingMotion.interrupt('app_interruption');labMotion.interrupt('app_interruption');}
  motionGeneration++;clearTimeout(calibrationTimer);calibrating=false;motionStarting=false;motionActive=false;motionGestureIdentity=null;lockedMotionAim=null;bowlingMotion.calibrated=false;labMotion.calibrated=false;bowlingMotion.disarm();labMotion.disarm();motionLab.savedCalibration=[];motionLab.savedCalibrationFinishOffsetMs=null;
  motionLab.setActive(false);syncMotionGameContext();
@@ -487,6 +499,7 @@ function feedback(kind){
  vibrate(kind==='great'?[30,40,30]:kind==='good'?25:[60]);
 }
 function render(){
+ $('swingPlaygroundButton').hidden=!capabilities.native;
  syncMotionGameContext();
  const player=state.player||'';
  document.documentElement.dataset.player=String(player);
@@ -521,15 +534,15 @@ function connect(){
 // Heartbeat: keeps held buttons alive on the computer and measures the network delay for swing timing.
 setInterval(()=>{if(linked){send({type:'ping',t:performance.now()});sendInput()}},500);
 // A locked or backgrounded phone releases everything it was holding.
-document.addEventListener('visibilitychange',()=>{if(document.hidden){held.move.clear();held.guard.clear();sendInput();document.querySelectorAll('.down').forEach(b=>b.classList.remove('down'));if(motionActive||motionStarting)void stopMotion('Controller paused while this page was hidden. Tap Start to resume.')}});
-Controller.on('lifecycle.suspended',()=>{if(motionActive||motionStarting)void stopMotion('Motion paused while the app was inactive. Tap Start to resume.')});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(playground.isOpen)void playground.stop();held.move.clear();held.guard.clear();sendInput();document.querySelectorAll('.down').forEach(b=>b.classList.remove('down'));if(motionActive||motionStarting)void stopMotion('Controller paused while this page was hidden. Tap Start to resume.')}});
+Controller.on('lifecycle.suspended',()=>{if(playground.isOpen)void playground.stop();if(motionActive||motionStarting)void stopMotion('Motion paused while the app was inactive. Tap Start to resume.')});
 addEventListener('contextmenu',e=>e.preventDefault());
 
 const root=document.documentElement;
 if(!(root.requestFullscreen||root.webkitRequestFullscreen))$('full').hidden=true;
 $('full').onclick=()=>{const full=document.fullscreenElement||document.webkitFullscreenElement;if(full)(document.exitFullscreen||document.webkitExitFullscreen).call(document);else{const r=(root.requestFullscreen||root.webkitRequestFullscreen).call(root);r?.then?.(()=>screen.orientation?.lock?.(state.game==='tennis'?'portrait':'landscape').catch(()=>{})).catch?.(()=>{})}};
 Controller.getCapabilities().then(value=>{capabilities=value||{native:false,sensors:{}};if(capabilities.native&&capabilities.sensors?.gyroscope)motionView=true;render()}).catch(()=>{capabilities={native:false,sensors:{}};render()});
-function cleanup(){clearTimeout(retry);clearTimeout(calibrationTimer);motionGeneration++;bowlingMotion.disarm();labMotion.disarm();removeMotionSamples();if(!motionLabOpen)send({type:'bowling',state:{x:0,angle:0,power:.72,spin:0,motion:0,yaw:0,pitch:0,roll:0,armed:0,energy:0}});if(capabilities.native){void Controller.motion.stop().catch(()=>{});void Controller.screen.setKeepAwake(false).catch(()=>{})}try{socket?.close()}catch{}}
+function cleanup(){if(playground.isOpen)void playground.stop();playground.unsubscribe?.();clearTimeout(retry);clearTimeout(calibrationTimer);motionGeneration++;bowlingMotion.disarm();labMotion.disarm();removeMotionSamples();if(!motionLabOpen)send({type:'bowling',state:{x:0,angle:0,power:.72,spin:0,motion:0,yaw:0,pitch:0,roll:0,armed:0,energy:0}});if(capabilities.native){void Controller.motion.stop().catch(()=>{});void Controller.screen.setKeepAwake(false).catch(()=>{})}try{socket?.close()}catch{}}
 addEventListener('pagehide',cleanup,{once:true});addEventListener('beforeunload',cleanup,{once:true});
 if(!token){$('note').textContent='This link is missing its player code. Scan the QR code on the computer again.'}else{render();connect()}
 </script>
