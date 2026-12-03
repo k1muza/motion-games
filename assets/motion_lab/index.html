@@ -7,7 +7,7 @@
 </style></head><body><main>
 <header><div class="eyebrow">MOTION GAMES / EXPERIMENT 01</div><h1>Bowling motion lab</h1><p>Ten hands-free trials. Hold still, wait for the short buzz, swing once, then hold still for the double buzz.</p></header>
 <section><div class="status"><strong id="status">Connecting to native sensors…</strong><span class="small" id="clock">0.00 s</span></div>
-<div class="controls"><button class="primary" id="record" disabled>Start 10 swings</button><button class="stop" id="stop" disabled>Stop</button><button id="replay" disabled>Replay</button><button id="export" disabled>Export session</button></div><div style="margin-top:12px"><strong id="progress">0 / 10 swings captured</strong><progress id="progressBar" max="10" value="0" style="width:100%;accent-color:var(--mint)"></progress><label>Review <select id="take" disabled><option value="">No captures yet</option></select></label></div>
+<div class="controls" style="margin-bottom:10px"><label>Mode <select id="mode"><option value="capture">Capture</option><option value="detection">Detection</option></select></label><strong id="releaseCount">0 releases detected</strong></div><p id="releaseInfo" class="note">Detection mode vibrates at the confirmed forward-swing peak.</p><div class="controls"><button class="primary" id="record" disabled>Start 10 swings</button><button class="stop" id="stop" disabled>Stop</button><button id="replay" disabled>Replay</button><button id="export" disabled>Export session</button></div><div style="margin-top:12px"><strong id="progress">0 / 10 swings captured</strong><progress id="progressBar" max="10" value="0" style="width:100%;accent-color:var(--mint)"></progress><label>Review <select id="take" disabled><option value="">No captures yet</option></select></label></div>
 <div class="controls" style="margin-top:10px"><label>Rate <select id="rate"><option value="100">100 Hz</option><option value="50">50 Hz</option></select></label><label>Axis <select id="axis"><option value="auto">Auto (energy)</option><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select></label></div>
 <div class="meta"><span id="counts">0 samples</span><span id="drops">0 reported drops</span><span id="hz">Gyro: — Hz</span><span id="sensorStatus">Sensors: checking</span></div>
 <p class="note" id="detail">Hold securely. Short buzz: swing once. Double buzz: captured; return to your starting stance. Never throw the phone.</p></section>
@@ -18,6 +18,88 @@
 <section><h2>Experimental swing analysis</h2><p class="note">Five-sample smoothing for analysis only. First excursion establishes the sign; an opposite excursion is a reversal candidate, not a confirmed bowling release.</p><div class="controls"><label>Threshold <select id="threshold"><option value=".2">0.20 rad/s</option><option value=".35" selected>0.35 rad/s</option><option value=".6">0.60 rad/s</option><option value="1">1.00 rad/s</option></select></label></div><p id="summary">Record a swing to inspect the candidates.</p><ol id="events"></ol></section>
 </main><script>
 'use strict';
+// BEGIN BOWLING PEAK DETECTOR
+const peakDot = (a,b) => a.reduce((s,x,i)=>s+x*b[i],0);
+const peakNorm = a => Math.hypot(...a);
+const peakUnit = a => a.map(x=>x/peakNorm(a));
+const peakCross = (a,b) => [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+function peakRotate(q,v) {
+  const u=q.slice(0,3), t=peakCross(u,v).map(x=>2*x), c=peakCross(u,t);
+  return v.map((x,i)=>x+q[3]*t[i]+c[i]);
+}
+class BowlingPeakDetector {
+  constructor(options={}) {
+    this.config={backStart:2.5, backMin:3, forwardMin:3, filterTau:0.018,
+      reversalSpeed:0.5, minForwardSeconds:0.12, maxForwardSeconds:0.85,
+      peakDrop:0.05, confirmSeconds:0.016, maxBackSeconds:2,
+      maxOrientationAge:0.06, maxGyroGap:0.1, guardSeconds:0.12,...options};
+    this.arm();
+  }
+  arm(readyNs=null) {
+    this.readyNs=readyNs===null?null:BigInt(readyNs); this.state='READY';
+    this.orientation=null;this.orientationNs=null;this.lastGyroNs=null;
+    this.filtered=null;this.axis=null;this.axisSum=null;this.backPeak=0;
+    this.peak=0;this.peakNs=null;this.dropStart=null;this.backNs=null;this.forwardNs=null;
+  }
+  push(sample) {
+    const ts=BigInt(sample.timestampNs), cfg=this.config;
+    const seconds=(a,b)=>Number(a-b)/1e9;
+    if(sample.sensor==='orientation') {
+      const q=[sample.x,sample.y,sample.z,sample.w];
+      if(q.every(Number.isFinite)&&peakNorm(q)>0 && (this.orientationNs===null||ts>=this.orientationNs)) {
+        this.orientation=peakUnit(q);this.orientationNs=ts;
+      }
+      return null;
+    }
+    if(sample.sensor!=='gyroscope'||this.state==='RELEASED'||this.state==='INVALID') return null;
+    if(this.readyNs!==null&&seconds(ts,this.readyNs)<cfg.guardSeconds)return null;
+    if(!this.orientation||ts<this.orientationNs||seconds(ts,this.orientationNs)>cfg.maxOrientationAge)return null;
+    if(this.lastGyroNs!==null&&ts<=this.lastGyroNs)return null;
+    const dt=this.lastGyroNs===null?0.008:seconds(ts,this.lastGyroNs);
+    if(dt>cfg.maxGyroGap) {
+      if(this.state!=='READY'){this.state='INVALID';return null;}
+      this.filtered=null;
+    }
+    this.lastGyroNs=ts;
+    const raw=[sample.x,sample.y,sample.z];if(!raw.every(Number.isFinite))return null;
+    const world=peakRotate(this.orientation,raw);
+    const alpha=1-Math.exp(-dt/cfg.filterTau);
+    this.filtered=this.filtered?world.map((v,i)=>this.filtered[i]+alpha*(v-this.filtered[i])):world;
+    const g=this.filtered, speed=peakNorm(g);
+    if(this.state==='READY') {
+      if(speed>=cfg.backStart){this.axisSum=g.slice();this.axis=peakUnit(g);this.backPeak=speed;this.backNs=ts;this.state='BACKSWING';}
+      return null;
+    }
+    let back=peakDot(g,this.axis);
+    if(this.state==='BACKSWING') {
+      if(seconds(ts,this.backNs)>cfg.maxBackSeconds){this.state='INVALID';return null;}
+      if(back>=cfg.backStart && back/speed>0.75){
+        this.axisSum=this.axisSum.map((v,i)=>v+g[i]*dt/0.008);this.axis=peakUnit(this.axisSum);back=peakDot(g,this.axis);
+      }
+      this.backPeak=Math.max(this.backPeak,back);
+      if(back<=-cfg.reversalSpeed && this.backPeak>=cfg.backMin){
+        this.state='FORWARD';this.forwardNs=ts;this.peak=-back;this.peakNs=ts;
+      }
+      return null;
+    }
+    if(this.state==='FORWARD') {
+      const forward=-back, elapsed=seconds(ts,this.forwardNs);
+      if(elapsed>cfg.maxForwardSeconds){this.state='INVALID';return null;}
+      if(forward>this.peak){this.peak=forward;this.peakNs=ts;this.dropStart=null;}
+      if(this.peak>=cfg.forwardMin && seconds(this.peakNs,this.forwardNs)>=cfg.minForwardSeconds && forward<=this.peak*(1-cfg.peakDrop)) {
+        if(this.dropStart===null)this.dropStart=ts;
+        if(seconds(ts,this.dropStart)>=cfg.confirmSeconds){
+          this.state='RELEASED';
+          return {type:'release',timestampNs:ts.toString(),peakTimestampNs:this.peakNs.toString(),
+            peakRadS:this.peak,confirmationDelayMs:seconds(ts,this.peakNs)*1000,
+            swingAxis:this.axis.map(v=>-v),backswingPeakRadS:this.backPeak};
+        }
+      } else this.dropStart=null;
+    }
+    return null;
+  }
+}
+// END BOWLING PEAK DETECTOR
 function analyze(gyro,axis='auto',threshold=.35) {
   const axes=['x','y','z'];
   if(axis==='auto') axis=axes.reduce((a,b)=>gyro.reduce((n,s)=>n+s[b]*s[b]-s[a]*s[a],0)>0?b:a,'x');
@@ -82,14 +164,16 @@ function createGate() {
 
 const $=id=>document.getElementById(id), axes=['x','y','z'], colors=['#ff8585','#67e8a5','#79aeff'];
 let samples=[],series={},zero=null,capabilities={},started={},status='idle',nativeDrops=0,bridgeDrops=0,duration=0,cursor=0,playing=false,replayStart=0,replayOffset=0,neutral=null,result={axis:'x',events:[],peak:null},dirty=true,available=false,timeout=null;
+let sessionMode='capture',peakDetector=null;
 let takes=[],draft=null,sessionZero=null,gate=null,pre=[],lastLinear=null,cueToken=0,pendingCue=null,completed=0,sessionStart=null,finishTimer=null;
 const send=(command,extra={})=>{if(window.MotionLabNative)window.MotionLabNative.postMessage(JSON.stringify({command,...extra}));else $('status').textContent='Native Android shell required';};
 function setControls(){
  const busy=['starting','recording','stopping','exporting'].includes(status);
- $('record').disabled=busy||!available;$('record').textContent=takes.length?'New session (clears takes)':'Start 10 swings';$('stop').disabled=status!=='recording';$('replay').disabled=busy||!samples.length;$('export').disabled=busy||!takes.length;$('rate').disabled=busy;$('scrub').disabled=busy||!samples.length;$('take').disabled=busy||!takes.length;
+ $('mode').disabled=busy;$('record').disabled=busy||!available||($('mode').value==='detection'&&!capabilities.orientation);$('record').textContent=takes.length?'New session (clears takes)':'Start 10 swings';$('stop').disabled=status!=='recording';$('replay').disabled=busy||!samples.length;$('export').disabled=busy||!takes.length;$('rate').disabled=busy;$('scrub').disabled=busy||!samples.length;$('take').disabled=busy||!takes.length;
  $('replay').textContent=playing?'Pause':'Replay';
  $('progress').textContent=completed+' / 10 swings captured'+(takes.length>completed?' · '+(takes.length-completed)+' partial':'');
  $('progressBar').value=completed;
+ $('releaseCount').textContent=(takes.filter(t=>t.release).length+(draft?.release?1:0))+' releases detected';
 }
 function clearView(){samples=[];series={};zero=null;duration=cursor=0;neutral=null;result={axis:'x',events:[],peak:null};playing=false;$('phone').style.transform='none';dirty=true;}
 function append(s){
@@ -108,7 +192,7 @@ function refreshTakes(){
  if(takes.length)select.value=String(takes.length-1);
  setControls();
 }
-function newSession(){clearView();takes=[];draft=null;sessionZero=null;pre=[];lastLinear=null;gate=createGate();completed=0;nativeDrops=bridgeDrops=0;started={};pendingCue=null;sessionStart=new Date().toISOString();refreshTakes();}
+function newSession(){sessionMode=$('mode').value;peakDetector=sessionMode==='detection'?new BowlingPeakDetector():null;$('releaseInfo').textContent=sessionMode==='detection'?'Hold still, then swing after the ready buzz.':'Detection mode vibrates at the confirmed forward-swing peak.';clearView();takes=[];draft=null;sessionZero=null;pre=[];lastLinear=null;gate=createGate();completed=0;nativeDrops=bridgeDrops=0;started={};pendingCue=null;sessionStart=new Date().toISOString();refreshTakes();}
 function relative(ns){return Number(BigInt(ns)-sessionZero)/1e9;}
 function cue(kind){pendingCue={kind,token:++cueToken};send('cue',pendingCue);}
 function label(text,detail){$('status').textContent=text;$('detail').textContent=detail;dirty=true;}
@@ -119,8 +203,9 @@ function stop(){
  label('Stopping…','Retaining completed trials.');setControls();send('stop');
 }
 $('record').onclick=()=>{
- newSession();status='starting';label('Starting sensors…','Get into your starting stance and hold still.');setControls();send('start',{rate:Number($('rate').value)});
+ newSession();status='starting';label('Starting sensors…','Get into your starting stance and hold still.');setControls();send('start',{rate:Number($('rate').value),mode:sessionMode});
 };
+$('mode').onchange=()=>{setControls();$('detail').textContent=$('mode').value==='detection'?'Short ready buzz, longer release buzz. No completion buzz. Hold still between swings.':'Short ready buzz, double capture buzz.';};
 $('stop').onclick=stop;$('take').onchange=()=>loadTake(Number($('take').value));
 $('replay').onclick=()=>{if(playing){playing=false}else{if(cursor>=duration)cursor=0;replayOffset=cursor;replayStart=performance.now();playing=true}setControls();dirty=true;};
 $('scrub').oninput=()=>{playing=false;cursor=Number($('scrub').value)*duration;setControls();dirty=true;};
@@ -129,12 +214,14 @@ function recalc(){
  const min=take?.readyCue?.timestampNs?relative(take.readyCue.timestampNs)+take.readyCue.durationMs/1000+.12:null;
  const base=zero!==null&&sessionZero!==null?Number(zero-sessionZero)/1e9:0;
  const gyro=(series.gyroscope||[]).filter(s=>min===null||s.t+base>=min);
- result=analyze(gyro,$('axis').value,Number($('threshold').value));dirty=true;
+ result=analyze(gyro,$('axis').value,Number($('threshold').value));
+ if(take?.release&&zero!==null){for(const [name,ns] of [['Detected peak',take.release.peakTimestampNs],['Release confirmed',take.release.timestampNs],['Native vibration requested',take.releaseCue?.timestampNs]])if(ns)result.events.push({name,t:Number(BigInt(ns)-zero)/1e9});result.events.sort((a,b)=>a.t-b.t);}
+ $('releaseInfo').textContent=sessionMode==='detection'?(take?.release?'Release: '+take.release.peakRadS.toFixed(2)+' rad/s · confirmation '+take.release.confirmationDelayMs.toFixed(0)+' ms'+(take.releaseCue?.available?' · native cue requested +'+(Number(BigInt(take.releaseCue.timestampNs)-BigInt(take.release.timestampNs))/1e6).toFixed(0)+' ms':' · no confirmed vibration'):'No release detected in this trial.'):'Detection mode vibrates at the confirmed forward-swing peak.';dirty=true;
 }
 $('axis').onchange=recalc;$('threshold').onchange=recalc;$('accelType').onchange=()=>dirty=true;
 $('export').onclick=()=>{
  playing=false;status='exporting';setControls();
- const contents=JSON.stringify({schema:'motion-games/bowling-lab/v2',createdAt:sessionStart,exportedAt:new Date().toISOString(),timestampUnit:'ns (decimal string, Android monotonic)',units:{gyroscope:'rad/s',accelerometer:'m/s^2',linearAcceleration:'m/s^2',orientation:'quaternion xyzw'},capabilities,started,nativeDrops,bridgeDrops,target:10,completed,segmentation:{stillGyroRadS:.28,stillLinearMS2:.85,stillSeconds:.8,motionGyroRadS:.65,motionLinearMS2:1.55,motionSeconds:.075,postHapticGuardSeconds:.12},takes});
+ const contents=JSON.stringify({schema:'motion-games/bowling-lab/v2',createdAt:sessionStart,exportedAt:new Date().toISOString(),timestampUnit:'ns (decimal string, Android monotonic)',units:{gyroscope:'rad/s',accelerometer:'m/s^2',linearAcceleration:'m/s^2',orientation:'quaternion xyzw'},capabilities,started,nativeDrops,bridgeDrops,target:10,completed,mode:sessionMode,peakDetector:peakDetector?.config??null,segmentation:{stillGyroRadS:.28,stillLinearMS2:.85,stillSeconds:.8,motionGyroRadS:.65,motionLinearMS2:1.55,motionSeconds:.075,postHapticGuardSeconds:.12},takes});
  send('export',{contents});
 };
 function saveTake(complete,reason,finishedNs=null){
@@ -149,13 +236,17 @@ function handleEvent(e,s){
    label('READY · wait for buzz','One short vibration, then make one natural swing.');cue('ready');
  }else if(e.type==='onset'){
    draft.onsetNs=(sessionZero+BigInt(Math.round(e.t*1e9))).toString();
-   label('Swing in progress','Finish the swing naturally, then hold still.');
+   if(!draft.release)label('Swing in progress','Finish the swing naturally, then hold still.');
  }else if(e.type==='retry'){
    draft=null;label('Hold still to retry','No movement detected after the ready cue. A new short buzz will signal readiness.');
  }else if(e.type==='captured'||e.type==='partial'){
    saveTake(e.type==='captured',e.type==='captured'?'Returned to stillness':'Motion exceeded time limit',s.timestampNs);
    label(e.type==='captured'?'Captured '+completed+' / 10':'Partial attempt',completed>=10?'Session complete. You can export now.':'Double buzz: return to your starting stance, then wait for the next short buzz.');
-   cue('captured');
+   if(sessionMode==='detection'){
+     gate.captured(relative(s.timestampNs),0);
+     const last=takes.at(-1);label(last?.release?'Release captured':'No release detected',completed>=10||takes.length>=10?'Session complete. Export or review.':'Return to the starting stance, hold still and wait for the ready buzz.');
+     if(completed>=10||takes.length>=10)finishTimer=setTimeout(stop,0);
+   }else cue('captured');
  }
 }
 window.motionLab={
@@ -169,7 +260,10 @@ window.motionLab={
    if(kind==='ready'){
      if(draft)draft.readyCue=value;
      gate.ready(t,seconds);
+     if(peakDetector)peakDetector.arm((BigInt(value.timestampNs)+BigInt(Math.round(value.durationMs*1e6))).toString());
      label('READY · swing once',value.available?'Swing after the short vibration.':'Vibration unavailable; use this visual ready signal.');
+   }else if(kind==='release'){
+     if(draft?.release){draft.releaseCue=value;const delay=Number(BigInt(value.timestampNs)-BigInt(draft.release.timestampNs))/1e6;$('releaseInfo').textContent+=' · native cue requested +'+delay.toFixed(0)+' ms'+(value.available?'':' · vibration unavailable');}
    }else{
      if(takes.length)takes[takes.length-1].completionCue=value;
      gate.captured(t,seconds);
@@ -180,7 +274,7 @@ window.motionLab={
  status(value){
    nativeDrops=value.nativeDrops;bridgeDrops=value.bridgeDrops;status=value.state;clearTimeout(timeout);
    if(status==='recording'){
-     if(!(started.activeSensors||[]).includes('gyroscope')||!(started.activeSensors||[]).includes('linearAcceleration')){
+     if(!(started.activeSensors||[]).includes('gyroscope')||!(started.activeSensors||[]).includes('linearAcceleration')||(sessionMode==='detection'&&!(started.activeSensors||[]).includes('orientation'))){
        label('Missing required sensors','Stopping capture.');setTimeout(stop,100);
      }else{label('Hold still','Get into your bowling stance; wait for the short vibration.');timeout=setTimeout(stop,180000);}
    }else{
@@ -201,10 +295,14 @@ window.motionLab={
      while(pre.length&&t-relative(pre[0].timestampNs)>1)pre.shift();
      if(pre.length>650)pre.shift();
      if(draft){
-       if(draft.samples.length>=3200){saveTake(false,'Sample limit reached',s.timestampNs);stop();break}
+       if(draft.samples.length>=6400){saveTake(false,'Sample limit reached',s.timestampNs);stop();break}
        draft.samples.push(s);append(s);
      }
      if(s.sensor==='linearAcceleration')lastLinear={t,a:Math.hypot(s.x,s.y,s.z)};
+     if(peakDetector&&draft&&!pendingCue&&!draft.release&&['armed','moving'].includes(gate.phase)){
+       const release=peakDetector.push(s);
+       if(release){draft.release=release;label('RELEASE DETECTED','Finish your swing naturally; hold still to rearm.');$('releaseInfo').textContent='Peak '+release.peakRadS.toFixed(2)+' rad/s · confirmation '+release.confirmationDelayMs.toFixed(0)+' ms';setControls();cue('release');}
+     }
      if(s.sensor!=='gyroscope'||!lastLinear||Math.abs(t-lastLinear.t)>.12||pendingCue||takes.length>=10)continue;
      const before=gate.phase;
      const e=gate.step(t,Math.hypot(s.x,s.y,s.z),lastLinear.a);

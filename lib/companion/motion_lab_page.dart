@@ -27,7 +27,7 @@ class _MotionLabPageState extends State<MotionLabPage> {
   Timer? _timer;
   final List<Map<String, Object?>> _pending = [];
   bool _ready = false, _accept = false, _busy = false, _sending = false;
-  bool _interrupted = false;
+  bool _interrupted = false, _detectionMode = false;
   int _nativeDrops = 0, _bridgeDrops = 0;
   String? _error;
 
@@ -89,6 +89,8 @@ class _MotionLabPageState extends State<MotionLabPage> {
         'timestampNs': sample.timestampNs.toString(),
       });
     }
+    // Detection feedback is latency-sensitive; retain the timer as a fallback.
+    if (_detectionMode && !_sending && _pending.isNotEmpty) unawaited(_flush());
   }
 
   Future<void> _send(String function, Object data) async {
@@ -150,6 +152,7 @@ class _MotionLabPageState extends State<MotionLabPage> {
           _pending.clear();
           _nativeDrops = _bridgeDrops = 0;
           _interrupted = false;
+          _detectionMode = data['mode'] == 'detection';
           _accept = true;
           final result = await _motion.start(MotionRequest(
             sampleRateHz: data['rate'] == 50 ? 50 : 100,
@@ -173,7 +176,7 @@ class _MotionLabPageState extends State<MotionLabPage> {
           if (!_accept || !_motion.active) return;
           final kind = data['kind'];
           final token = data['token'];
-          if ((kind != 'ready' && kind != 'captured') || token is! int) return;
+          if ((kind != 'ready' && kind != 'captured' && kind != 'release') || token is! int) return;
           final cue = await _haptics.invokeMapMethod<String, Object?>(
             'cue', {'kind': kind},
           );
