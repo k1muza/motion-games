@@ -3,6 +3,7 @@ import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 
 import {BowlingMotionRecognizer} from '../assets/display/bowling-motion-recognizer.mjs';
+import {SwingTrial} from '../assets/display/bowling-swing-playground.mjs';
 import {bowlingMotionProfiles} from '../assets/display/bowling-motion-recognizer.mjs';
 import {replayMotionClip} from '../assets/display/bowling-motion-lab.mjs';
 import {selectBowlingController,isAuthorizedBowlingAction,authorizePhoneBowlingAction,acceptBowlingTurnOnce} from '../assets/display/bowling-authority.mjs';
@@ -839,4 +840,42 @@ test('profiles change the full recognition and assistance envelope', () => {
   assert.ok(bowlingMotionProfiles.family.positionDeadZone > bowlingMotionProfiles.pro.positionDeadZone);
   assert.ok(bowlingMotionProfiles.little.positionRate < bowlingMotionProfiles.family.positionRate);
   assert.ok(bowlingMotionProfiles.family.positionRate < bowlingMotionProfiles.pro.positionRate);
+});
+
+
+test('swing playground captures physical-test evidence without a live game context', () => {
+  const trial = new SwingTrial();
+  const sink = {addSample: (sample, now) => trial.sample(sample, now)};
+  trial.beginCalibration(0, 'little');
+  for(let i=0;i<130;i++) frame(sink,i*10*MS);
+  assert.equal(trial.finishCalibration(1300),true);
+  assert.equal(trial.begin('normal',1310),true);
+  const action = motion(sink,{startMs:1320});
+  assert.ok(action,'synthetic swing recognized through the capture harness');
+  for(let i=200;i<=530;i++) frame(sink,i*10*MS,{orientation:axisQuaternion('x',3.1*.36)});
+  const result=trial.finish(5310);
+  assert.equal(result.outcome,'pass');
+  assert.equal(result.actions.length,1);
+  assert.ok(result.samples.length>100);
+  assert.ok(result.actions[0].power>0);
+  assert.equal(trial.begin('idle',5320),true);
+  for(let i=532;i<=931;i++) frame(sink,i*10*MS,{orientation:axisQuaternion('x',3.1*.36)});
+  assert.equal(trial.finish(9320).outcome,'pass');
+  assert.equal(trial.begin('normal',9330),true);
+  assert.equal(trial.finish(13330).outcome,'inconclusive');
+  assert.equal(trial.dataset().attempts.length,3);
+  assert.equal(trial.dataset().attempts[0].calibration.success,true);
+});
+
+test('swing playground retains failed calibration and unarmed raw samples',()=>{
+  const trial=new SwingTrial();
+  trial.beginCalibration(0,'little');
+  assert.equal(trial.finishCalibration(1300),false);
+  assert.equal(trial.begin('gentle',1310),true);
+  trial.sample({sensor:'gyroscope',timestampNs:1320*MS,x:1,y:0,z:0},1320);
+  const attempt=trial.finish(5310);
+  assert.equal(attempt.outcome,'inconclusive');
+  assert.equal(attempt.armedAtStart,false);
+  assert.equal(attempt.samples.length,1);
+  assert.equal(trial.dataset().calibration.success,false);
 });
