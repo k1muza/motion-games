@@ -309,17 +309,6 @@ class _HomePageState extends State<HomePage> {
             _SecureTvCard(c: c),
           ],
           const SizedBox(height: 14),
-          OutlinedButton.icon(
-            onPressed: () {
-              Navigator.of(sheet).pop();
-              Navigator.of(context).push<void>(
-                MaterialPageRoute(builder: (_) => const CompanionPage()),
-              );
-            },
-            icon: const Icon(Icons.sports_esports_rounded),
-            label: const Text('Universal companion controller'),
-          ),
-          const SizedBox(height: 10),
           const Text(
             'Choose Family or Advanced tennis under Play Game. Camera and tracking options are on the Motion screen.',
             textAlign: TextAlign.center,
@@ -541,11 +530,27 @@ class _HomePageState extends State<HomePage> {
               ],
             ),
             SizedBox(height: w * .045),
-            MenuButton(
-              label: 'Settings',
-              icon: const Icon(Icons.settings_rounded),
-              width: small,
-              onPressed: _showSettings,
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                MenuButton(
+                  label: 'Companion',
+                  icon: const Icon(Icons.sports_esports_rounded),
+                  width: small,
+                  onPressed: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => const CompanionPage(),
+                    ),
+                  ),
+                ),
+                SizedBox(width: w * .05),
+                MenuButton(
+                  label: 'Settings',
+                  icon: const Icon(Icons.settings_rounded),
+                  width: small,
+                  onPressed: _showSettings,
+                ),
+              ],
             ),
           ],
         ),

@@ -659,7 +659,7 @@ bool _waitingForPhones(DesktopController c) =>
 const _playerColors = [Color(0xffff9b80), Color(0xff7fe6a8)];
 
 /// Joining as a phone controller, in the wide area beside the setup panel: one large QR code per
-/// player that uses a phone, side by side, with a per-player browser or companion destination.
+/// player that uses a phone, side by side. Each QR works in a browser or Companion.
 class _JoinCard extends StatelessWidget {
   final DesktopController c;
   final bool compact;

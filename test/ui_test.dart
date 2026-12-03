@@ -17,7 +17,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.bySemanticsLabel('Smash Tennis'), findsOneWidget);
     expect(find.bySemanticsLabel('Little Knights'), findsOneWidget);
-    for (final label in ['Play Game', 'How to Play', 'Multiplayer', 'Settings']) {
+    for (final label in ['Play Game', 'How to Play', 'Multiplayer', 'Companion', 'Settings']) {
       expect(find.bySemanticsLabel(label), findsOneWidget);
     }
     expect(tester.takeException(), isNull);
@@ -55,6 +55,22 @@ void main() {
       c.dispose();
     });
   }
+
+  testWidgets('Companion is available from the main menu and offers shared QR scanning', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final c = AppController();
+    await tester.pumpWidget(MotionGamesApp(controller: c));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.bySemanticsLabel('Companion'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Companion controller'), findsOneWidget);
+    expect(find.text('Scan console QR code'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    c.dispose();
+  });
 
   testWidgets('Play sheet offers Family and Advanced tennis; Little Knights has no style choice', (tester) async {
     tester.view.physicalSize = const Size(1080, 2340);
