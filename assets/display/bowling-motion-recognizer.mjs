@@ -24,8 +24,24 @@ function multiply(a, b) {
   };
 }
 
+const wrap = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle));
+
+// Aim is held inside these bands, so hand tremor and sensor noise do not move a steady aim.
+const AIM_BAND_X = 0.012, AIM_BAND_ANGLE = 0.0015;
+// Arming locks the aim from this long before the tap, so the tap's own jolt is not part of it.
+const LOCK_BEFORE_NS = 150e6;
+// What counts as a real bowling swing rather than a twitch, a tap or a jiggle. The phone must turn
+// through a real arc (net rotation away from where the swing began, so shaking back and forth does
+// not add up), reach a real swing speed, and keep moving long enough. A pause shorter than
+// SWING_QUIET_MS (the top of a backswing) does not split a swing in two.
+const SWING_MIN_ARC_RAD = 0.9;       // about 50 degrees
+const SWING_MIN_PEAK_RAD_S = 2.5;    // a gentle arm swing; a wrist twitch stays well below
+const SWING_MIN_MS = 150;
+const SWING_QUIET_MS = 150;
+const SWING_MAX_MS = 2500;
+
 function relativeAngles(reference, current) {
-  if (!reference || !current) return {yaw: 0, pitch: 0};
+  if (!reference || !current) return {yaw: 0, pitch: 0, roll: 0};
   const relative = multiply(
     {x: -reference.x, y: -reference.y, z: -reference.z, w: reference.w},
     current,
@@ -34,6 +50,7 @@ function relativeAngles(reference, current) {
   return {
     yaw: Math.atan2(2 * (w * y + x * z), 1 - 2 * (y * y + z * z)),
     pitch: Math.asin(clamp(2 * (w * x - z * y), -1, 1)),
+    roll: Math.atan2(2 * (w * z + x * y), 1 - 2 * (x * x + z * z)),
   };
 }
 
@@ -54,6 +71,34 @@ export class BowlingMotionRecognizer {
     this._candidateStartNs = null;
     this._candidateSamples = 0;
     this._gesture = null;
+    this.lastSpeed = 0;
+    /// Position and direction frozen while armed: the swing then only sets power (and hook).
+    this.locked = null;
+    /// Why the last arm ended: 'thrown' or 'cancel'. Nothing else unlocks the aim.
+    this.lastDisarmReason = null;
+    /// Movements that were not a swing while armed: 'small' (too little arc), 'gentle' (too slow)
+    /// or 'long' (kept moving). [rejections] counts them so a page can react to each one.
+    this.lastRejection = null;
+    this.rejections = 0;
+    this._latestGyroNs = null;
+    this._clearAim();
+  }
+
+  _clearAim() {
+    this._drift = {yaw: 0, pitch: 0, roll: 0};
+    this._previousOrientation = null;
+    this._shown = {x: 0, angle: 0};
+    this._aimHistory = [];
+  }
+
+  /// Below this gyro speed (rad/s) the phone counts as still. Orientation changes while still are
+  /// sensor drift: the game rotation vector has no compass, so its heading slowly wanders.
+  _stillSpeed() {
+    return Math.max(0.03, this.noiseRms * 4);
+  }
+
+  _minPeak() {
+    return Math.max(SWING_MIN_PEAK_RAD_S, this.threshold * 1.12);
   }
 
   setHandedness(value) {
@@ -68,6 +113,7 @@ export class BowlingMotionRecognizer {
     this._candidateStartNs = null;
     this._candidateSamples = 0;
     this.referenceOrientation = null;
+    this._clearAim();
     this._calibration = {gyro: [], orientations: []};
   }
 
@@ -103,6 +149,8 @@ export class BowlingMotionRecognizer {
 
   arm() {
     if (!this.calibrated) return false;
+    const lock = this._latestGyroNs == null ? this.aim() : this._aimBefore(this._latestGyroNs - LOCK_BEFORE_NS);
+    this.locked = {x: lock.x, angle: lock.angle};
     this.armed = true;
     this._gesture = null;
     this._lastGyroTimestampNs = null;
@@ -111,25 +159,57 @@ export class BowlingMotionRecognizer {
     return true;
   }
 
-  disarm() {
+  disarm(reason = 'cancel') {
+    if (this.armed) this.lastDisarmReason = reason;
     this.armed = false;
+    this.locked = null;
     this._gesture = null;
     this._candidateStartNs = null;
     this._candidateSamples = 0;
   }
 
-  aim() {
-    const {yaw, pitch} = relativeAngles(
-      this.referenceOrientation,
-      this.latestOrientation,
-    );
-    const handedness = this.handedness === 'left' ? -1 : 1;
+  /// Orientation relative to the calibrated hold, without the drift gathered while still.
+  tilt() {
+    const r = relativeAngles(this.referenceOrientation, this.latestOrientation);
+    const drift = this._drift;
     return {
-      x: clamp(yaw * handedness * (0.43 / 0.65), -0.43, 0.43),
-      angle: clamp(pitch * 0.11, -0.065, 0.065),
-      power: 0.72,
-      spin: 0,
+      yaw: wrap(r.yaw - drift.yaw),
+      pitch: wrap(r.pitch - drift.pitch),
+      roll: wrap(r.roll - drift.roll),
     };
+  }
+
+  aim() {
+    if (this.armed && this.locked) {
+      return {x: this.locked.x, angle: this.locked.angle, power: 0.72, spin: 0};
+    }
+    const {yaw, pitch} = this.tilt();
+    const handedness = this.handedness === 'left' ? -1 : 1;
+    const x = clamp(yaw * handedness * (0.43 / 0.65), -0.43, 0.43);
+    const angle = clamp(pitch * 0.11, -0.065, 0.065);
+    const shown = this._shown;
+    shown.x = clamp(shown.x, x - AIM_BAND_X, x + AIM_BAND_X);
+    shown.angle = clamp(shown.angle, angle - AIM_BAND_ANGLE, angle + AIM_BAND_ANGLE);
+    return {x: shown.x, angle: shown.angle, power: 0.72, spin: 0};
+  }
+
+  /// What the screen draws so players can see detection working: tilt (rad), armed, and swing
+  /// strength where 1 is the swing threshold.
+  telemetry() {
+    return {
+      ...this.tilt(),
+      armed: this.armed ? 1 : 0,
+      energy: this.calibrated ? clamp(this.lastSpeed / this._minPeak(), 0, 3) : 0,
+    };
+  }
+
+  _aimBefore(timestampNs) {
+    let pick = this._aimHistory[0];
+    for (const entry of this._aimHistory) {
+      if (entry.t > timestampNs) break;
+      pick = entry;
+    }
+    return pick ?? this.aim();
   }
 
   addSample(sample) {
@@ -137,6 +217,14 @@ export class BowlingMotionRecognizer {
     if (sample.sensor === 'orientation') {
       const orientation = normalizeQuaternion(sample);
       if (!orientation) return null;
+      if (this.calibrated && this._previousOrientation &&
+          this.lastSpeed < this._stillSpeed()) {
+        const step = relativeAngles(this._previousOrientation, orientation);
+        this._drift.yaw += step.yaw;
+        this._drift.pitch += step.pitch;
+        this._drift.roll += step.roll;
+      }
+      this._previousOrientation = orientation;
       this.latestOrientation = orientation;
       if (this._calibration) {
         this._calibration.orientations.push(orientation);
@@ -154,6 +242,22 @@ export class BowlingMotionRecognizer {
     if (this._calibration) {
       this._calibration.gyro.push({x: sample.x, y: sample.y, z: sample.z});
       return null;
+    }
+    this._latestGyroNs = sample.timestampNs;
+    if (this.calibrated) {
+      this.lastSpeed = Math.hypot(
+        sample.x - this.bias.x,
+        sample.y - this.bias.y,
+        sample.z - this.bias.z,
+      );
+      if (!this._gesture) {
+        const aim = this.aim();
+        this._aimHistory.push({t: sample.timestampNs, x: aim.x, angle: aim.angle});
+        while (this._aimHistory.length > 1 &&
+            this._aimHistory[0].t < sample.timestampNs - 1e9) {
+          this._aimHistory.shift();
+        }
+      }
     }
     if (!this.calibrated || !this.armed) return null;
 
@@ -185,12 +289,13 @@ export class BowlingMotionRecognizer {
       this._gesture = {
         startNs: this._candidateStartNs,
         lastNs: timestampNs,
+        lastMovingNs: timestampNs,
         peakSpeed: speed,
         peakVector: gyro,
         integralX: 0,
         integralY: 0,
         integralZ: 0,
-        quietSamples: 0,
+        arc: 0,
       };
       this._candidateStartNs = null;
       this._candidateSamples = 0;
@@ -203,42 +308,40 @@ export class BowlingMotionRecognizer {
     gesture.integralX += gyro.x * dt;
     gesture.integralY += gyro.y * dt;
     gesture.integralZ += gyro.z * dt;
+    gesture.arc = Math.max(
+      gesture.arc,
+      Math.hypot(gesture.integralX, gesture.integralY, gesture.integralZ),
+    );
     if (speed > gesture.peakSpeed) {
       gesture.peakSpeed = speed;
       gesture.peakVector = gyro;
     }
-    gesture.quietSamples = speed < this.threshold * 0.55
-      ? gesture.quietSamples + 1
-      : 0;
+    if (speed >= this.threshold * 0.55) gesture.lastMovingNs = timestampNs;
 
-    const durationMs = (timestampNs - gesture.startNs) / 1e6;
-    if (durationMs > 900) {
-      this.disarm();
-      return null;
+    const durationMs = (gesture.lastMovingNs - gesture.startNs) / 1e6;
+    if ((timestampNs - gesture.startNs) / 1e6 > SWING_MAX_MS) {
+      return this._reject('long');
     }
-    if (durationMs < 80 || gesture.quietSamples < 3) return null;
-    if (gesture.peakSpeed < this.threshold * 1.12) {
-      this._gesture = null;
-      this._candidateStartNs = null;
-      this._candidateSamples = 0;
-      return null;
+    // Not finished until the phone has settled: a short pause (top of the backswing) continues it.
+    if ((timestampNs - gesture.lastMovingNs) / 1e6 < SWING_QUIET_MS) return null;
+    if (gesture.arc < SWING_MIN_ARC_RAD || durationMs < SWING_MIN_MS) {
+      return this._reject('small');
     }
+    if (gesture.peakSpeed < this._minPeak()) return this._reject('gentle');
 
-    const {yaw, pitch} = relativeAngles(
-      this.referenceOrientation,
-      this.latestOrientation,
-    );
     const handedness = this.handedness === 'left' ? -1 : 1;
+    const locked = this.locked ?? this.aim();
     const action = {
       direction: Math.sign(gesture.integralX || gesture.peakVector.x),
-      position: clamp(yaw * handedness * (0.43 / 0.65), -0.43, 0.43),
-      angle: clamp(pitch * 0.11, -0.065, 0.065),
-      power: clamp(0.15 + (gesture.peakSpeed - this.threshold) / 5.5, 0.15, 1),
+      position: locked.x,
+      angle: locked.angle,
+      power: clamp(0.15 + (gesture.peakSpeed - this._minPeak()) / 5, 0.15, 1),
       spin: clamp(gesture.integralZ * handedness / 1.1, -1, 1),
       peakAngularSpeed: gesture.peakSpeed,
+      arcRad: gesture.arc,
       durationMs,
     };
-    this.disarm();
+    this.disarm('thrown');
     return action;
   }
 
@@ -255,6 +358,16 @@ export class BowlingMotionRecognizer {
       sum.w += value.w * sign;
     }
     return normalizeQuaternion(sum);
+  }
+
+  /// A movement that was not a swing: forget it and stay armed. The aim stays locked.
+  _reject(reason) {
+    this.lastRejection = reason;
+    this.rejections++;
+    this._gesture = null;
+    this._candidateStartNs = null;
+    this._candidateSamples = 0;
+    return null;
   }
 
   _resetDetection() {

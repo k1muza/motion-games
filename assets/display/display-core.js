@@ -3,7 +3,7 @@
 // plays shell-owned audio and relays telemetry. Transport (WebSocket, Cast, in-process) is supplied by the caller.
 import {createGameAudio} from './audio.js';
 
-export const routes={tennis:'/games/tennis/index.html',fight:'/games/fight/index.html',brawl:'/games/brawl/index.html'};
+export const routes={tennis:'/games/tennis/index.html',fight:'/games/fight/index.html',brawl:'/games/brawl/index.html',bowling:'/games/bowling/index.html'};
 export const names={tennis:'Smash Tennis',fight:'Little Knights',brawl:'KayKit Brawl'};
 const idle=()=>({type:'motion',tracked:false,calibrated:false,x:0,guard:false});
 

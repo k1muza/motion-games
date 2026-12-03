@@ -560,6 +560,55 @@ class SessionPanel extends StatelessWidget {
             ),
           ),
         ];
+      case 'bowling':
+        final mode = c.settings.bowlingMode;
+        return [
+          ...controls,
+          field(
+            'Bowlers',
+            choice(c.settings.bowlingPlayers, const {
+              1: '1',
+              2: '2',
+              3: '3',
+              4: '4',
+            }, (v) => c.update((s) => s.bowlingPlayers = v)),
+          ),
+          field(
+            'Mode',
+            choice(mode, const {
+              'little': 'Little',
+              'family': 'Family',
+              'pro': 'Pro',
+            }, (v) => c.update((s) => s.bowlingMode = v)),
+          ),
+          field(
+            'Game length',
+            choice(c.settings.bowlingFrames, const {
+              3: '3 frames',
+              10: '10 frames',
+            }, (v) => c.update((s) => s.bowlingFrames = v)),
+          ),
+          field(
+            'First bowler',
+            choice(c.settings.bowlingCharacter, const {
+              'muku': 'Muku',
+              'jemima': 'Jemima',
+            }, (v) => c.update((s) => s.bowlingCharacter = v)),
+          ),
+          if (!p1Phone) hand,
+          Text(
+            switch (mode) {
+              'little' => 'Little: bumpers on, gentle aim help and steadier power. Bowlers take turns.',
+              'family' => 'Family: bumpers on and a light assist. Bowlers take turns.',
+              _ => 'Pro: no bumpers or assist. A swing also moves on to the next frame.',
+            },
+            style: const TextStyle(
+              color: Ui.muted,
+              fontWeight: FontWeight.w700,
+              fontSize: 13,
+            ),
+          ),
+        ];
       default:
         return [
           ...controls,

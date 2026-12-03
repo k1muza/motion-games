@@ -19,7 +19,8 @@ async function loadPlaywright(){
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://x'),file=path.join(root,url.pathname==='/pad'?'pad.html':decodeURIComponent(url.pathname));
  if(!file.startsWith(root)||!fs.existsSync(file)){res.writeHead(404);res.end();return}
- res.writeHead(200,{'Content-Type':file.endsWith('.html')?'text/html':'application/octet-stream'});fs.createReadStream(file).pipe(res);
+ // Module scripts only run with a JavaScript type.
+ res.writeHead(200,{'Content-Type':file.endsWith('.html')?'text/html':/\.m?js$/.test(file)?'text/javascript':'application/octet-stream'});fs.createReadStream(file).pipe(res);
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const base='http://127.0.0.1:'+server.address().port;
@@ -103,6 +104,30 @@ try{
   p.send({type:'state',player:2,game:'tennis',title:'Smash Tennis',playing:true,inUse:both,screens:['computer','computer']});
   await p.page.waitForFunction(()=>document.getElementById('note').hidden);
   assert.equal(await p.page.locator('#status').textContent(),'Playing · watch the computer');
+  await p.ctx.close();
+ });
+ await check('Sunset Strike in a browser: bowling sliders and BOWL, never the Little Knights buttons',async()=>{
+  // Regression: without motion sensors, bowling fell through to ADVANCE / BACK / SHIELD / ATTACK.
+  const p=await phone(1,{game:'bowling',title:'Sunset Strike',playing:true,inUse:[true,false],screens:['computer','computer']});
+  assert.equal(await p.page.locator('button.key').count(),1);
+  assert.equal(await p.page.locator('button.key',{hasText:'ATTACK'}).count(),0);
+  assert.equal(await p.page.locator('.bowl-slider').count(),4);
+  await p.page.locator('input[data-bowling=x]').fill('-0.2');
+  await p.page.locator('input[data-bowling=power]').fill('0.9');
+  await until(()=>p.last('bowling')?.state.x===-.2&&p.last('bowling').state.power===.9);
+  assert.equal(p.last('bowling').state.motion,0);
+  assert.equal(await p.page.locator('.bowl-slider output').first().textContent(),'L 20 cm');
+  const up=await press(p.page,'BOWL');await up();
+  await until(()=>p.last('action'));
+  assert.equal(p.last('action').action,'swing');
+  assert.equal(p.last('action').power,.9);
+  assert.equal(p.last('action').bowling.x,-.2);
+  await p.page.screenshot({path:path.join(shots,'pad-bowling.png')});
+  // Switching to another game rebuilds the controller.
+  p.send({type:'state',player:1,game:'fight',title:'Little Knights',playing:false,inUse:[true,false],screens:['computer','computer']});
+  await p.page.waitForFunction(()=>[...document.querySelectorAll('button.key')].some(b=>b.textContent.includes('ATTACK')));
+  assert.equal(await p.page.locator('.bowl-slider').count(),0);
+  assert.deepEqual(p.errors,[]);
   await p.ctx.close();
  });
  await check('another phone taking over disables this one',async()=>{

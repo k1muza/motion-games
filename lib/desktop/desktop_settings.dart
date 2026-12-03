@@ -30,6 +30,11 @@ class DesktopSettings {
   // Per-game session options.
   String tennisStyle = 'family', tennisLevel = 'easy';
 
+  /// Sunset Strike: bowlers taking turns, their play mode, game length and Player 1's bowler.
+  int bowlingPlayers = 1, bowlingFrames = 3;
+  String bowlingMode = 'little', bowlingCharacter = 'muku';
+  static const bowlingModes = ['little', 'family', 'pro'], bowlingCharacters = ['muku', 'jemima'];
+
   /// How Player 1 plays: `camera` (this computer's webcam) or `phone` (a browser phone controller).
   String p1Control = 'camera';
 
@@ -43,6 +48,8 @@ class DesktopSettings {
 
   String opponent(String game) => switch (game) {
         'tennis' => tennisOpponent,
+        // Bowlers take turns at the one camera (or phone): there is no Player 2 opponent.
+        'bowling' => 'none',
         _ => fightOpponent,
       };
 
@@ -85,6 +92,10 @@ class DesktopSettings {
         'p1Control': p1Control,
         'tennisOpponent': tennisOpponent,
         'fightOpponent': fightOpponent,
+        'bowlingPlayers': bowlingPlayers,
+        'bowlingFrames': bowlingFrames,
+        'bowlingMode': bowlingMode,
+        'bowlingCharacter': bowlingCharacter,
       };
 
   static DesktopSettings fromJson(Map<String, dynamic> j) {
@@ -118,13 +129,17 @@ class DesktopSettings {
     s.graphics = GraphicsQuality.values.firstWhere((g) => g.name == j['graphics'], orElse: () => GraphicsQuality.balanced);
     s.developer = pick('developer', false);
     s.setupDone = pick('setupDone', false);
-    s.lastGame = pick('lastGame', 'fight', (v) => ['tennis', 'fight'].contains(v));
+    s.lastGame = pick('lastGame', 'fight', (v) => ['tennis', 'fight', 'bowling'].contains(v));
     s.tennisStyle = pick('tennisStyle', 'family', (v) => ['family', 'advanced'].contains(v));
     s.tennisLevel = pick('tennisLevel', 'easy', (v) => ['easy', 'normal', 'hard'].contains(v));
     // Settings files from before phone controllers only have fightCpu.
     s.fightOpponent = pick('fightOpponent', pick('fightCpu', true) ? 'cpu' : 'keyboard', (v) => opponentsFor['fight']!.contains(v));
     s.tennisOpponent = pick('tennisOpponent', 'cpu', (v) => opponentsFor['tennis']!.contains(v));
     s.p1Control = pick('p1Control', 'camera', (v) => ['camera', 'phone'].contains(v));
+    s.bowlingPlayers = pick('bowlingPlayers', 1, (v) => v >= 1 && v <= 4);
+    s.bowlingFrames = pick('bowlingFrames', 3, (v) => v == 3 || v == 10);
+    s.bowlingMode = pick('bowlingMode', 'little', bowlingModes.contains);
+    s.bowlingCharacter = pick('bowlingCharacter', 'muku', bowlingCharacters.contains);
     return s;
   }
 }

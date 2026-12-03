@@ -493,6 +493,18 @@ class DesktopController extends ChangeNotifier {
     },
     'fight' =>
       practice ? {'cpu': false, 'practice': true} : {'cpu': settings.fightCpu},
+    // Every bowler plays the chosen mode; the two bowlers alternate, starting with Player 1's pick.
+    'bowling' => {
+      'players': settings.bowlingPlayers,
+      'frames': settings.bowlingFrames,
+      'modes': List.filled(settings.bowlingPlayers, settings.bowlingMode),
+      'characters': [
+        for (var i = 0; i < settings.bowlingPlayers; i++)
+          DesktopSettings.bowlingCharacters[(DesktopSettings.bowlingCharacters.indexOf(settings.bowlingCharacter) + i) % 2],
+      ],
+      // The bowlers on screen throw with the same hand the camera watches.
+      'hand': settings.rightHand ? 'right' : 'left',
+    },
     _ => const {},
   };
 

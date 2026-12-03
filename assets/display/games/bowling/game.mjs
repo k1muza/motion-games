@@ -6,7 +6,7 @@ import {MODES,BUMPER,assistedShot,feedback} from './family.mjs';
 import * as T from '../../vendor/three/build/three.module.js';
 import {buildVenue} from './venue.mjs';
 import {woodMaterial,lighting,contactShadow} from './visuals.mjs';
-import {createBowler as createProceduralBowler,CHARACTERS} from './characters.mjs';
+import {createBowler as createProceduralBowler,CHARACTERS,handedness} from './characters.mjs';
 let useRigged=new URLSearchParams(location.search).get('rigged')!=='0',createBowler=createProceduralBowler;if(useRigged){try{createBowler=(await import('./rigged-characters.mjs?v=20-ready')).createBowler;}catch(error){useRigged=false;console.warn('Imported bowler assets unavailable; using fallback',error);}}
 import {Sim,rack,DT,LANE,PIN_PROFILE,frameDone,resetRack,scoring,clamp} from './physics3d.mjs';
 const $=id=>document.getElementById(id);
@@ -97,11 +97,32 @@ window.addEventListener('keydown',e=>{if(setupOpen){if(e.code==='Escape')closeSe
 let touch=null;renderer.domElement.style.touchAction='none';renderer.domElement.addEventListener('pointerdown',e=>{if(phase==='aim'&&!setupOpen&&!characterPicker)touch={x:e.clientX,y:e.clientY,t:performance.now()};});renderer.domElement.addEventListener('pointerup',e=>{if(!touch)return;let dy=touch.y-e.clientY,dx=e.clientX-touch.x,dt=Math.max(75,performance.now()-touch.t);touch=null;if(dy>(activeMode()==='little'?12:25)){let i=inputs();i.power=clamp(dy/dt*1.25,.12,1);i.angle=clamp(i.angle+dx/Math.max(dy,1)*.025,-.065,.065);start(i);}});
 const embedded=parent!==window;let remoteShot=-1,remoteOptions='';
 function tell(type,data={}){if(embedded)parent.postMessage({channel:'motion-games',game:'bowling',type,...data},location.origin);}
-function remoteControls(packet){if(!packet.tracked||!packet.calibrated)return;let input=packet.bowling;
- if(phase==='aim'&&!setupOpen&&!characterPicker){$('pos').value=clamp(input?.x??(packet.x*.43),-.43,.43);if(input){$('aim').value=clamp(input.angle,-.065,.065);$('power').value=clamp(input.power,0,1);$('spin').value=clamp(input.spin,-1,1);}window.refreshReadouts?.();}
- if(packet.shot&&Number.isFinite(packet.shot.id)&&packet.shot.id>remoteShot){remoteShot=packet.shot.id;if(phase==='result'&&activeMode()==='pro'){advance();return;}if(phase==='over'){newMatch();return;}if(phase==='aim')start({...inputs(),power:clamp(packet.shot.power,0,1)});}}
+// Webcam lane position. A body is never still and the torso shifts as the arm swings, so the raw
+// position is eased, finer near the centre, held inside a small dead band, and the ball leaves from
+// where the bowler stood before the swing began rather than where the swing carried them.
+const CAM_EASE=.3,CAM_BAND=.035,CAM_PRESWING=800,camLane={v:null,shown:0,t:0,hist:[]};
+function cameraLane(x){let now=performance.now(),target=.43*Math.sign(x)*Math.min(1,Math.abs(x))**1.4;
+ if(camLane.v==null)camLane.v=camLane.shown=target;else camLane.v+=(target-camLane.v)*(1-Math.exp(-Math.min(.25,(now-camLane.t)/1000)/CAM_EASE));
+ camLane.t=now;camLane.shown=clamp(camLane.shown,camLane.v-CAM_BAND,camLane.v+CAM_BAND);
+ camLane.hist.push({t:now,v:camLane.shown});while(camLane.hist.length&&camLane.hist[0].t<now-2000)camLane.hist.shift();return camLane.shown;}
+function preSwingLane(age=0){let at=performance.now()-age-CAM_PRESWING,h=camLane.hist,pick=h[0];for(let e of h){if(e.t>at)break;pick=e;}return pick?pick.v:camLane.shown;}
+// Phone motion check: a small phone that turns as the controller phone does, with its swing strength
+// against the threshold (the gold mark), so players can see what the sensors detect.
+let phoneVizTimer=0,phoneSwingTimer=0;
+function showPhone(b){const el=$('phoneViz');if(!b||b.motion!==1){el.hidden=true;return;}
+ el.hidden=false;el.style.top=Math.round($('board').getBoundingClientRect().bottom+10)+'px';
+ // Phone axes (x right, y up, z out of the screen) drawn in CSS axes (y down): pitch and roll flip.
+ $('pvPhone').style.transform=`rotateY(${b.yaw}rad) rotateX(${-b.pitch}rad) rotateZ(${-b.roll}rad)`;
+ const e=b.energy||0,armed=b.armed===1;el.querySelector('.pvMeter b').style.width=Math.min(100,e/3*100)+'%';
+ el.classList.toggle('armed',armed);el.classList.toggle('over',e>=1);
+ $('pvLabel').textContent=armed?(e>=1?'Swing!':'Aim locked · swing!'):e>=1?'Swing seen · lock aim first':Math.abs(b.yaw)<.035&&Math.abs(b.pitch)<.035?'Phone centred':'Aiming';
+ clearTimeout(phoneVizTimer);phoneVizTimer=setTimeout(()=>{el.hidden=true;},2000);}
+function flashPhone(){const el=$('phoneViz');if(el.hidden)return;el.classList.add('swing');clearTimeout(phoneSwingTimer);phoneSwingTimer=setTimeout(()=>el.classList.remove('swing'),700);}
+function remoteControls(packet){if(!packet.tracked||!packet.calibrated){camLane.v=null;camLane.hist.length=0;return;}let input=packet.bowling,lane=input?null:cameraLane(Number(packet.x)||0);if(packet.pad)showPhone(input);
+ if(phase==='aim'&&!setupOpen&&!characterPicker){$('pos').value=clamp(input?.x??lane,-.43,.43);if(input){$('aim').value=clamp(input.angle,-.065,.065);$('power').value=clamp(input.power,0,1);$('spin').value=clamp(input.motion===1&&activeMode()==='little'?0:input.spin,-1,1);}window.refreshReadouts?.();}
+ if(packet.shot&&Number.isFinite(packet.shot.id)&&packet.shot.id>remoteShot){remoteShot=packet.shot.id;if(packet.pad)flashPhone();if(phase==='result'&&activeMode()==='pro'){advance();return;}if(phase==='over'){newMatch();return;}if(phase==='aim'){if(!input)$('pos').value=clamp(preSwingLane(Number(packet.shot.age)||0),-.43,.43);start({...inputs(),power:clamp(packet.shot.power,0,1)});}}}
 window.addEventListener('message',e=>{if(e.source!==parent||e.origin!==location.origin||e.data?.channel!=='motion-games')return;let p=e.data.packet;if(!p)return;
- if(p.type==='motion')remoteControls(p);else if(p.type==='restart')newMatch();else if(p.type==='options'){let o=p.options||{},key=JSON.stringify(o);if(key===remoteOptions)return;remoteOptions=key;let n=clamp(Math.round(Number(o.players)||1),1,4);$('players').value=n;$('frames').value=o.frames===10?'10':'3';for(let i=0;i<n;i++){let mode=o.modes?.[i]??o.mode;modeChoices[i]=MODES[mode]?mode:'little';let char=o.characters?.[i];if(CHARACTERS[char])characterChoices[i]=char;bumperChoices[i]=modeChoices[i]!=='pro';}newMatch();}else if(p.type==='audio-state'){sound=!p.muted&&p.unlocked&&p.effects;$('sound').textContent=sound?'Sound off':'Sound on';}});
+ if(p.type==='motion')remoteControls(p);else if(p.type==='restart')newMatch();else if(p.type==='options'){let o=p.options||{},key=JSON.stringify(o);if(key===remoteOptions)return;remoteOptions=key;let n=clamp(Math.round(Number(o.players)||1),1,4);$('players').value=n;$('frames').value=o.frames===10?'10':'3';for(let i=0;i<n;i++){let mode=o.modes?.[i]??o.mode;modeChoices[i]=MODES[mode]?mode:'little';let char=o.characters?.[i];if(CHARACTERS[char])characterChoices[i]=char;bumperChoices[i]=modeChoices[i]!=='pro';}handedness.left=o.hand==='left';newMatch();}else if(p.type==='audio-state'){sound=!p.muted&&p.unlocked&&p.effects;$('sound').textContent=sound?'Sound off':'Sound on';}});
 if(embedded){$('sound').hidden=true;}
 
 window.addEventListener('message',e=>{if(e.origin!==location.origin)return;let m=e.data;if(m?.type==='bowling-throw')start(m);});

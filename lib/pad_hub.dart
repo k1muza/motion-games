@@ -32,7 +32,13 @@ class PadSlot {
   bool get connected => _socket != null;
   String move = 'neutral';
   bool guard = false;
-  Map<String, double> bowling = {'x': 0, 'angle': 0, 'power': .72, 'spin': 0};
+  /// Bowling aim, plus what the phone's motion sensors read (`motion` 1 while they drive the aim):
+  /// tilt in radians, `armed` 0/1 and swing `energy` (1 = swing threshold). The game draws these.
+  static const idleBowling = <String, double>{
+    'x': 0, 'angle': 0, 'power': .72, 'spin': 0,
+    'motion': 0, 'yaw': 0, 'pitch': 0, 'roll': 0, 'armed': 0, 'energy': 0,
+  };
+  Map<String, double> bowling = Map.of(idleBowling);
   int? rtt;
   DateTime _lastHeard = DateTime.now();
   final _actions = <DateTime>[];
@@ -41,7 +47,7 @@ class PadSlot {
   void _reset() {
     move = 'neutral';
     guard = false;
-    bowling = {'x': 0, 'angle': 0, 'power': .72, 'spin': 0};
+    bowling = Map.of(PadSlot.idleBowling);
     _bowlingUpdateTimesUs.clear();
     _actions.clear();
   }
@@ -219,6 +225,12 @@ class PadHub extends ChangeNotifier {
       'angle': read('angle', slot.bowling['angle']!, -.065, .065),
       'power': read('power', slot.bowling['power']!, .12, 1),
       'spin': read('spin', slot.bowling['spin']!, -1, 1),
+      'motion': read('motion', slot.bowling['motion']!, 0, 1).roundToDouble(),
+      'yaw': read('yaw', slot.bowling['yaw']!, -pi, pi),
+      'pitch': read('pitch', slot.bowling['pitch']!, -pi, pi),
+      'roll': read('roll', slot.bowling['roll']!, -pi, pi),
+      'armed': read('armed', slot.bowling['armed']!, 0, 1).roundToDouble(),
+      'energy': read('energy', slot.bowling['energy']!, 0, 3),
     };
     final changed = next.entries.any(
       (entry) => (entry.value - slot.bowling[entry.key]!).abs() > .002,
@@ -237,16 +249,7 @@ class PadHub extends ChangeNotifier {
     final now = DateTime.now();
     for (final s in slots) {
       final bowlingMoved = s.bowling.entries.any(
-        (entry) =>
-            (entry.value -
-                    const {
-                      'x': 0.0,
-                      'angle': 0.0,
-                      'power': .72,
-                      'spin': 0.0,
-                    }[entry.key]!)
-                .abs() >
-            .002,
+        (entry) => (entry.value - PadSlot.idleBowling[entry.key]!).abs() > .002,
       );
       if (s.connected &&
           (s.move != 'neutral' || s.guard || bowlingMoved) &&

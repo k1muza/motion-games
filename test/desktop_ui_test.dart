@@ -105,6 +105,46 @@ void main() {
     c.dispose();
   });
 
+  testWidgets('Sunset Strike is in the library and Play sends its bowlers, mode and length', (tester) async {
+    final (c, platform) = await pumpApp(tester, const Size(1280, 720));
+    expect(desktopGames.map((g) => g.id), contains('bowling'));
+    c.select(desktopGameById('bowling'));
+    await tester.pump();
+    expect(find.text('BOWLERS'), findsOneWidget);
+    expect(find.text('PLAYER 2'), findsNothing, reason: 'bowlers take turns; there is no opponent');
+    expect(find.text('10 frames'), findsOneWidget);
+    expect(find.text('Jemima'), findsOneWidget);
+    c.update((s) => s
+      ..bowlingPlayers = 3
+      ..bowlingMode = 'pro'
+      ..bowlingFrames = 10
+      ..bowlingCharacter = 'jemima'
+      ..rightHand = false);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Play'));
+    await tester.pump(const Duration(milliseconds: 300));
+    final play = platform.posted.lastWhere((m) => m['type'] == 'play');
+    expect(play['game'], 'bowling');
+    expect(play['pads'], [false, false]);
+    expect(play['options'], {
+      'players': 3,
+      'frames': 10,
+      'modes': ['pro', 'pro', 'pro'],
+      'characters': ['jemima', 'muku', 'jemima'],
+      'hand': 'left',
+    });
+    expect((play['settings'] as Map)['game'], 'bowling');
+    expect(platform.posted.any((m) => m['type'] == 'camera' && m['action'] == 'start'), true);
+    final saved = DesktopSettings.fromJson(c.settings.toJson());
+    expect([saved.lastGame, saved.bowlingPlayers, saved.bowlingMode, saved.bowlingFrames, saved.bowlingCharacter],
+        ['bowling', 3, 'pro', 10, 'jemima']);
+    platform.page({'type': 'exit'});
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpWidget(const SizedBox());
+    c.dispose();
+  });
+
   testWidgets('Play sends the game, options and motion profile, and fills the window', (tester) async {
     final (c, platform) = await pumpApp(tester, const Size(1280, 720));
     c.select(desktopGameById('fight'));

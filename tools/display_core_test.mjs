@@ -44,3 +44,20 @@ test('options changed during play are delivered at once', () => {
   h.display.packet({type: 'options', game: 'brawl', options: {cpu: true, player1: 'Knight'}});
   assert.deepEqual(h.delivered.filter(p => p.type === 'options').at(-1), {type: 'options', options: {cpu: true, player1: 'Knight'}});
 });
+
+// Regression: Sunset Strike was in the app but had no route, so the desktop and TV showed only the
+// host's blank background (with the home music) instead of the game.
+test('every game the app offers has a page to load', async () => {
+  const {readFile} = await import('node:fs/promises');
+  const {routes} = await import('../assets/display/display-core.js');
+  const dart = await readFile(new URL('../lib/games.dart', import.meta.url), 'utf8');
+  const ids = [...dart.matchAll(/\bid: '([a-z]+)'/g)].map(m => m[1]);
+  assert.ok(ids.includes('bowling'));
+  for (const id of ids) {
+    assert.ok(routes[id], `no route for ${id}`);
+    await readFile(new URL('../assets/display' + routes[id], import.meta.url));
+    const h = harness();
+    h.display.packet({type: 'game', game: id, revision: 0, hostSession: 'r-' + id});
+    assert.equal(h.frame.src.split('?')[0], routes[id]);
+  }
+});

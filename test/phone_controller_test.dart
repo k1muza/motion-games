@@ -182,6 +182,12 @@ void main() {
           'angle': -.065,
           'power': .12,
           'spin': 1.0,
+          'motion': 0.0,
+          'yaw': 0.0,
+          'pitch': 0.0,
+          'roll': 0.0,
+          'armed': 0.0,
+          'energy': 0.0,
         });
 
         ws.add(
@@ -200,6 +206,12 @@ void main() {
           'angle': .065,
           'power': 1.0,
           'spin': -1.0,
+          'motion': 0.0,
+          'yaw': 0.0,
+          'pitch': 0.0,
+          'roll': 0.0,
+          'armed': 0.0,
+          'energy': 0.0,
         });
         await ws.close();
       },
