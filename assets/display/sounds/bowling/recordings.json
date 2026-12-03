@@ -1,0 +1,182 @@
+{
+ "sfx/release-1": {
+  "duration": 0.635,
+  "lufs": -19.9,
+  "peak_db": -4.0
+ },
+ "sfx/release-2": {
+  "duration": 0.735,
+  "lufs": -21.7,
+  "peak_db": -4.0
+ },
+ "sfx/roll-lane": {
+  "duration": 3.0,
+  "lufs": -26.0,
+  "peak_db": -12.2
+ },
+ "sfx/roll-body": {
+  "duration": 4.95,
+  "lufs": -26.0,
+  "peak_db": -9.4
+ },
+ "sfx/crash-1": {
+  "duration": 1.274,
+  "lufs": -24.2,
+  "peak_db": -2.0
+ },
+ "sfx/crash-2": {
+  "duration": 1.815,
+  "lufs": -19.9,
+  "peak_db": -2.0
+ },
+ "sfx/crash-3": {
+  "duration": 1.423,
+  "lufs": -21.7,
+  "peak_db": -2.0
+ },
+ "sfx/knock-1": {
+  "duration": 0.178,
+  "lufs": -28.4,
+  "peak_db": -3.0
+ },
+ "sfx/knock-2": {
+  "duration": 0.16,
+  "lufs": -27.7,
+  "peak_db": -3.0
+ },
+ "sfx/knock-3": {
+  "duration": 0.165,
+  "lufs": -29.2,
+  "peak_db": -3.0
+ },
+ "sfx/knock-4": {
+  "duration": 0.155,
+  "lufs": -27.8,
+  "peak_db": -3.0
+ },
+ "sfx/knock-5": {
+  "duration": 0.165,
+  "lufs": -28.5,
+  "peak_db": -3.0
+ },
+ "sfx/knock-6": {
+  "duration": 0.155,
+  "lufs": -27.7,
+  "peak_db": -3.0
+ },
+ "sfx/topple-1": {
+  "duration": 0.619,
+  "lufs": -18.7,
+  "peak_db": -4.0
+ },
+ "sfx/topple-2": {
+  "duration": 0.644,
+  "lufs": -16.4,
+  "peak_db": -4.0
+ },
+ "sfx/topple-3": {
+  "duration": 0.803,
+  "lufs": -17.3,
+  "peak_db": -4.0
+ },
+ "sfx/topple-4": {
+  "duration": 0.584,
+  "lufs": -17.5,
+  "peak_db": -4.0
+ },
+ "sfx/topple-5": {
+  "duration": 0.763,
+  "lufs": -17.8,
+  "peak_db": -4.0
+ },
+ "sfx/topple-6": {
+  "duration": 0.933,
+  "lufs": -17.8,
+  "peak_db": -4.0
+ },
+ "sfx/sweep": {
+  "duration": 3.085,
+  "lufs": -29.4,
+  "peak_db": -6.0
+ },
+ "sfx/reset": {
+  "duration": 3.05,
+  "lufs": -25.0,
+  "peak_db": -6.0
+ },
+ "crowd/cheer-1": {
+  "duration": 4.598,
+  "lufs": -18.0,
+  "peak_db": -4.2
+ },
+ "crowd/cheer-2": {
+  "duration": 3.997,
+  "lufs": -18.0,
+  "peak_db": -4.2
+ },
+ "crowd/cheer-3": {
+  "duration": 4.4,
+  "lufs": -18.0,
+  "peak_db": -6.4
+ },
+ "crowd/cheer-4": {
+  "duration": 4.4,
+  "lufs": -18.0,
+  "peak_db": -5.8
+ },
+ "crowd/cheer-5": {
+  "duration": 4.4,
+  "lufs": -18.5,
+  "peak_db": -1.5
+ },
+ "crowd/applause-1": {
+  "duration": 4.399,
+  "lufs": -21.0,
+  "peak_db": -1.9
+ },
+ "crowd/applause-2": {
+  "duration": 5.4,
+  "lufs": -21.0,
+  "peak_db": -3.7
+ },
+ "crowd/applause-3": {
+  "duration": 5.5,
+  "lufs": -21.0,
+  "peak_db": -7.3
+ },
+ "crowd/ooh-1": {
+  "duration": 2.212,
+  "lufs": -22.0,
+  "peak_db": -5.6
+ },
+ "crowd/ooh-2": {
+  "duration": 2.1,
+  "lufs": -22.0,
+  "peak_db": -4.7
+ },
+ "crowd/victory": {
+  "duration": 14.0,
+  "lufs": -16.0,
+  "peak_db": -1.5
+ },
+ "crowd/alley": {
+  "duration": 13.5,
+  "lufs": -31.0,
+  "peak_db": -4.9
+ },
+ "host/strike": {
+  "duration": 0.773
+ },
+ "host/spare": {
+  "duration": 0.803
+ },
+ "host/ready": {
+  "duration": 0.973
+ },
+ "host/congratulations": {
+  "duration": 1.797
+ },
+ "host/new-high-score": {
+  "duration": 1.634
+ }
+}

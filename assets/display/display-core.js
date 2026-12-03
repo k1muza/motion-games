@@ -70,6 +70,7 @@ export function createDisplay({frame,send,syncDeliver=false,audioEnabled=true,on
   if(e.data.type==='telemetry'){if(onTelemetry)onTelemetry(e.data.data);send({type:'telemetry',game:selected,data:e.data.data});return}
   if(e.data.type==='sound'){if(ready&&linked&&typeof e.data.kind==='string')audio.effect(selected,e.data.kind,Number(e.data.power));return}
   if(e.data.type==='tennis-cue'){if(ready&&linked&&selected==='tennis'&&typeof e.data.kind==='string')audio.cue('tennis',e.data.kind,e.data.data);return}
+  if(e.data.type==='cue'){if(ready&&linked&&e.data.game===selected&&typeof e.data.kind==='string')audio.cue(selected,e.data.kind,e.data.data);return}
   if(e.data.type==='audio-effects'){audio.setEffects(e.data.enabled===true);saveAudio();return}
   if(e.data.type==='match-over'){if(ready)onMatch('over',typeof e.data.winner==='string'?e.data.winner:'');return}
   if(e.data.type==='match-reset'){onMatch('reset');return}

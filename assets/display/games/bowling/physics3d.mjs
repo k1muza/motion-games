@@ -55,14 +55,15 @@ export class Sim{
   this.ball={spin:clamp(spin,-1,1),gutter:false,active:true,r:.108,m:6.2};this.t=0;this.lastHit=0;this.syncBall();
  }
  syncBall(){let p=this.ballBody.translation(),v=this.ballBody.linvel(),q=this.ballBody.rotation();Object.assign(this.ball,{x:p.x,y:p.y,z:-p.z,vx:v.x,vy:v.y,vz:-v.z,q:{x:q.x,y:q.y,z:q.z,w:q.w}});}
- syncPins(){for(let i=0;i<this.pins.length;i++){let p=this.pins[i],b=this.bodies[i],t=b.translation(),v=b.linvel(),q=b.rotation(),upright=up(q);Object.assign(p,{x:t.x,y:t.y,z:-t.z,vx:v.x,vy:v.y,vz:-v.z,q:{x:q.x,y:q.y,z:q.z,w:q.w},tilt:Math.acos(clamp(upright,-1,1))/(Math.PI/2),down:upright<Math.cos(clamp(this.cfg.topple,.15,.9)*Math.PI/2+Math.PI*.07)||Math.abs(t.x)>.527+.025||-t.z>LANE.deckEnd||t.y<-.11});}}
+ /* Audio only: how hard a contact was (0..1), from the bodies' speeds just after it. Reads state; changes nothing. */impactStrength(ballHit,pa,pb){let speed=b=>{if(!b)return{x:0,y:0,z:0};let v=b.linvel();return{x:v.x,y:v.y,z:v.z};},body=id=>{let i=this.pins.findIndex(p=>p.id===id);return i<0?null:this.bodies[i];};let a=ballHit?speed(this.ballBody):speed(body(pa)),c=speed(body(ballHit?(pa??pb):pb)),m=v=>Math.hypot(v.x,v.y,v.z),rel=Math.hypot(a.x-c.x,a.y-c.y,a.z-c.z);return clamp(Math.max(rel,.6*Math.max(m(a),m(c)))/(ballHit?8:5),0,1);}
+  syncPins(){for(let i=0;i<this.pins.length;i++){let p=this.pins[i],b=this.bodies[i],t=b.translation(),v=b.linvel(),q=b.rotation(),upright=up(q);Object.assign(p,{x:t.x,y:t.y,z:-t.z,vx:v.x,vy:v.y,vz:-v.z,q:{x:q.x,y:q.y,z:q.z,w:q.w},tilt:Math.acos(clamp(upright,-1,1))/(Math.PI/2),down:upright<Math.cos(clamp(this.cfg.topple,.15,.9)*Math.PI/2+Math.PI*.07)||Math.abs(t.x)>.527+.025||-t.z>LANE.deckEnd||t.y<-.11});}}
  step(dt=DT){
   if(!this.ball||this.finished)return;this.t+=dt;
   const b=this.ball,body=this.ballBody;
   if(b.spin!==0&&!b.gutter&&Math.abs(b.x)<.53&&b.z<18.15){let late=clamp((b.z-7)/10,0,1),v=body.linvel();body.setLinvel(vec(v.x+b.spin*this.cfg.hook*late*dt,v.y,v.z),true);}
   this.world.step(this.queue);this.syncBall();this.syncPins();
   if(!b.gutter&&Math.abs(b.x)>.53&&b.y<.103&&b.z<18.17){b.gutter=true;this.events.push({type:'gutter'});}
-  this.queue.drainCollisionEvents((a,c,started)=>{if(!started)return;let pa=this.pinColliders.get(a),pb=this.pinColliders.get(c),ballHit=a===this.ballCollider.handle||c===this.ballCollider.handle;if((ballHit&&(pa!==undefined||pb!==undefined))||(pa!==undefined&&pb!==undefined&&pa!==pb)){this.lastHit=this.t;if(this.t-(this.lastSound??-1)>.035){this.events.push({type:'pin',id:pa??pb});this.lastSound=this.t;}}});
+  this.queue.drainCollisionEvents((a,c,started)=>{if(!started)return;let pa=this.pinColliders.get(a),pb=this.pinColliders.get(c),ballHit=a===this.ballCollider.handle||c===this.ballCollider.handle;if((ballHit&&(pa!==undefined||pb!==undefined))||(pa!==undefined&&pb!==undefined&&pa!==pb)){this.lastHit=this.t;if(this.t-(this.lastSound??-1)>.035){this.events.push({type:'pin',id:pa??pb,ball:ballHit,strength:this.impactStrength(ballHit,pa,pb)});this.lastSound=this.t;}}});
   this.hits=this.pins.filter(p=>p.down).length;
   const moving=this.bodies.some(p=>mag(p.linvel())>.095||mag(p.angvel())>.55);
   const ballMoving=mag(body.linvel())>.16;

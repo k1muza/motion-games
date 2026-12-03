@@ -1,5 +1,6 @@
 // Original offline soundtrack and event-driven audio. One context per display.
 import {createTennisDirector,TENNIS_DIRECTIONS} from './tennis-audio.js';
+import {createBowlingDirector} from './bowling-audio.js';
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),hz=n=>440*2**((n-69)/12);
 const durations={'tennis.hit':.14,'tennis.bounce':.12,'tennis.net':.18,'tennis.whoosh':.18,'tennis.miss':.23,'tennis.point':.48,'tennis.great':.4,'tennis.win':1.45,'fight.swing':.26,'fight.hit':.3,'fight.block':.55,'fight.dodge':.24,'fight.count':.15,'fight.go':.48,'fight.round':.85,'fight.win':1.6,'fight.draw':.55,'bowling.pin':.22,'bowling.gutter':.35,'bowling.strike':1.1,'bowling.spare':.7,'bowling.turkey':1.4,'bowling.normal':.32,'ui.select':.13,'music.hat':.06};
 export const effectNames=Object.freeze(Object.keys(durations));
@@ -92,7 +93,7 @@ export function createGameAudio({AudioContextClass=globalThis.AudioContext||glob
  let ctx=null,master=null,musicBus=null,fxBus=null,crowdBus=null,voiceBus=null,theme='home',music=true,effects=true,muted=false,active=true,timer=null,next=0,step=0,sequence=0,loop=null,loading=null,director=null,pendingIntro=null;
  const failed=new Set(),levels={music:1,effects:1,crowd:1,voice:1};
  const buffers=new Map(),voices=new Set(),musicVoices=new Set(),recorded=new Map(),songsLoaded=new Map();
- const status=()=>({state:!enabled?'disabled':!AudioContextClass?'unsupported':ctx?.state==='running'?'running':'locked',music,effects,muted,theme,recorded:recorded.size,tennisDirection,tennis:director?{loaded:director.loaded,total:director.total,...director.state}:null});
+ const status=()=>({state:!enabled?'disabled':!AudioContextClass?'unsupported':ctx?.state==='running'?'running':'locked',music,effects,muted,theme,recorded:recorded.size,tennisDirection,tennis:director?.game==='tennis'?{loaded:director.loaded,total:director.total,...director.state}:null,bowling:director?.game==='bowling'?{loaded:director.loaded,total:director.total,...director.state}:null});
  const report=()=>onChange(status());
  function gain(node,v){if(node&&ctx){node.gain.cancelScheduledValues(ctx.currentTime);node.gain.setTargetAtTime(v,ctx.currentTime,.025)}}
  function track(source,g,bus){voices.add(source);if(bus===musicBus)musicVoices.add(source);source.onended=()=>{voices.delete(source);musicVoices.delete(source);source.disconnect();g.disconnect()}}
@@ -134,22 +135,37 @@ export function createGameAudio({AudioContextClass=globalThis.AudioContext||glob
   g.gain.value=amp*v.norm*(v.level??1);s.connect(g);g.connect(bus);track(s,g,bus);s.start(ctx.currentTime,v.offset);
   if(maxDuration&&v.buffer.duration-v.offset>maxDuration){g.gain.setTargetAtTime(.0001,ctx.currentTime+maxDuration-.24,.065);s.stop(ctx.currentTime+maxDuration)}
  }
- // Tennis owns its score through the director once the first loop has decoded. Until then (or if the
- // files cannot be decoded) the shell's older tennis loop remains the fallback.
- const tennisScore=()=>theme==='tennis'&&director&&(director.available||!director.failed.includes('music:setup'));
+ // Tennis and bowling own their score through a director once the first loop has decoded. Until then
+ // (or if the files cannot be decoded) the shell's older synthesised loop remains the fallback.
+ const DIRECTORS={
+  tennis:{first:'music:setup',create:o=>TENNIS_DIRECTIONS[tennisDirection]?createTennisDirector({...o,direction:tennisDirection}):null},
+  bowling:{first:'music:lounge',create:o=>createBowlingDirector(o)}};
+ const scored=()=>DIRECTORS[theme]&&director?.game===theme&&(director.available||!director.failed.includes(DIRECTORS[theme].first));
  function startDirector(){
-  if(director||!ctx||!load||!ctx.decodeAudioData||!TENNIS_DIRECTIONS[tennisDirection])return;
-  director=createTennisDirector({ctx,musicOut:musicBus,crowdOut:crowdBus,voiceOut:voiceBus,direction:tennisDirection,
+  if(!DIRECTORS[theme]||director?.game===theme||!ctx||!load||!ctx.decodeAudioData)return;
+  stopDirector();
+  const d=DIRECTORS[theme].create({ctx,musicOut:musicBus,fxOut:fxBus,crowdOut:crowdBus,voiceOut:voiceBus,
    decode:file=>load(file).then(decode),onAvailable:()=>refresh(),...(tennisTimer?{timer:tennisTimer}:{})});
+  if(!d)return;d.game??='tennis';director=d;
   void director.load().then(()=>refresh());
  }
  function stopDirector(){if(director){director.dispose();director=null}}
- // Semantic match moments from the tennis page (or its mirrored Player 2 view).
+ // Semantic match moments from the tennis page (or its mirrored Player 2 view) and the bowling page.
  function cue(game,kind,data={}){
-  if(game!=='tennis'||!enabled||theme!=='tennis')return;
+  if(!DIRECTORS[game]||!enabled||theme!==game)return;
   const d=data&&typeof data==='object'?data:{};
-  if(ctx?.state!=='running'||!director?.available){if(kind==='intro')pendingIntro=d;return}
+  if(ctx?.state!=='running'||director?.game!==game||!director.available){
+   if(kind==='intro')pendingIntro=d;
+   // Bowling still sounds while its recordings load (or if they cannot): the older synthesised cues.
+   else if(game==='bowling')bowlingFallback(kind,d);
+   return;
+  }
   director.event(kind,d);
+ }
+ function bowlingFallback(kind,d){
+  if(kind==='impact'&&d.ball)effect('bowling','pin',d.strength);
+  else if(kind==='gutter')effect('bowling','gutter');
+  else if(kind==='result')effect('bowling',d.strike?(d.streak>=3?'turkey':'strike'):d.spare?'spare':'normal');
  }
  function schedule(){
   if(ctx?.state!=='running'||!active||muted||!music||theme==='brawl')return;
@@ -167,8 +183,8 @@ export function createGameAudio({AudioContextClass=globalThis.AudioContext||glob
  function refresh(){
   gain(master,muted||!active?0:.8);gain(musicBus,music?.35*levels.music:0);gain(fxBus,effects?.95*levels.effects:0);gain(crowdBus,effects?.7*levels.crowd:0);gain(voiceBus,effects?.8*levels.voice:0);
   // Brawl plays its own soundtrack in the game page, so the shell stays silent for it.
-  if(theme==='tennis'&&ctx)startDirector();
-  if(tennisScore()){stopMusic();if(pendingIntro&&ctx?.state==='running'&&director.available){const d=pendingIntro;pendingIntro=null;director.event('intro',d)}}
+  if(DIRECTORS[theme]&&ctx)startDirector();
+  if(scored()){stopMusic();if(pendingIntro&&ctx?.state==='running'&&director.available){const d=pendingIntro;pendingIntro=null;director.event('intro',d)}}
   else if(active&&!muted&&music&&theme!=='brawl'&&ctx?.state==='running'){
    const song=songsLoaded.get(theme);
    if(song){if(loop?.theme!==theme)startLoop(song)}
@@ -190,7 +206,7 @@ export function createGameAudio({AudioContextClass=globalThis.AudioContext||glob
   const p=clamp(Number.isFinite(power)?power:.65,0,1);
   // With the tennis score active, its own in-key tags replace the older steel-drum jingles, and the
   // point and victory stingers come from match cues instead of these effect calls.
-  if(game==='tennis'&&director?.available){
+  if(game==='tennis'&&director?.game==='tennis'&&director.available){
    if(kind==='point'||kind==='win')return;
    if(kind==='great'||kind==='miss'){director.event(kind==='great'?'nice':'miss');return}
   }
@@ -198,13 +214,13 @@ export function createGameAudio({AudioContextClass=globalThis.AudioContext||glob
   if(list)playRecorded(list[n%list.length],.72+p*.3,.97+p*.06);
   else sample(name,ctx.currentTime,.72+p*.3,.93+p*.14,fxBus,n%3);
   // Contact: the racket recording plays unchanged and on time; the score dips briefly beneath it.
-  if(name==='tennis.hit')director?.event('contact',{power:p});
+  if(name==='tennis.hit'&&director?.game==='tennis')director.event('contact',{power:p});
  }
  return {status,unlock,effect,cue,
-  setTheme(v){if((songs[v]||v==='brawl')&&v!==theme){stopMusic();theme=v;if(v!=='tennis'){pendingIntro=null;stopDirector()}step=0;refresh()}},
+  setTheme(v){if((songs[v]||v==='brawl')&&v!==theme){stopMusic();theme=v;if(director?.game!==v){pendingIntro=null;stopDirector()}step=0;refresh()}},
   // Channel trims for listening tests (the audio lab); the TV keeps 1.
   setLevels(v={}){for(const k of Object.keys(levels))if(Number.isFinite(v[k]))levels[k]=clamp(v[k],0,2);refresh()},
-  setTennisDirection(v){if(!TENNIS_DIRECTIONS[v])return;tennisDirection=v;try{localStorage.setItem('motion-tennis-audio',v)}catch{};director?.setDirection(v);report()},
+  setTennisDirection(v){if(!TENNIS_DIRECTIONS[v])return;tennisDirection=v;try{localStorage.setItem('motion-tennis-audio',v)}catch{};if(director?.game==='tennis')director.setDirection(v);report()},
   setMusic(v){music=!!v;refresh()},setEffects(v){effects=!!v;refresh()},setMuted(v){muted=!!v;refresh()},setActive(v){active=!!v;refresh()},
   dispose(){stopMusic();stopDirector();for(const v of voices)try{v.stop()}catch{};voices.clear();buffers.clear();recorded.clear();songsLoaded.clear();const old=ctx;ctx=null;if(old)void old.close().catch(()=>{})}
  };
@@ -217,5 +233,7 @@ export function gameAudio(game,{test=false}={}){
  const post=(type,extra={})=>{try{parent.postMessage({channel:'motion-games',game,type,...extra},location.origin)}catch{}};
  const unlock=()=>{if(test)return;if(local)void local.unlock();else try{parent.motionAudioUnlock?.()}catch{}};
  if(!test){addEventListener('pointerdown',unlock);addEventListener('keydown',unlock);if(local){void local.unlock();document.addEventListener('visibilitychange',()=>local.setActive(!document.hidden));addEventListener('pagehide',()=>local.setActive(false));addEventListener('pageshow',()=>local.setActive(!document.hidden))}}
- return {unlock,effect(kind,power=.65){if(test)return;if(local)local.effect(game,kind,power);else post('sound',{kind,power})},cue(kind,data={}){if(test)return;if(local)local.cue(game,kind,data);else post('tennis-cue',{kind,data})},setEffects(value){if(local)local.setEffects(value);else post('audio-effects',{enabled:!!value})}};
+ return {unlock,effect(kind,power=.65){if(test)return;if(local)local.effect(game,kind,power);else post('sound',{kind,power})},cue(kind,data={}){if(test)return;if(local)local.cue(game,kind,data);else post(game==='tennis'?'tennis-cue':'cue',{kind,data})},setEffects(value){if(local)local.setEffects(value);else post('audio-effects',{enabled:!!value})},
+  // Standalone pages only: on the TV the shell owns muting.
+  setMuted(value){local?.setMuted(value)},get embedded(){return embedded}};
 }

@@ -1,6 +1,6 @@
 # Audio asset and rights register
 
-Rights were checked on each source's own page on 3 December 2026. "Edits" lists every change made. To rebuild the edited files, run `python tools/audio_lab/fetch_assets.py <dir>`, then `tools/audio_lab/compose/crowd.py` (see `tools/audio_lab/README.md`). Re-check every source page before refreshing, because licences can change.
+Rights were checked on each source's own page on 3 December 2026. "Edits" lists every change made. To rebuild the edited files, run `python tools/audio_lab/fetch_assets.py <dir>`, then `tools/audio_lab/compose/crowd.py` and `bowling_sfx.py` (see `tools/audio_lab/README.md`). Re-check every source page before refreshing, because licences can change.
 
 ## Smash Tennis score: `assets/display/sounds/tennis/{beach,broadcast}/*.ogg`
 
@@ -37,6 +37,52 @@ All sources are **Creative Commons 0** on their Freesound pages. We used each so
 | you-win, try-again | `you_win.wav`, `try_again.wav` from [Announcer Voice Pack (General Phrases, Female)](https://opengameart.org/content/announcer-voice-pack-general-phrases-female) | same |
 
 Edits: trimmed, high-passed at 95 Hz, summed to centred mono and loudness normalised. The `arena` set adds a synthetic 0.9 s band-passed reverb (PA treatment). **Attribution is required.** It is given in `assets/display/sounds/CREDITS.md`, which ships inside the app. Before a public release, also show it on a visible credits screen (gap, see the direction document).
+
+## Sunset Strike score: `assets/display/sounds/bowling/lounge/*.ogg`
+
+| Item | Rights | Notes |
+|---|---|---|
+| Composition of all 13 cues (lounge and final-frame loops; start, turn, count, miss, nice, spare, strike, double, turkey and victory stingers) | Original work written for this repository (`tools/audio_lab/compose/bowling_score.py`); repository licence | Contains no quoted or adapted melodies. It was rendered offline with the same pipeline as the tennis score (`build.py --game bowling`). |
+| Instrument samples used for rendering | GeneralUser GS v2.0.3, as above | Same SoundFont, licence and caveat as the tennis score. |
+
+## Sunset Strike lane, pins and machine: `assets/display/sounds/bowling/sfx/*.ogg`
+
+All sources are **Creative Commons 0** on their Freesound pages (checked 3 December 2026). We used each sound's HQ preview (MP3). Edits for every file: excerpted, onset aligned, faded, high-passed (40–130 Hz) and peak or loudness levelled. The roll files are equal-power crossfaded into seamless loops. No pitch or time changes were made to the files. At runtime the game varies the playback rate by up to ±8 %.
+
+| Output | Source (Freesound id, title, author) | Excerpt |
+|---|---|---|
+| release-1, crash-2 | [870830 "Bowling Ball Hits Pins, Once"](https://freesound.org/people/CHallSmith/sounds/870830/), CHallSmith | 0.05–0.75 s (the ball meeting the lane); 2.50–4.40 s (the pins) |
+| release-2, roll-lane | [128969 "Bowling Ball.wav"](https://freesound.org/people/driftworks/sounds/128969/), driftworks | 0–0.8 s (the drop); 0.75–4.35 s, looped |
+| roll-body | [260778 "Rolling Ball Loop"](https://freesound.org/people/SquirmTheVerm/sounds/260778/), SquirmTheVerm | 0.05–5.4 s, looped, low-passed at 4 kHz |
+| crash-1 | [441856 "B_2 Bowling ball striking pins.wav"](https://freesound.org/people/Yarmonics/sounds/441856/), Yarmonics | 2.28–3.59 s |
+| crash-3 | [766871 "SPRTInd-Int_BowlingStrike_Zus_OwSfx_Hard"](https://freesound.org/people/ZusIsKing/sounds/766871/), ZusIsKing | whole |
+| knock-1…6 | [151204 "bowling pins stereo.aif"](https://freesound.org/people/Bruce%20Burbank/sounds/151204/), Bruce Burbank | the first six separate knocks, split automatically at silences |
+| topple-1…6 | [499788 "Single bowling pin knock.mp3"](https://freesound.org/people/Rvgerxini/sounds/499788/), Rvgerxini | the first six falls, split automatically |
+| sweep, reset | [684422 "Bowling room machine with pins falling, bowling ball and machine"](https://freesound.org/people/felix.blume/sounds/684422/), felix.blume | 3.55–6.8 s; 7.75–10.8 s |
+
+## Sunset Strike friends and family: `assets/display/sounds/bowling/crowd/*.ogg`
+
+All sources are **Creative Commons 0**. They were edited the same way as the tennis crowd: excerpted, faded, filtered and loudness normalised. The aim is a small group of friends and family, not a stadium.
+
+| Output | Source | Excerpt |
+|---|---|---|
+| cheer-1, cheer-2 | [184416 "Women and Girls Cheering.flac"](https://freesound.org/people/qubodup/sounds/184416/), qubodup | 1.0–5.6 s, 9.6–13.6 s |
+| cheer-3, cheer-4 | [264377 "small crowd cheering"](https://freesound.org/people/HowardV/sounds/264377/), HowardV | 0–4.4 s, 11.2–15.6 s, each with a short fade-in |
+| cheer-5 | [863035 "Small Audience Cheer"](https://freesound.org/people/Robo9418/sounds/863035/), Robo9418 | 0–4.4 s |
+| applause-1 | [462362 "Small applause"](https://freesound.org/people/Breviceps/sounds/462362/), Breviceps | 0–4.4 s |
+| applause-2, applause-3 | [450392 "applause cheer ext medium parents family high school swim competition"](https://freesound.org/people/kyles/sounds/450392/), kyles | 0.4–5.8 s, 24.0–29.5 s |
+| ooh-1, ooh-2 | [488472 "Small crowd reactions"](https://freesound.org/people/IENBA/sounds/488472/), IENBA | reactions 1 and 2 (0–2.3 s, 3.5–5.6 s) |
+| victory | 450392 (24–38 s) + 184416 (1.0–8.5 s, −3 dB) + 264377 (4–12 s, −6 dB) | layered and staggered |
+| alley | [389592 "Bowling Environment 2.wav"](https://freesound.org/people/alexanderdanner/sounds/389592/), alexanderdanner | 0.3–5.2 s, 11.2–16.4 s and 19.2–25.0 s, crossfaded into one loop. It contains low-level chatter that has not been checked by ear for intelligible words. |
+
+## Sunset Strike host: `assets/display/sounds/bowling/host/*.ogg`
+
+| Output | Source | Rights |
+|---|---|---|
+| strike, spare | `bowling/strike.wav`, `bowling/spare.wav` from the Announcer Voice Pack (Sports, Female) | **CC BY 4.0**. Author WinterWalrus; voice performed by **Aimee Smith**, as for tennis. |
+| ready, congratulations, new-high-score | `ready.wav`, `congratulations.wav`, `new_high_score.wav` from the Announcer Voice Pack (General Phrases, Female) | same |
+
+Edits: trimmed, high-passed at 95 Hz, summed to centred mono and normalised to −16 LUFS, with no reverb. The host never comments on a gutter ball or a miss. To rebuild, run `tools/audio_lab/compose/bowling_sfx.py`. The file `sounds/bowling/recordings.json` lists the measured length and level of every edited file.
 
 ## Kept from before
 

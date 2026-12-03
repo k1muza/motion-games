@@ -77,6 +77,10 @@ flutter:
     - assets/display/sounds/tennis/crowd/
     - assets/display/sounds/tennis/host/club/
     - assets/display/sounds/tennis/host/arena/
+    - assets/display/sounds/bowling/lounge/
+    - assets/display/sounds/bowling/sfx/
+    - assets/display/sounds/bowling/crowd/
+    - assets/display/sounds/bowling/host/
     - assets/display/vendor/three/
     - assets/display/vendor/three/build/
     - assets/display/vendor/three/examples/jsm/loaders/

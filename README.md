@@ -43,6 +43,7 @@ Install the locally signed APK, start the display server, open its local address
     node tools/pad_test.mjs            # same dependency; the browser phone controller page
     node --test tools/game_audio_test.mjs
     node tools/tennis_audio_check.mjs  # same dependency; tennis audio decoding, timing and frame pacing
+    node tools/bowling_audio_check.mjs # same dependency; bowling audio decoding and real throws
 
 Browser tests use simulated pose messages. Actual phone latency and TV compatibility need hardware testing. The current LAN connection uses HTTP, and TV wake lock remains unresolved. Release builds use a development signing key until production signing is configured.
 
@@ -54,6 +55,6 @@ Use Cast to TV to discover a compatible receiver and launch DashCast, which open
 
 ## Game audio
 
-All games and the TV home screen have offline background music and event-driven sound effects; Sunset Strike uses the shared display soundtrack and bowling effects. Use Enable sound on the TV if autoplay is blocked. Music and effects can be adjusted independently. See [audio design](docs/AUDIO.md).
+All games and the TV home screen have offline background music and event-driven sound effects; Sunset Strike has its own adaptive score and recorded lane, pin and crowd sounds. Use Enable sound on the TV if autoplay is blocked. Music and effects can be adjusted independently. See [audio design](docs/AUDIO.md).
 
-Smash Tennis has an original adaptive score in two directions, with human crowd reactions and a sparse host. Nobody has listened to it yet. Compare the directions in the [Tennis Audio Lab](tools/audio_lab/README.md), then follow the playtest steps in [the direction document](docs/audio/RESEARCH_AND_DIRECTION.md) before choosing one.
+Smash Tennis has an original adaptive score in two directions, with human crowd reactions and a sparse host. Nobody has listened to it yet. Compare the directions in the [Tennis Audio Lab](tools/audio_lab/README.md), then follow the playtest steps in [the direction document](docs/audio/RESEARCH_AND_DIRECTION.md) before choosing one. Nobody has listened to Sunset Strike's lounge score, recorded lane and pins, friends-and-family crowd or host yet either; see [bowling audio](docs/audio/BOWLING.md).

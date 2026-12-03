@@ -1,0 +1,136 @@
+{
+ "lounge": {
+  "lounge": {
+   "file": "lounge/lounge.ogg",
+   "loop": true,
+   "bpm": 112,
+   "bars": 8,
+   "bar": 2.142857,
+   "length": 17.142857,
+   "duration": 17.1429,
+   "lufs": -17.13,
+   "peak_db": -1.0
+  },
+  "final": {
+   "file": "lounge/final.ogg",
+   "loop": true,
+   "bpm": 112,
+   "bars": 4,
+   "bar": 2.142857,
+   "length": 8.571429,
+   "duration": 8.5714,
+   "lufs": -18.08,
+   "peak_db": -1.0
+  },
+  "start": {
+   "file": "lounge/start.ogg",
+   "loop": false,
+   "bpm": 112,
+   "bars": 2,
+   "bar": 2.142857,
+   "length": 4.285714,
+   "duration": 4.3683,
+   "lufs": -17.21,
+   "peak_db": -1.0
+  },
+  "turn": {
+   "file": "lounge/turn.ogg",
+   "loop": false,
+   "bpm": 112,
+   "bars": 1,
+   "bar": 2.142857,
+   "length": 2.142857,
+   "duration": 1.8396,
+   "lufs": -20.51,
+   "peak_db": -1.0
+  },
+  "count": {
+   "file": "lounge/count.ogg",
+   "loop": false,
+   "bpm": 112,
+   "bars": 1,
+   "bar": 2.142857,
+   "length": 2.142857,
+   "duration": 2.0626,
+   "lufs": -19.65,
+   "peak_db": -1.0
+  },
+  "miss": {
+   "file": "lounge/miss.ogg",
+   "loop": false,
+   "bpm": 112,
+   "bars": 1,
+   "bar": 2.142857,
+   "length": 2.142857,
+   "duration": 1.7258,
+   "lufs": -21.0,
+   "peak_db": -7.93
+  },
+  "nice": {
+   "file": "lounge/nice.ogg",
+   "loop": false,
+   "bpm": 112,
+   "bars": 1,
+   "bar": 2.142857,
+   "length": 2.142857,
+   "duration": 2.1011,
+   "lufs": -18.4,
+   "peak_db": -1.0
+  },
+  "spare": {
+   "file": "lounge/spare.ogg",
+   "loop": false,
+   "bpm": 112,
+   "bars": 2,
+   "bar": 2.142857,
+   "length": 4.285714,
+   "duration": 4.3243,
+   "lufs": -15.82,
+   "peak_db": -1.0
+  },
+  "strike": {
+   "file": "lounge/strike.ogg",
+   "loop": false,
+   "bpm": 112,
+   "bars": 2,
+   "bar": 2.142857,
+   "length": 4.285714,
+   "duration": 5.84,
+   "lufs": -16.6,
+   "peak_db": -1.0
+  },
+  "double": {
+   "file": "lounge/double.ogg",
+   "loop": false,
+   "bpm": 112,
+   "bars": 2,
+   "bar": 2.142857,
+   "length": 4.285714,
+   "duration": 5.765,
+   "lufs": -16.31,
+   "peak_db": -1.0
+  },
+  "turkey": {
+   "file": "lounge/turkey.ogg",
+   "loop": false,
+   "bpm": 112,
+   "bars": 4,
+   "bar": 2.142857,
+   "length": 8.571429,
+   "duration": 8.702,
+   "lufs": -15.31,
+   "peak_db": -1.0
+  },
+  "victory": {
+   "file": "lounge/victory.ogg",
+   "loop": false,
+   "bpm": 112,
+   "bars": 4,
+   "bar": 2.142857,
+   "length": 8.571429,
+   "duration": 8.8451,
+   "lufs": -14.76,
+   "peak_db": -1.0
+  }
+ }
+}
