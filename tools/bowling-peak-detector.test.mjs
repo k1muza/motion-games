@@ -39,3 +39,39 @@ test('off-axis preparation alone does not release and genuine same-axis reversal
  assert.equal(events.length,1);
  assert.ok(events[0].swingAxis[0]>.95);
 });
+
+
+test('small same-axis preparation does not steal the genuine backswing',()=>{
+ const events=simulate([[30,0],[12,3],[5,0],[45,-8],[5,0],[10,13],[40,0]]);
+ assert.equal(events.length,1);
+ assert.ok(events[0].swingAxis[0]>.95);
+ assert.ok(events[0].backAngleAtLockRad>=.65);
+ assert.ok(events[0].backswingPeakRadS>7);
+});
+
+test('fast forward swing peaks before the former 120 ms gate',()=>{
+ const events=simulate([[30,0],[45,-8],[5,0],[10,13],[40,0]]);
+ assert.equal(events.length,1);
+ assert.ok(events[0].peakRadS>10);
+});
+
+test('replay real bowling lab session when BOWLING_RECORDING is supplied',
+ {skip:!process.env.BOWLING_RECORDING},()=>{
+ const recording=JSON.parse(readFileSync(process.env.BOWLING_RECORDING,'utf8'));
+ assert.equal(recording.schema,'motion-games/bowling-lab/v2');
+ assert.ok(recording.takes.length>0);
+ for(const take of recording.takes){
+  if(!take.complete)continue;
+  const detector=new Detector(),events=[];
+  const ready=BigInt(take.readyCue.timestampNs)+BigInt(Math.round(take.readyCue.durationMs*1e6));
+  detector.arm(String(ready));
+  // Consume in recorded order, with no future samples or recorded release labels.
+  for(const sample of take.samples){
+   const event=detector.push(sample);if(event)events.push(event);
+  }
+  assert.equal(events.length,1,'take '+take.number);
+  assert.ok(BigInt(events[0].timestampNs)>BigInt(events[0].peakTimestampNs));
+  assert.ok(BigInt(events[0].timestampNs)>=BigInt(take.onsetNs),'take '+take.number+' before onset');
+  console.log('take '+take.number+' peak '+events[0].peakRadS.toFixed(2)+' rad/s, confirmation '+events[0].confirmationDelayMs.toFixed(0)+' ms');
+ }
+});
