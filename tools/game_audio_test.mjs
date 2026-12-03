@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-const source=readFileSync(new URL('../assets/display/audio.js',import.meta.url),'utf8');
-const {renderEffect,effectNames,musicStep,createGameAudio,recordings,tracks,prepareRecording}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+const {renderEffect,effectNames,musicStep,createGameAudio,recordings,tracks,prepareRecording}=await import(new URL('../assets/display/audio.js',import.meta.url));
+const {tennisAssetList,TENNIS_DIRECTIONS}=await import(new URL('../assets/display/tennis-audio.js',import.meta.url));
 test('all sounds contain bounded nonzero PCM and clean start/end',()=>{
  for(const name of effectNames){
   const pcm=renderEffect(name);
@@ -120,28 +120,108 @@ test('recorded effects and loops replace procedural ones once decoded, with fall
  }finally{a.dispose()}
 });
 
-test('tennis host and crowd cues respect game, cooldown and effects setting',async()=>{
- const played=[];const param=()=>({value:0,cancelScheduledValues(){},setTargetAtTime(v){this.value=v},setValueAtTime(v){this.value=v},exponentialRampToValueAtTime(v){this.value=v}});
- const node=()=>({frequency:param(),gain:param(),playbackRate:param(),connect(){},disconnect(){},start(){if(this.buffer?.name)played.push(this.buffer.name)},stop(){this.onended?.()}});
+// Fake Web Audio graph that records which buffers start, when, and how gains move.
+function fakeAudio(){
+ const played=[],gains=[];
+ const param=(v=0)=>({value:v,events:[],cancelScheduledValues(){},cancelAndHoldAtTime(){},setTargetAtTime(v,t){this.value=v;this.events.push(['target',v,t])},setValueAtTime(v,t){this.value=v;this.events.push(['set',v,t])},linearRampToValueAtTime(v,t){this.value=v;this.events.push(['linear',v,t])},exponentialRampToValueAtTime(v){this.value=v}});
+ const node=()=>({frequency:param(),gain:param(1),playbackRate:param(1),connect(){return this},disconnect(){},start(at,offset){if(this.buffer?.name)played.push({name:this.buffer.name,at,loop:this.loop,loopEnd:this.loopEnd})},stop(){this.onended?.()}});
  class FakeContext{
   constructor(){this.state='running';this.currentTime=5;this.destination={};FakeContext.instance=this}
-  createGain(){return node()}createOscillator(){return node()}createBufferSource(){return node()}
+  createGain(){const g=node();gains.push(g);return g}createOscillator(){return node()}createBufferSource(){return node()}
   createDynamicsCompressor(){return {...node(),threshold:param(),knee:param(),ratio:param(),attack:param(),release:param()}}
   createBuffer(){return {copyToChannel(){}}}
-  decodeAudioData(data){return Promise.resolve({name:data.file,sampleRate:1000,getChannelData:()=>{const a=new Float32Array(300);a.fill(.15,20,240);return a}})}
+  decodeAudioData(data){return Promise.resolve({name:data.file,duration:40,sampleRate:1000,getChannelData:()=>{const a=new Float32Array(300);a.fill(.15,20,240);return a}})}
   addEventListener(){}async close(){}
  }
- const a=createGameAudio({AudioContextClass:FakeContext,load:async file=>({file})});
+ // Timers run when the test advances them, not in real time.
+ const pending=new Map();let id=0;
+ const timer={set:(f,ms)=>{pending.set(++id,{f,ms});return id},clear:i=>pending.delete(i)};
+ const flush=()=>{while(pending.size){const list=[...pending.values()].sort((a,b)=>a.ms-b.ms);pending.clear();for(const t of list)t.f()}};
+ return {played,gains,FakeContext,timer,flush,names:()=>played.map(p=>p.name)};
+}
+const settle=()=>new Promise(r=>setTimeout(r,20));
+
+test('tennis director: intro waits for unlock, then the setup loop and crowd bed start',async()=>{
+ const f=fakeAudio(),requested=[];
+ const a=createGameAudio({AudioContextClass:f.FakeContext,load:async file=>{requested.push(file);return {file}},tennisDirection:'beach',tennisTimer:f.timer});
  try{
-  a.setTheme('tennis');a.cue('tennis','intro');
-  await a.unlock();await new Promise(r=>setTimeout(r,10));
-  assert.equal(played.filter(s=>s==='tennis-host-ready.ogg').length,1,'locked introduction plays after unlock and preload');
-  a.cue('fight','intro');assert.equal(played.filter(s=>s==='tennis-host-ready.ogg').length,1);
-  a.cue('tennis','intro');a.cue('tennis','intro');
-  assert.equal(played.filter(s=>s==='tennis-host-ready.ogg').length,1);
-  FakeContext.instance.currentTime=7;a.cue('tennis','victory');
-  assert.ok(played.includes('tennis-crowd-applause.ogg'));
-  assert.ok(played.includes('tennis-host-congratulations.ogg'));
-  a.setEffects(false);const before=played.length;a.cue('tennis','greatPoint');assert.equal(played.length,before);
+  a.setTheme('tennis');a.cue('tennis','intro',{rematch:false});
+  assert.equal(f.played.length,0,'nothing plays while the context is locked');
+  await a.unlock();await settle();
+  const setup=f.played.find(p=>p.name==='tennis/beach/setup.ogg');
+  assert.ok(setup,'setup loop starts after unlock');assert.equal(setup.loop,true);
+  assert.ok(Math.abs(setup.loopEnd-8*240/124)<1e-9,'loop end is exactly eight bars at 124 BPM');
+  assert.ok(f.names().includes('tennis/crowd/murmur.ogg'),'crowd bed under the setup music');
+  assert.ok(!requested.includes('music-tennis.ogg'),'the older loop is not loaded while the score is available');
+  assert.ok(requested.every(x=>!x.startsWith('tennis/broadcast/')),'only the selected direction loads');
+  assert.equal(new Set(requested.filter(x=>x.startsWith('tennis/'))).size,tennisAssetList('beach').length);
+  a.cue('fight','intro');a.cue('tennis','serve',{first:true});
+  assert.ok(f.names().includes('tennis/beach/rally.ogg'),'serve moves the band to the rally loop');
+  const rally=f.played.find(p=>p.name==='tennis/beach/rally.ogg'),bar=240/124,bars=(rally.at-setup.at)/bar;
+  assert.ok(Math.abs(bars-Math.round(bars))<1e-6,'loop changes land on a bar line');
  }finally{a.dispose()}
+});
+
+test('tennis director: point hierarchy, CPU points, match point and results are distinct',async()=>{
+ const f=fakeAudio();
+ const a=createGameAudio({AudioContextClass:f.FakeContext,load:async file=>({file}),tennisDirection:'beach',tennisTimer:f.timer});
+ try{
+  a.setTheme('tennis');await a.unlock();await settle();a.cue('tennis','intro');a.cue('tennis','serve');
+  const since=n=>f.names().slice(n);
+  let n=f.played.length;a.cue('tennis','point',{winner:0,rally:3,cpu:false,mode:'solo',matchPoint:0});
+  assert.ok(since(n).includes('tennis/beach/point.ogg'));assert.ok(since(n).some(x=>/crowd\/point-\d\.ogg/.test(x)));
+  n=f.played.length;a.cue('tennis','point',{winner:1,rally:3,cpu:true,mode:'solo',matchPoint:0});
+  assert.ok(!since(n).includes('tennis/beach/point.ogg'),'no triumphant stinger for the CPU in solo');
+  assert.ok(since(n).some(x=>/crowd\/point-\d\.ogg/.test(x)),'the crowd still applauds good tennis');
+  n=f.played.length;a.cue('tennis','point',{winner:0,rally:9,cpu:false,mode:'solo',matchPoint:1});
+  assert.ok(since(n).includes('tennis/beach/great.ogg'));assert.ok(since(n).some(x=>/crowd\/great-\d\.ogg/.test(x)));
+  f.flush();assert.ok(f.names().includes('tennis/host/club/match-point.ogg'));assert.ok(f.names().includes('tennis/beach/matchpoint.ogg'));
+  a.cue('tennis','point',{winner:1,rally:2,cpu:true,mode:'solo',matchPoint:1});f.flush();
+  assert.equal(f.names().filter(x=>x.endsWith('match-point.ogg')).length,1,'match point is called once per player');
+  n=f.played.length;a.cue('tennis','victory',{winner:0,cpu:false,mode:'solo'});f.flush();
+  assert.deepEqual(since(n).filter(x=>!x.includes('/crowd/')),['tennis/beach/victory.ogg','tennis/host/club/you-win.ogg']);
+  assert.ok(since(n).includes('tennis/crowd/victory.ogg'));
+  n=f.played.length;a.cue('tennis','victory',{winner:1,cpu:true,mode:'solo'});f.flush();
+  assert.ok(since(n).includes('tennis/beach/consolation.ogg')&&since(n).includes('tennis/host/club/try-again.ogg'));
+  assert.ok(!since(n).includes('tennis/beach/victory.ogg'),'a child who lost hears consolation, not a fanfare');
+  n=f.played.length;a.cue('tennis','victory',{winner:1,cpu:false,mode:'local'});f.flush();
+  assert.ok(since(n).includes('tennis/host/club/congratulations.ogg'));
+  n=f.played.length;a.cue('tennis','intro',{rematch:true});f.flush();
+  assert.ok(since(n).includes('tennis/beach/rematch.ogg')&&since(n).includes('tennis/beach/setup.ogg'));
+ }finally{a.dispose()}
+});
+
+test('tennis director: contact stays on the effect path and jingles give way to in-key tags',async()=>{
+ const f=fakeAudio();
+ const a=createGameAudio({AudioContextClass:f.FakeContext,load:async file=>({file}),tennisDirection:'broadcast',tennisTimer:f.timer});
+ try{
+  a.setTheme('tennis');await a.unlock();await settle();a.cue('tennis','intro');a.cue('tennis','serve');
+  let n=f.played.length;a.effect('tennis','hit',.8);
+  assert.deepEqual(f.names().slice(n),['tennis-hit.wav'],'the racket recording plays immediately and unchanged');
+  n=f.played.length;a.effect('tennis','point');a.effect('tennis','win');assert.equal(f.played.length,n,'old jingles suppressed');
+  a.effect('tennis','great');a.effect('tennis','miss');
+  assert.deepEqual(f.names().slice(n).filter(x=>x.includes('/broadcast/')),['tennis/broadcast/nice.ogg','tennis/broadcast/miss.ogg']);
+  a.cue('tennis','point',{winner:0,rally:1,mode:'local',matchPoint:2});f.flush();
+  assert.ok(f.names().includes('tennis/host/arena/match-point.ogg'),'Center Court Live uses the PA host treatment');
+  a.setTheme('home');const n2=f.played.length;a.cue('tennis','point',{winner:0,rally:3});assert.equal(f.played.length,n2,'cues ignored outside tennis');
+ }finally{a.dispose()}
+});
+
+test('tennis director: legacy mode and missing files fall back to the previous loop and jingles',async()=>{
+ for(const opts of [{tennisDirection:'legacy'},{tennisDirection:'beach',fail:true}]){
+  const f=fakeAudio(),requested=[];
+  const a=createGameAudio({AudioContextClass:f.FakeContext,tennisDirection:opts.tennisDirection,tennisTimer:f.timer,load:async file=>{requested.push(file);if(opts.fail&&file.startsWith('tennis/'))throw Error('404');return {file}}});
+  try{
+   a.setTheme('tennis');await a.unlock();await settle();await settle();
+   assert.ok(requested.includes('music-tennis.ogg'),'previous loop loads');
+   const n=f.played.length;a.effect('tennis','point');assert.ok(f.names().slice(n).includes('tennis-point.ogg'));
+  }finally{a.dispose()}
+ }
+});
+
+test('every tennis direction asset exists, and both directions are complete',async()=>{
+ const {existsSync}=await import('node:fs');
+ for(const d of Object.keys(TENNIS_DIRECTIONS))for(const [,file] of tennisAssetList(d))
+  assert.ok(existsSync(new URL('../assets/display/sounds/'+file,import.meta.url)),file);
+ assert.notEqual(TENNIS_DIRECTIONS.beach.bpm,TENNIS_DIRECTIONS.broadcast.bpm);
 });

@@ -1,0 +1,226 @@
+{
+ "beach": {
+  "setup": {
+   "file": "beach/setup.ogg",
+   "loop": true,
+   "bpm": 124,
+   "bars": 8,
+   "bar": 1.935484,
+   "length": 15.483871,
+   "duration": 15.4839,
+   "lufs": -17.1,
+   "peak_db": -1.0
+  },
+  "rally": {
+   "file": "beach/rally.ogg",
+   "loop": true,
+   "bpm": 124,
+   "bars": 16,
+   "bar": 1.935484,
+   "length": 30.967742,
+   "duration": 30.9677,
+   "lufs": -16.39,
+   "peak_db": -1.0
+  },
+  "matchpoint": {
+   "file": "beach/matchpoint.ogg",
+   "loop": true,
+   "bpm": 124,
+   "bars": 4,
+   "bar": 1.935484,
+   "length": 7.741935,
+   "duration": 7.7419,
+   "lufs": -18.11,
+   "peak_db": -1.0
+  },
+  "point": {
+   "file": "beach/point.ogg",
+   "loop": false,
+   "bpm": 124,
+   "bars": 1,
+   "bar": 1.935484,
+   "length": 1.935484,
+   "duration": 2.9718,
+   "lufs": -18.69,
+   "peak_db": -1.0
+  },
+  "great": {
+   "file": "beach/great.ogg",
+   "loop": false,
+   "bpm": 124,
+   "bars": 2,
+   "bar": 1.935484,
+   "length": 3.870968,
+   "duration": 4.1299,
+   "lufs": -15.67,
+   "peak_db": -1.0
+  },
+  "victory": {
+   "file": "beach/victory.ogg",
+   "loop": false,
+   "bpm": 124,
+   "bars": 4,
+   "bar": 1.935484,
+   "length": 7.741935,
+   "duration": 8.1128,
+   "lufs": -14.48,
+   "peak_db": -1.0
+  },
+  "consolation": {
+   "file": "beach/consolation.ogg",
+   "loop": false,
+   "bpm": 124,
+   "bars": 4,
+   "bar": 1.935484,
+   "length": 7.741935,
+   "duration": 9.7702,
+   "lufs": -17.1,
+   "peak_db": -1.0
+  },
+  "rematch": {
+   "file": "beach/rematch.ogg",
+   "loop": false,
+   "bpm": 124,
+   "bars": 2,
+   "bar": 1.935484,
+   "length": 3.870968,
+   "duration": 4.1291,
+   "lufs": -16.6,
+   "peak_db": -1.0
+  },
+  "nice": {
+   "file": "beach/nice.ogg",
+   "loop": false,
+   "bpm": 124,
+   "bars": 1,
+   "bar": 1.935484,
+   "length": 1.935484,
+   "duration": 1.4115,
+   "lufs": -20.45,
+   "peak_db": -1.0
+  },
+  "miss": {
+   "file": "beach/miss.ogg",
+   "loop": false,
+   "bpm": 124,
+   "bars": 1,
+   "bar": 1.935484,
+   "length": 1.935484,
+   "duration": 2.4323,
+   "lufs": -21.0,
+   "peak_db": -1.25
+  }
+ },
+ "broadcast": {
+  "setup": {
+   "file": "broadcast/setup.ogg",
+   "loop": true,
+   "bpm": 116,
+   "bars": 8,
+   "bar": 2.068966,
+   "length": 16.551724,
+   "duration": 16.5517,
+   "lufs": -17.22,
+   "peak_db": -1.0
+  },
+  "rally": {
+   "file": "broadcast/rally.ogg",
+   "loop": true,
+   "bpm": 116,
+   "bars": 16,
+   "bar": 2.068966,
+   "length": 33.103448,
+   "duration": 33.1034,
+   "lufs": -16.43,
+   "peak_db": -1.0
+  },
+  "matchpoint": {
+   "file": "broadcast/matchpoint.ogg",
+   "loop": true,
+   "bpm": 116,
+   "bars": 4,
+   "bar": 2.068966,
+   "length": 8.275862,
+   "duration": 8.2759,
+   "lufs": -18.04,
+   "peak_db": -1.0
+  },
+  "point": {
+   "file": "broadcast/point.ogg",
+   "loop": false,
+   "bpm": 116,
+   "bars": 1,
+   "bar": 2.068966,
+   "length": 2.068966,
+   "duration": 2.3068,
+   "lufs": -16.17,
+   "peak_db": -1.0
+  },
+  "great": {
+   "file": "broadcast/great.ogg",
+   "loop": false,
+   "bpm": 116,
+   "bars": 2,
+   "bar": 2.068966,
+   "length": 4.137931,
+   "duration": 4.4076,
+   "lufs": -14.99,
+   "peak_db": -1.0
+  },
+  "victory": {
+   "file": "broadcast/victory.ogg",
+   "loop": false,
+   "bpm": 116,
+   "bars": 4,
+   "bar": 2.068966,
+   "length": 8.275862,
+   "duration": 8.6212,
+   "lufs": -14.63,
+   "peak_db": -1.0
+  },
+  "consolation": {
+   "file": "broadcast/consolation.ogg",
+   "loop": false,
+   "bpm": 116,
+   "bars": 4,
+   "bar": 2.068966,
+   "length": 8.275862,
+   "duration": 9.2796,
+   "lufs": -17.0,
+   "peak_db": -2.38
+  },
+  "rematch": {
+   "file": "broadcast/rematch.ogg",
+   "loop": false,
+   "bpm": 116,
+   "bars": 2,
+   "bar": 2.068966,
+   "length": 4.137931,
+   "duration": 4.3724,
+   "lufs": -16.31,
+   "peak_db": -1.0
+  },
+  "nice": {
+   "file": "broadcast/nice.ogg",
+   "loop": false,
+   "bpm": 116,
+   "bars": 1,
+   "bar": 2.068966,
+   "length": 2.068966,
+   "duration": 2.6751,
+   "lufs": -20.35,
+   "peak_db": -1.0
+  },
+  "miss": {
+   "file": "broadcast/miss.ogg",
+   "loop": false,
+   "bpm": 116,
+   "bars": 1,
+   "bar": 2.068966,
+   "length": 2.068966,
+   "duration": 1.592,
+   "lufs": -21.0,
+   "peak_db": -5.24
+  }
+ }
+}

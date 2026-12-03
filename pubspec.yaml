@@ -79,6 +79,11 @@ flutter:
     - assets/display/games/brawl/assets/portraits/
     - assets/display/games/tennis/assets/
     - assets/display/sounds/
+    - assets/display/sounds/tennis/beach/
+    - assets/display/sounds/tennis/broadcast/
+    - assets/display/sounds/tennis/crowd/
+    - assets/display/sounds/tennis/host/club/
+    - assets/display/sounds/tennis/host/arena/
     - assets/display/vendor/three/
     - assets/display/vendor/three/build/
     - assets/display/vendor/three/examples/jsm/loaders/

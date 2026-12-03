@@ -16,9 +16,13 @@ tennis-hit.wav is "Tennis Ball Hit" by soundreality (Pixabay, item 151257), unde
 | tennis-point/great/win/miss.ogg | Music Jingles | Kenney | jingles_STEEL10, 08, 02, 09 |
 | music-fight.mp3 | [Heavy Battle Music](https://opengameart.org/content/heavy-battle-music) | Davieplier | battle1.mp3 |
 | music-tennis.ogg | [Beach Sports Theme (Loop)](https://opengameart.org/content/beach-sports-theme-loop) | Trex0n | ogg_beachtheme_3.ogg |
-| tennis-host-ready/go/congratulations.ogg | [Voiceover Pack](https://kenney.nl/assets/voiceover-pack) | Kenney | Female/ready, go, congratulations.ogg |
-| tennis-crowd-cheers.ogg | [Cheers](https://opengameart.org/content/cheers-0) | AuraVoice / Nocturnal_Vanguard | cheers_1.ogg |
-| tennis-crowd-applause.ogg | [Well Done](https://opengameart.org/content/well-done) | qubodup | Well Done CCBY3.ogg; author changed the license to CC0 in 2024 despite the old filename |
 
 Licences were checked on each source page and in the Kenney packs' License.txt on 2026-12-01.
-The new voice and crowd sources were checked on 2026-12-02. Details and alternatives: [audio asset register](../../../docs/audio/ASSET_REGISTER.md).
+
+## Smash Tennis score, crowd and host (sounds/tennis/)
+
+Full per-file provenance, edits and caveats: [audio asset register](../../../docs/audio/ASSET_REGISTER.md). Checked 2026-12-03.
+
+- **tennis/beach/, tennis/broadcast/**: original music written for this game (motifs, harmony and arrangements in `tools/audio_lab/compose/scores.py`), rendered with the GeneralUser GS v2.0.3 SoundFont by S. Christian Collins, whose licence permits commercial music made with it.
+- **tennis/crowd/**: edited excerpts of CC0 recordings from Freesound by huubjeroen (ATP tennis crowd, #114052), craigsmith (#479967), kywr (#241985), ShangusBurger / Shane Vincent, GameSoundCon 2024 walla sessions (#764255, #764259, #764274, #764320), SoundsExciting (#365132), CosminPa (#445284), makosan (#135191), pluralz (#735578), noah0189 (#264499), phmiller42 (#124996) and kyles (#452483).
+- **tennis/host/**: **Announcer voice performed by Aimee Smith (aimeesmithva.com), from "Announcer Voice Pack (Sports, Female)" and "Announcer Voice Pack (General Phrases, Female)" by WinterWalrus on OpenGameArt, licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Edited: trimmed, levelled, high-passed; the `arena` set adds a synthetic reverb.** This attribution is required wherever the game is distributed.

@@ -1,0 +1,110 @@
+{
+ "crowd": {
+  "point-1": {
+   "duration": 4.1,
+   "lufs": -21.0
+  },
+  "point-2": {
+   "duration": 3.696,
+   "lufs": -21.0
+  },
+  "point-3": {
+   "duration": 4.8,
+   "lufs": -21.0
+  },
+  "point-4": {
+   "duration": 5.2,
+   "lufs": -21.0
+  },
+  "point-5": {
+   "duration": 8.381,
+   "lufs": -22.0
+  },
+  "point-6": {
+   "duration": 6.7,
+   "lufs": -22.6
+  },
+  "point-7": {
+   "duration": 5.95,
+   "lufs": -21.8
+  },
+  "point-8": {
+   "duration": 6.602,
+   "lufs": -21.2
+  },
+  "great-1": {
+   "duration": 6.8,
+   "lufs": -17.8
+  },
+  "great-2": {
+   "duration": 7.7,
+   "lufs": -17.0
+  },
+  "great-3": {
+   "duration": 6.15,
+   "lufs": -17.5
+  },
+  "great-4": {
+   "duration": 5.731,
+   "lufs": -17.0
+  },
+  "victory": {
+   "duration": 12.2,
+   "lufs": -15.0
+  },
+  "ooh-1": {
+   "duration": 2.12,
+   "lufs": -21.0
+  },
+  "ooh-2": {
+   "duration": 2.925,
+   "lufs": -21.0
+  },
+  "ooh-3": {
+   "duration": 2.354,
+   "lufs": -21.0
+  },
+  "ooh-4": {
+   "duration": 2.924,
+   "lufs": -21.0
+  },
+  "gasp": {
+   "duration": 3.456,
+   "lufs": -21.0
+  },
+  "aww": {
+   "duration": 1.911,
+   "lufs": -23.0
+  },
+  "murmur": {
+   "duration": 43.5,
+   "lufs": -31.0
+  }
+ },
+ "host": {
+  "club/match-point": {
+   "duration": 0.929
+  },
+  "arena/match-point": {
+   "duration": 1.859
+  },
+  "club/congratulations": {
+   "duration": 1.584
+  },
+  "arena/congratulations": {
+   "duration": 2.514
+  },
+  "club/you-win": {
+   "duration": 1.249
+  },
+  "arena/you-win": {
+   "duration": 2.179
+  },
+  "club/try-again": {
+   "duration": 1.151
+  },
+  "arena/try-again": {
+   "duration": 2.081
+  }
+ }
+}

@@ -1,80 +1,86 @@
-# Tennis audio research and creative direction
+# Smash Tennis audio: direction, what changed, and what still needs ears
 
-Research and implementation snapshot: 2 December 2026. This is an experimental pass on branch `experiment/tennis-audio-lab`. No Nintendo recordings or melodies were used.
+Updated 3 December 2026 on `experiment/tennis-audio-lab`. This replaces the 2 December prototype assessment. **Nobody has listened to this pass yet.** It was built without audio playback, so every quality judgement below is still open. The measurements tell you about levels and timing, not about whether anything sounds good.
 
-## What the current game actually does
+## Why the first prototype (2a4b599) was replaced
 
-- `assets/display/games/tennis/game.js` simulates a first-to-seven match. It has `ready`, `live`, `point`, and `over` phases, solo CPU, local versus, and a mirrored Player 2 TV view. It reports contact, bounce, miss, point, and match completion. Rally length and score are available at the point event.
-- The existing `tennis-hit.wav` is a short trimmed racket recording. It plays at *ball contact* through `sound('hit')`, including a mirror event for the TV view. This is a strength and was left unchanged.
-- `assets/display/audio.js` owns one Web Audio context per display, loads recorded effects with procedural fallbacks, keeps only the current music loop decoded, limits voices, and routes through a compressor. The shell handles one game's iframe audio messages. Audio unlock, music/effects switches, and test-mode silence already exist.
-- Before this pass the tennis soundtrack was a single CC0 beach-sports loop throughout gameplay. Four steel-drum jingles existed for point, great, win, and miss. There was no semantic match-point call, crowd, voice host, or hierarchy based on rally length. `great` sounded on timing feedback, while a long rally still ended with the ordinary point jingle.
-- The project specification intends the TV to be the audio owner. The mirrored view receives one-off audio events with snapshots and plays them at its visual simulation clock. This pass preserves that route; real dual-display ownership handoff and latency still need hardware validation.
+| Problem | Cause | Replacement |
+|---|---|---|
+| Music sounded cheap | The lab used Web Audio oscillator sketches. The game used one generic CC0 loop with unrelated jingles. | An original, fully arranged score with one motif per direction. It is rendered from sampled instruments and comes in 10 cues per direction, synchronised to the bar. |
+| Cheers sounded dull | Two short mono clips (2 s and 4 s, RMS 0.028 on the applause). Every point played the same one. | 20 edited crowd files from human recordings: 8 ordinary-point takes, 4 exceptional-rally takes, a layered match ovation, ooh, gasp and aww reactions, and a looping murmur bed. Takes are chosen at random and never repeat back to back. |
+| Robotic host | Kenney's generic "ready", "go" and "congratulations" calls, used because they were free. | One human voice actor (CC BY 4.0) with four lines, each tied to a specific situation. The Kenney calls were removed. |
+| Text cards covered the court | Large central typography and confetti. | Edge glows, scoreboard pops, a match-point chip, small sparks that move sideways from the HUD, and side-edge confetti on victory. Nothing is drawn over the court, ball or players. Under reduced motion, particles are off and the edges fade without animating. |
+| No mix hierarchy | Brief ducks only. No loudness relationship between moments. | Dedicated buses, a dip in the music on every contact, a 1 kHz notch in the rally music where the hit sits, decisive silences before payoffs, and a measured loudness ladder. |
 
-## Findings from references
+## The two directions
 
-The most useful direct source is [Nintendo's Switch Sports developer interview](https://www.nintendo.com/us/whatsnew/ask-the-developer-vol-5-nintendo-switch-sports-part-3/). Its sound lead describes Wii Sports' pleasant motion feedback plus ambience, historically sparse match music that left room for effects and tension, and a later decision to add quiet in-world music in Switch Sports while balancing it below contact sounds. **Inference for our game:** an uninterrupted foreground song is not the benchmark. Dynamic room, contrast, and clear contact sound are more transferable principles.
+Both use the same engine, events and crowd. The music and the host treatment differ.
 
-[Nintendo's Wii Sports credits](https://csassets.nintendo.com/noaext/image/private/t_KA_PDF/Wii_Wii_Sports?_a=DATAg1AAZAA0#page=7) show dedicated sound direction, effect/programming, sound-system programming, and voice roles. This supports treating audio behaviour as authored game design, though the credits alone do not establish exactly how individual sounds were mixed. [Nintendo Music lists Wii Sports Resort](https://share.music.nintendo.com/en-GB/NL/tracks/856f2b59-b532-417a-9dd7-7511474d944e); access requires a membership. No claims here are based on an audition of its protected tracks.
+**Beach Club (default; matches the existing "BEACH CLUB" court branding).** F major, 124 BPM, light swing. The motif is "pok-pok-POONG", a bouncing three-note figure (F5 F5 C6, answered by A5 C6 D6 C6) played on steel drum and marimba. Under it are ukulele, finger bass, congas and maracas, with brass for the payoffs. The host is dry and close, like a club umpire. It is warm and playful, and it is the softer option for young children.
 
-For Mario Tennis, [Nintendo's Aces update history](https://www.nintendo.com/es-es/Ayuda/Nintendo-Switch/Actualizaciones-de-juegos/Historial-de-actualizaciones-de-Mario-Tennis-Aces-1505194.html) distinguishes victory and defeat background music and their correct outcome routing. It is a narrow source, not a full soundtrack analysis. The lesson we use is that results music must follow the *actual* winner, including multiplayer. We did not copy its audio.
+**Center Court Live.** B♭ major, 116 BPM. The motif is a broadcast fanfare: B♭–F, a triplet run D–E♭–F, then a leap up to B♭. It is played on brass, with a power kit, slap bass, funk guitar, clav, strings and timpani. Match point switches to tremolo strings. The host is the same voice through a stadium PA reverb. The crowd sits higher in the mix and also cheers CPU points. This direction is bigger and more like an event.
 
-[Audiokinetic's interactive-music documentation](https://www.audiokinetic.com/download/documents/Wwise_Fundamental_Approach_en.pdf#page=43) defines a stinger as a short musical phrase layered over ongoing music in response to a game trigger. This informed the event hierarchy. [Game Audio Learning's music guide](https://www.gameaudiolearning.com/knowledgebase/how-to-make-music-for-video-games) outlines vertical layering, horizontal transitions, and hybrid approaches; the lab tests light layering and music ducking without introducing middleware.
+Each direction has these cues:
 
-We could not fairly score commercial Nintendo mixes by technical analysis alone. The lab is a way to conduct matched listening tests against reference gameplay on the same speakers later.
+- loops: setup (8 bars), rally (16 bars), match point (4 bars)
+- stingers: point, great, victory, consolation, rematch, nice, miss
 
-## Three identities considered
+The motif appears in every cue: complete in setup and victory, fragmented in rally, augmented over a pedal at match point, and in a minor-tinged form for consolation.
 
-| Direction | Strength | Weakness | Decision |
-|---|---|---|---|
-| **Sunlit Arcade**: syncopated bass, bright mallet lead, compact brass-like stings, playful host | Energetic and accessible; motif can recur in other games | Continuous lead can tire listeners; synthetic brass needs production polish | **Recommended starting identity**, with sparse gameplay mix |
-| **Courtside Pulse**: warm keys, light hand percussion, crowd and contact dominate | Strong tension, long-session tolerance, clear timing | Less immediately distinctive and celebratory | Keep as selectable alternative; borrow its silence at match point |
-| **Arena Broadcast**: big drums, crowd chants, commanding host | Spectator excitement and match stakes | Easily too loud, generic, or intimidating for young players; more costly to record | Reject for default; reserve for a future event mode |
+## Event ladder (as implemented in `assets/display/tennis-audio.js`)
 
-The shared console identity can be a short rising three-note invitation in menus and brief result cadences, orchestrated differently per game. The tennis-specific identity should carry its syncopated bass and mallet colour. The lab phrases are original drafts, not finished composition or recorded performances.
+1. **Setup.** The setup loop fades in over the crowd murmur. A rematch plays its own stinger first.
+2. **Serve.** The murmur hushes and the rally loop starts on the next bar line.
+3. **Contact.** The existing hit recording plays immediately, as before. The music dips for about 150 ms, more for a powerful hit.
+4. **6-hit and 10-hit rally.** At 6 hits the crowd gives an "ooh". At 10 it gasps. The host says nothing.
+5. **Ordinary point.** A 0.12 s silence, then one of 8 applause takes and the point stinger. In solo play a CPU point gets no stinger (the crowd only cheers it in Center Court Live).
+6. **Exceptional rally (6+ hits for Beach Club, 5+ for Center Court Live).** A 0.38 s silence, then a cheer with whistles and the great stinger.
+7. **Match point.** The music switches to the match-point loop. The host says "Match point" once per player per match.
+8. **Victory.** The loop stops for a 0.5 s silence. Then the victory stinger plays with the full ovation. Three bars later the host speaks:
+   - "You win!" when a solo human wins;
+   - "Congratulations!" in local or versus play;
+   - nothing in demo mode.
+   When the CPU beats the child, the consolation stinger, polite applause and "Try again!" play instead. Nothing mocks the child.
 
-## Authored event ladder
+The mirrored Player 2 TV view replays the same cues and the same visual treatment. Its edges are flipped to match its camera.
 
-1. Setup: friendly music, subtle room presence, one welcome or ready call.
-2. Serve and normal rally: contact stays foreground; host avoids speech. Crowd remains low. A six-hit rally earns one restrained reaction.
-3. Ordinary point: existing point jingle, low applause, short music duck.
-4. Six-hit point: same score timing with stronger crowd reaction and the game's original `great` timing feedback when earned. The lab adds an original, higher stinger to test a stronger payoff.
-5. Match point: music drops hard for a few seconds to expose the serve and return. A brief visual card echoes the stakes.
-6. Victory: existing win cue, applause, one voice call, player animation, brief confetti. A rematch should start cleanly rather than carry the old crowd tail.
+## Measured mix (not a listening result)
 
-In the live game, host calls are intentionally sparse because the currently licensed voice pack offers limited vocabulary. It says “ready”, “go”, and “congratulations”; it cannot yet describe a difficult return, comeback, score, or named winner. A human actor recording 40–60 short, context-specific lines with 2–3 deliveries each is the best next production investment. Direct the host as an upbeat, kind game-show emcee: warm during setup, controlled on routine points, genuinely surprised on exceptional rallies, and exuberant on match end. No ridicule and no claims that a CPU winner is the human player's victory.
+The figures below come from `tools/audio_lab/compose/mixcheck.py`. It sums the shipped files at the in-game gains.
 
-## Music and voice acquisition decisions
+| | Beach Club | Center Court Live |
+|---|---|---|
+| Rally music (steady) | −30.2 | −30.5 |
+| Ordinary point (peak momentary loudness, LUFS-style) | −24.9 | −23.4 |
+| Exceptional rally | −19.3 | −17.6 |
+| Victory | −14.5 | −13.4 |
+| Hit over ducked music in a 30 ms window (median / worst) | 23.4 / 13.2 dB | 25.2 / 13.3 dB |
+| Host over ducked ovation | 8.7 dB | 6.9 dB |
 
-- Existing [beach-sports loop](https://opengameart.org/content/beach-sports-theme-loop) and [Kenney jingles](https://kenney.nl/assets/music-jingles) are legally useful placeholders. Their different provenance makes a shared motif difficult. Replacing them with a small custom composition set would materially improve cohesion.
-- [LMMS](https://docs.lmms.io/user-manual/getting-started/faq) is a free local DAW for composing and exporting stems. A practical original package is a menu invitation, 8–16-bar tennis groove with rhythm/bass/melody stems, match-point sparse stem, 3 point stingers, and results theme. Compose to one harmonic/motif map and export synchronized loops. Keep contact space around 1–5 kHz and audition on TV speakers.
-- Kenney's [CC0 voiceover pack](https://kenney.nl/assets/voiceover-pack) supplies the prototype calls. It is cleanly redistributable, but phrase set and delivery lack a distinctive tennis host. The lab compares two voices; production should use an original human performance recorded with clear release and session metadata.
-- [Piper's own licensing guidance](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/LICENSING.md) makes clear that engine and voice weights have different rights, including restrictive training chains. No TTS model or output is bundled here. Local TTS is suitable for script timing tests only after checking each model card; it is unlikely to meet the expressive target without substantial direction and editing.
-- AI music services and generic royalty-free collections were not adopted: generated output rights, sameness, and repeatability need per-provider review. A free download is not a redistribution grant. A named independent composer with a written work-for-hire or broad game sync/license grant is the strongest route once funds are available.
+The ladder rises about 5 dB per step, so the three moments should differ clearly in level. Whether they also differ in character, and whether the music sounds cheap, can only be settled by listening.
 
-## Lab and implementation
+## Playtest protocol (needed before choosing a direction)
 
-Open `tools/audio_lab/` with a local HTTP server. It plays two scripted match arcs, individual cues, the unchanged existing hit, two CC0 voices, two CC0 crowd clips, and original synthesized draft music/stingers. The existing beach-sports loop is a third, live-switchable reference. It exposes four channel volumes, adaptive ducking, event trace, and profile switching. Audio and visual punctuation occur together. See `tools/audio_lab/README.md` for operation and limitations.
+1. On the actual TV speakers, run the lab's blind A/B: three pairs per person, with both children and adults. Export the votes.
+2. Play two complete matches per direction in the real game. Note any cue that sounds tiring, repetitive, too loud or too quiet. Pay particular attention to the rally loop after 10 minutes and the 8 point applause takes.
+3. Confirm that the hit still feels exactly on contact, and that the match-point and victory silences feel intentional rather than broken.
+4. Listen to the murmur bed for intelligible French words (not yet checked).
+5. Check that the host's lines fit the situation and that "Try again!" feels kind to a child who has just lost.
 
-The live game sends semantic cues through its existing same-origin iframe route and mirror snapshot. The single audio context adds crowd and host buses, reuses the compressor, gates repeated calls, and lets music duck. The new DOM celebration treatment follows point importance without changing simulation or input code. Contact audio remains on its original path.
+## Remaining gaps
 
-Chromium decode measurements from `tools/audio_lab/analyze.cjs` (48 kHz output; not listening judgements): the existing hit is 0.50 s, mono, peak 0.95 and RMS 0.060, with signal above −40 dB at 3 ms. The new cheer is 2.03 s, mono, peak 0.618 and RMS 0.119, with its first audible threshold at 123 ms; the applause is 4.01 s, mono, peak 0.939 but RMS only 0.028, with threshold at 71 ms. The cheer has a soft onset, so it should support a point rather than carry the exact impact. The two `ready` takes are 0.49 s stereo and 0.69 s mono respectively. These measurements expose loudness and timing differences but cannot establish voice charisma or crowd realism.
+- **No listening has been done.** That includes the rendered score: SoundFont instruments can sound "General MIDI". If they do, keep the composition (`scores.py`) and re-render it with a better sample library, or record it with players.
+- **Host vocabulary is four lines.** The next investment is a commissioned actor recording 30–50 tennis-specific lines (comebacks, long rallies, deuce-like moments, named players) with two or three takes each.
+- **CC BY attribution** for the voice is in `CREDITS.md`. It should also appear on a visible credits screen before a public release.
+- **GeneralUser GS provenance caveat** (see the asset register).
+- Decoded audio is large: one direction decodes to about 86 MB (Beach Club) or 89 MB (Center Court Live) of 32-bit PCM at 48 kHz. The murmur bed and rally loop account for about a third of that. This is fine on a PC but untested on low-memory TV browsers. If it is a problem, make the murmur mono and shorter, and decode the stingers on demand.
+- Physical TV and Chromecast latency, and A/V sync, have not been measured.
 
-## Quality assessment and next work
+## References kept from the first pass
 
-Scores below are **design review estimates**, not listening-test or measured audio scores. No subjective audition was possible in this session. The aspiration is 9/10 against a demanding arcade standard; claiming it now would be misleading.
+- [Nintendo's Switch Sports developer interview](https://www.nintendo.com/us/whatsnew/ask-the-developer-vol-5-nintendo-switch-sports-part-3/) on keeping match music under contact sounds.
+- [The Wwise documentation's definition of stingers](https://www.audiokinetic.com/download/documents/Wwise_Fundamental_Approach_en.pdf#page=43).
 
-| Dimension | Weight | Current prototype estimate | Evidence / shortfall |
-|---|---:|---:|---|
-| Energy and excitement | 15% | 6/10 | Better event ladder; music drafts remain thin |
-| Musical quality | 15% | 4/10 | Synth sketches and existing unrelated loop, no produced stems |
-| Identity and originality | 10% | 5/10 | Direction coherent on paper, incomplete sonic palette |
-| Commentary | 15% | 3/10 | Clear CC0 calls, limited vocabulary and emotion |
-| Celebration | 15% | 6/10 | Point, long point, match point and victory differ |
-| Crowd and atmosphere | 10% | 4/10 | Two short recordings; no convincing continuous crowd bed |
-| Cohesion and mix | 10% | 5/10 | Separate buses and ducks; no calibrated loudness pass |
-| Repeated-play enjoyment | 5% | 4/10 | Repetition and fatigue untested |
-| Responsiveness/reliability | 5% | 6/10 | Event path preserved; physical TV untested |
+No Nintendo audio or melodies were used or imitated.
 
-Weighted estimate: **4.8/10**. This is a candid prototype rating, not a Nintendo comparison score. Component quality needs blind listening with children and adults, on both TV and headphones. Use 20-minute repeated-match sessions, note every phrase or cue that feels repetitive, and compare A/B profile preference and perceived contact timing. Measure audio event-to-output onset and AV skew on physical PC/TV hardware; inspect clipping at max channel settings. A headless test cannot establish any of these listening outcomes.
-
-Priorities: **(1)** record and edit a distinctive host; **(2)** compose and mix synchronized original stems and outcome stingers; **(3)** expand crowd assets into several low/medium/high reactions with provenance; **(4)** run listening tests and adjust cooldowns/levels; **(5)** validate TV browser decoding, ownership, AV sync, and long-session memory. Do not promote the lab's oscillator mix or generic voice calls as final production quality.
+Asset rights: [`ASSET_REGISTER.md`](ASSET_REGISTER.md). Lab operation and rebuilding: [`tools/audio_lab/README.md`](../../tools/audio_lab/README.md).

@@ -1,4 +1,5 @@
 // Original offline soundtrack and event-driven audio. One context per display.
+import {createTennisDirector,TENNIS_DIRECTIONS} from './tennis-audio.js';
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),hz=n=>440*2**((n-69)/12);
 const durations={'tennis.hit':.14,'tennis.bounce':.12,'tennis.net':.18,'tennis.whoosh':.18,'tennis.miss':.23,'tennis.point':.48,'tennis.great':.4,'tennis.win':1.45,'fight.swing':.26,'fight.hit':.3,'fight.block':.55,'fight.dodge':.24,'fight.count':.15,'fight.go':.48,'fight.round':.85,'fight.win':1.6,'fight.draw':.55,'ui.select':.13,'music.hat':.06};
 export const effectNames=Object.freeze(Object.keys(durations));
@@ -66,11 +67,13 @@ export const recordings=Object.freeze({
  'tennis.miss':{files:['tennis-miss.ogg'],gain:.6}
 });
 export const tracks=Object.freeze({fight:'music-fight.mp3',tennis:'music-tennis.ogg'});
-// Small CC0 prototype atmosphere and host calls. Provenance: sounds/CREDITS.md.
-const tennisCues=Object.freeze({
- cheer:'tennis-crowd-cheers.ogg',applause:'tennis-crowd-applause.ogg',
- ready:'tennis-host-ready.ogg',go:'tennis-host-go.ogg',congratulations:'tennis-host-congratulations.ogg'
-});
+// Smash Tennis can be heard in two complete audio directions (see tennis-audio.js). The TV's choice
+// comes from ?tennisAudio=broadcast on the display page or is remembered in local storage.
+export function readTennisDirection(){
+ try{const v=new URLSearchParams(location.search).get('tennisAudio');if(TENNIS_DIRECTIONS[v])return v}catch{}
+ try{const v=localStorage.getItem('motion-tennis-audio');if(TENNIS_DIRECTIONS[v])return v}catch{}
+ return 'beach';
+}
 const soundBase=(()=>{try{return new URL('./sounds/',import.meta.url)}catch{return null}})();
 const fetchSound=soundBase&&globalThis.fetch?file=>fetch(new URL(file,soundBase)).then(r=>r.ok?r.arrayBuffer():Promise.reject(new Error(r.status))):null;
 // Skip a recording's leading silence (so it sounds at the event, not after it) and level its loudness.
@@ -83,11 +86,11 @@ export function prepareRecording(channel,rate,{loop=false}={}){
  const rms=Math.sqrt(sum/channel.length),start=loop?first:Math.max(0,first-Math.round(.004*rate));
  return {offset:start/rate,end:(last+1)/rate,norm:loop?clamp(.08/Math.max(rms,1e-4),.2,2):clamp(.9/peak,.25,4)};
 }
-export function createGameAudio({AudioContextClass=globalThis.AudioContext||globalThis.webkitAudioContext,onChange=()=>{},enabled=true,load=fetchSound}={}){
- let ctx=null,master=null,musicBus=null,fxBus=null,crowdBus=null,voiceBus=null,theme='home',music=true,effects=true,muted=false,active=true,timer=null,next=0,step=0,sequence=0,loop=null,loading=null,cueTimer=null,lastCue=-100,lastVoice=-100,voiceEnd=0,pendingIntro=false;
- const failed=new Set();
- const buffers=new Map(),voices=new Set(),musicVoices=new Set(),recorded=new Map(),songsLoaded=new Map(),cueBuffers=new Map();
- const status=()=>({state:!enabled?'disabled':!AudioContextClass?'unsupported':ctx?.state==='running'?'running':'locked',music,effects,muted,theme,recorded:recorded.size});
+export function createGameAudio({AudioContextClass=globalThis.AudioContext||globalThis.webkitAudioContext,onChange=()=>{},enabled=true,load=fetchSound,tennisDirection=readTennisDirection(),tennisTimer}={}){
+ let ctx=null,master=null,musicBus=null,fxBus=null,crowdBus=null,voiceBus=null,theme='home',music=true,effects=true,muted=false,active=true,timer=null,next=0,step=0,sequence=0,loop=null,loading=null,director=null,pendingIntro=null;
+ const failed=new Set(),levels={music:1,effects:1,crowd:1,voice:1};
+ const buffers=new Map(),voices=new Set(),musicVoices=new Set(),recorded=new Map(),songsLoaded=new Map();
+ const status=()=>({state:!enabled?'disabled':!AudioContextClass?'unsupported':ctx?.state==='running'?'running':'locked',music,effects,muted,theme,recorded:recorded.size,tennisDirection,tennis:director?{loaded:director.loaded,total:director.total,...director.state}:null});
  const report=()=>onChange(status());
  function gain(node,v){if(node&&ctx){node.gain.cancelScheduledValues(ctx.currentTime);node.gain.setTargetAtTime(v,ctx.currentTime,.025)}}
  function track(source,g,bus){voices.add(source);if(bus===musicBus)musicVoices.add(source);source.onended=()=>{voices.delete(source);musicVoices.delete(source);source.disconnect();g.disconnect()}}
@@ -101,8 +104,6 @@ export function createGameAudio({AudioContextClass=globalThis.AudioContext||glob
   if(!load||!ctx.decodeAudioData)return;
   for(const [name,{files,gain:level}] of Object.entries(recordings))
    Promise.all(files.map(f=>loadRecording(f).catch(()=>null))).then(list=>{list=list.filter(Boolean);if(list.length&&ctx)recorded.set(name,list.map(v=>({...v,level})))});
-  for(const [name,file] of Object.entries(tennisCues))
-   loadRecording(file).then(v=>{if(v&&ctx){cueBuffers.set(name,v);if(name==='ready'&&pendingIntro&&ctx.state==='running'&&theme==='tennis'){pendingIntro=false;cue('tennis','intro')}}}).catch(()=>{});
  }
  // Only the current theme's loop is kept decoded: a few MB each instead of all of them at once.
  function loadSong(v){
@@ -131,33 +132,22 @@ export function createGameAudio({AudioContextClass=globalThis.AudioContext||glob
   g.gain.value=amp*v.norm*(v.level??1);s.connect(g);g.connect(bus);track(s,g,bus);s.start(ctx.currentTime,v.offset);
   if(maxDuration&&v.buffer.duration-v.offset>maxDuration){g.gain.setTargetAtTime(.0001,ctx.currentTime+maxDuration-.24,.065);s.stop(ctx.currentTime+maxDuration)}
  }
- function cueClip(name,bus,level,maxDuration=null){const v=cueBuffers.get(name);if(v)playRecorded(v,level,1,bus,maxDuration)}
- function duckMusic(level,seconds){
-  if(!musicBus||!ctx)return;
-  if(cueTimer)clearTimeout(cueTimer);
-  gain(musicBus,music?.35*level:0);
-  cueTimer=setTimeout(()=>{cueTimer=null;gain(musicBus,music?.35:0)},seconds*1000);
+ // Tennis owns its score through the director once the first loop has decoded. Until then (or if the
+ // files cannot be decoded) the shell's older tennis loop remains the fallback.
+ const tennisScore=()=>theme==='tennis'&&director&&(director.available||!director.failed.includes('music:setup'));
+ function startDirector(){
+  if(director||!ctx||!load||!ctx.decodeAudioData||!TENNIS_DIRECTIONS[tennisDirection])return;
+  director=createTennisDirector({ctx,musicOut:musicBus,crowdOut:crowdBus,voiceOut:voiceBus,direction:tennisDirection,
+   decode:file=>load(file).then(decode),onAvailable:()=>refresh(),...(tennisTimer?{timer:tennisTimer}:{})});
+  void director.load().then(()=>refresh());
  }
+ function stopDirector(){if(director){director.dispose();director=null}}
+ // Semantic match moments from the tennis page (or its mirrored Player 2 view).
  function cue(game,kind,data={}){
-  if(game!=='tennis'||!enabled||!active||muted||!effects)return;
-  if(ctx?.state!=='running'){if(kind==='intro')pendingIntro=true;return}
-  const now=ctx.currentTime;
-  if(kind==='intro'){
-   if(now-lastVoice>4){cueClip('ready',voiceBus,.48);lastVoice=now;voiceEnd=now+1.1;duckMusic(.45,1.5)}
-  }else if(kind==='serve'){
-   if(now-lastVoice>12&&voiceEnd<now){cueClip('go',voiceBus,.4);lastVoice=now;voiceEnd=now+.8;duckMusic(.6,.8)}
-  }else if(kind==='longRally'){
-   if(now-lastCue>7){cueClip('cheer',crowdBus,.18);lastCue=now}
-  }else if(kind==='point'){
-   if(now-lastCue>.65){cueClip('applause',crowdBus,.48,1.5);lastCue=now;duckMusic(.72,.8)}
-  }else if(kind==='greatPoint'){
-   cueClip('cheer',crowdBus,.42);lastCue=now;duckMusic(.52,1.1);
-  }else if(kind==='matchPoint'){
-   duckMusic(.16,2.6);
-  }else if(kind==='victory'){
-   cueClip('applause',crowdBus,.9);duckMusic(.3,3.5);
-   if(voiceEnd<now){cueClip('congratulations',voiceBus,.43);lastVoice=now;voiceEnd=now+1.6}
-  }
+  if(game!=='tennis'||!enabled||theme!=='tennis')return;
+  const d=data&&typeof data==='object'?data:{};
+  if(ctx?.state!=='running'||!director?.available){if(kind==='intro')pendingIntro=d;return}
+  director.event(kind,d);
  }
  function schedule(){
   if(ctx?.state!=='running'||!active||muted||!music||theme==='brawl')return;
@@ -173,9 +163,11 @@ export function createGameAudio({AudioContextClass=globalThis.AudioContext||glob
   }
  }
  function refresh(){
-  gain(master,muted||!active?0:.8);gain(musicBus,music?.35:0);gain(fxBus,effects?.95:0);gain(crowdBus,effects?.7:0);gain(voiceBus,effects?.8:0);
+  gain(master,muted||!active?0:.8);gain(musicBus,music?.35*levels.music:0);gain(fxBus,effects?.95*levels.effects:0);gain(crowdBus,effects?.7*levels.crowd:0);gain(voiceBus,effects?.8*levels.voice:0);
   // Brawl plays its own soundtrack in the game page, so the shell stays silent for it.
-  if(active&&!muted&&music&&theme!=='brawl'&&ctx?.state==='running'){
+  if(theme==='tennis'&&ctx)startDirector();
+  if(tennisScore()){stopMusic();if(pendingIntro&&ctx?.state==='running'&&director.available){const d=pendingIntro;pendingIntro=null;director.event('intro',d)}}
+  else if(active&&!muted&&music&&theme!=='brawl'&&ctx?.state==='running'){
    const song=songsLoaded.get(theme);
    if(song){if(loop?.theme!==theme)startLoop(song)}
    else{if(loop)stopMusic();loadSong(theme);if(timer===null){next=ctx.currentTime+.035;schedule();timer=setInterval(schedule,45)}}
@@ -189,18 +181,30 @@ export function createGameAudio({AudioContextClass=globalThis.AudioContext||glob
  }
  async function unlock(){
   if(!enabled||!AudioContextClass)return false;
-  try{if(!ctx)build();if(ctx.state!=='running')await Promise.race([ctx.resume(),new Promise(r=>setTimeout(r,800))]);refresh();if(ctx.state==='running'&&pendingIntro&&theme==='tennis'&&cueBuffers.has('ready')){pendingIntro=false;cue('tennis','intro')}return ctx.state==='running'}catch{report();return false}
+  try{if(!ctx)build();if(ctx.state!=='running')await Promise.race([ctx.resume(),new Promise(r=>setTimeout(r,800))]);refresh();return ctx.state==='running'}catch{report();return false}
  }
  function effect(game,kind,power=.65){
   const name=game+'.'+kind;if(!enabled||ctx?.state!=='running'||!active||muted||!effects||!effectNames.includes(name))return;
-  const p=clamp(Number.isFinite(power)?power:.65,0,1),list=recorded.get(name),n=sequence++;
+  const p=clamp(Number.isFinite(power)?power:.65,0,1);
+  // With the tennis score active, its own in-key tags replace the older steel-drum jingles, and the
+  // point and victory stingers come from match cues instead of these effect calls.
+  if(game==='tennis'&&director?.available){
+   if(kind==='point'||kind==='win')return;
+   if(kind==='great'||kind==='miss'){director.event(kind==='great'?'nice':'miss');return}
+  }
+  const list=recorded.get(name),n=sequence++;
   if(list)playRecorded(list[n%list.length],.72+p*.3,.97+p*.06);
   else sample(name,ctx.currentTime,.72+p*.3,.93+p*.14,fxBus,n%3);
+  // Contact: the racket recording plays unchanged and on time; the score dips briefly beneath it.
+  if(name==='tennis.hit')director?.event('contact',{power:p});
  }
  return {status,unlock,effect,cue,
-  setTheme(v){if((songs[v]||v==='brawl')&&v!==theme){stopMusic();theme=v;if(v!=='tennis')pendingIntro=false;step=0;refresh()}},
+  setTheme(v){if((songs[v]||v==='brawl')&&v!==theme){stopMusic();theme=v;if(v!=='tennis'){pendingIntro=null;stopDirector()}step=0;refresh()}},
+  // Channel trims for listening tests (the audio lab); the TV keeps 1.
+  setLevels(v={}){for(const k of Object.keys(levels))if(Number.isFinite(v[k]))levels[k]=clamp(v[k],0,2);refresh()},
+  setTennisDirection(v){if(!TENNIS_DIRECTIONS[v])return;tennisDirection=v;try{localStorage.setItem('motion-tennis-audio',v)}catch{};director?.setDirection(v);report()},
   setMusic(v){music=!!v;refresh()},setEffects(v){effects=!!v;refresh()},setMuted(v){muted=!!v;refresh()},setActive(v){active=!!v;refresh()},
-  dispose(){stopMusic();if(cueTimer)clearTimeout(cueTimer);for(const v of voices)try{v.stop()}catch{};voices.clear();buffers.clear();recorded.clear();cueBuffers.clear();songsLoaded.clear();const old=ctx;ctx=null;if(old)void old.close().catch(()=>{})}
+  dispose(){stopMusic();stopDirector();for(const v of voices)try{v.stop()}catch{};voices.clear();buffers.clear();recorded.clear();songsLoaded.clear();const old=ctx;ctx=null;if(old)void old.close().catch(()=>{})}
  };
 }
 // Embedded games route audio events to the shell. Standalone previews have
