@@ -176,7 +176,7 @@ class _MotionLabPageState extends State<MotionLabPage> {
           if (!_accept || !_motion.active) return;
           final kind = data['kind'];
           final token = data['token'];
-          if ((kind != 'ready' && kind != 'captured' && kind != 'release') || token is! int) return;
+          if ((kind != 'ready' && kind != 'captured' && kind != 'release' && kind != 'lock') || token is! int) return;
           final cue = await _haptics.invokeMapMethod<String, Object?>(
             'cue', {'kind': kind},
           );

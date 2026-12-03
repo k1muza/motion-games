@@ -84,7 +84,7 @@ class MainActivity : FlutterFragmentActivity() {
         motionSensors = MotionSensorBridge(this, engine.dartExecutor.binaryMessenger)
         MethodChannel(engine.dartExecutor.binaryMessenger, "companion/lab_haptics").setMethodCallHandler { call, result ->
             val kind = call.argument<String>("kind")
-            if (call.method != "cue" || kind !in listOf("ready", "captured", "release")) {
+            if (call.method != "cue" || kind !in listOf("ready", "captured", "release", "lock")) {
                 result.notImplemented()
                 return@setMethodCallHandler
             }
@@ -92,6 +92,7 @@ class MainActivity : FlutterFragmentActivity() {
             val pattern = when (kind) {
                 "ready" -> longArrayOf(0, 70)
                 "release" -> longArrayOf(0, 140)
+                "lock" -> longArrayOf(0, 35)
                 else -> longArrayOf(0, 65, 100, 65)
             }
             val timestamp = SystemClock.elapsedRealtimeNanos().toString()
