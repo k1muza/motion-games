@@ -58,7 +58,7 @@ const until=(fn)=>new Promise((res,rej)=>{const t0=Date.now();const loop=()=>{tr
 const deliverSensors=async(page,samples)=>page.evaluate(samples=>window.__ControllerBridge.receive({type:'motion.sample',payload:{samples,droppedSamples:0,bridgeAgeUs:0}}),samples);
 const steadyCalibration=()=>{
  const samples=[];
- for(let i=0;i<40;i++){
+ for(let i=0;i<120;i++){
   const timestampNs=1_000_000_000+i*10_000_000;
   samples.push({sensor:'orientation',timestampNs,x:0,y:0,z:0,w:1});
   samples.push({sensor:'accelerometer',timestampNs,x:0,y:0,z:9.80665});
@@ -73,13 +73,37 @@ const steadyFrame=timestampNs=>[
  {sensor:'linearAcceleration',timestampNs,x:0,y:0,z:0},
  {sensor:'gyroscope',timestampNs,x:.01,y:-.02,z:.005},
 ];
+const quat=(axis,angle)=>{const s=Math.sin(angle/2),c=Math.cos(angle/2);return axis==='y'?{x:0,y:s,z:0,w:c}:{x:s,y:0,z:0,w:c}};
+const quatMultiply=(a,b)=>({x:a.w*b.x+a.x*b.w+a.y*b.z-a.z*b.y,y:a.w*b.y-a.x*b.z+a.y*b.w+a.z*b.x,z:a.w*b.z+a.x*b.y-a.y*b.x+a.z*b.w,w:a.w*b.w-a.x*b.x-a.y*b.y-a.z*b.z});
+const preReadyYawTrace=(startNs,yaw)=>{
+ const samples=[];
+ for(let i=1;i<=60;i++){
+  const timestampNs=startNs+i*10_000_000,q=quat('y',yaw*i/60);
+  samples.push({sensor:'orientation',timestampNs,...q});
+  samples.push({sensor:'linearAcceleration',timestampNs,x:i<=15?.65:0,y:0,z:0});
+  samples.push({sensor:'gyroscope',timestampNs,x:.01,y:yaw/.6-.02,z:.005});
+ }
+ for(let i=1;i<=30;i++){const timestampNs=startNs+(60+i)*10_000_000,q=quat('y',yaw);samples.push({sensor:'orientation',timestampNs,...q},{sensor:'linearAcceleration',timestampNs,x:0,y:0,z:0},{sensor:'gyroscope',timestampNs,x:.01,y:-.02,z:.005})}
+ return samples;
+};
+const forwardSwingTrace=(startNs,baseYaw)=>{
+ const samples=[],steps=36,speed=3.1;
+ for(let i=1;i<=60;i++){
+  const timestampNs=startNs+i*10_000_000,angle=speed*Math.min(i,steps)*.01;
+  samples.push({sensor:'orientation',timestampNs,...quatMultiply(quat('y',baseYaw),quat('x',angle))});
+  samples.push({sensor:'linearAcceleration',timestampNs,x:0,y:0,z:i<=steps?-1.8:0});
+  samples.push({sensor:'gyroscope',timestampNs,x:i<=steps?speed+.01:.01,y:-.02,z:.005});
+ }
+ return samples;
+};
 const calibratePhone=async page=>{
  await page.locator('#motionCalibrate').click();
  const samples=steadyCalibration();
- await deliverSensors(page,samples.slice(0,30*4));
- await new Promise(r=>setTimeout(r,1070));
- await deliverSensors(page,samples.slice(30*4));
- await new Promise(r=>setTimeout(r,250));
+ for(let batch=0;batch<10;batch++){
+  await deliverSensors(page,samples.slice(batch*12*4,(batch+1)*12*4));
+  if(batch<9)await new Promise(r=>setTimeout(r,120));
+ }
+ await new Promise(r=>setTimeout(r,150));
 };
 
 try{
@@ -147,12 +171,12 @@ try{
   const p=await phone(1,{game:'bowling',title:'Sunset Strike',playing:true,inUse:[true,false],screens:['computer','computer'],bowlingControllerMode:'shared',bowlingControllerSlot:0,bowlingPlayer:0,bowlingMode:'little',bowlingPhase:'aim',bowlingReady:true,bowlingEpoch:5001,bowlingMatchEpoch:5,bowlingTurnEpoch:1});
   assert.equal(await p.page.locator('button.key').count(),1);
   assert.equal(await p.page.locator('button.key',{hasText:'ATTACK'}).count(),0);
-  assert.equal(await p.page.locator('.bowl-slider').count(),4);
+  assert.equal(await p.page.locator('#pad .bowl-slider').count(),4);
   await p.page.locator('input[data-bowling=x]').fill('-0.2');
   await p.page.locator('input[data-bowling=power]').fill('0.9');
   await until(()=>p.last('bowling')?.state.x===-.2&&p.last('bowling').state.power===.9);
   assert.equal(p.last('bowling').state.motion,0);
-  assert.equal(await p.page.locator('.bowl-slider output').first().textContent(),'L 20 cm');
+  assert.equal(await p.page.locator('#pad .bowl-slider output').first().textContent(),'L 20 cm');
   const up=await press(p.page,'BOWL');await up();
   await until(()=>p.last('action'));
   assert.equal(p.last('action').action,'swing');
@@ -166,7 +190,7 @@ try{
   // Switching to another game rebuilds the controller.
   p.send({type:'state',player:1,game:'fight',title:'Little Knights',playing:false,inUse:[true,false],screens:['computer','computer']});
   await p.page.waitForFunction(()=>[...document.querySelectorAll('button.key')].some(b=>b.textContent.includes('ATTACK')));
-  assert.equal(await p.page.locator('.bowl-slider').count(),0);
+  assert.equal(await p.page.locator('#pad .bowl-slider').count(),0);
   assert.deepEqual(p.errors,[]);
   await p.ctx.close();
  });
@@ -182,6 +206,39 @@ try{
   assert.equal(await inactive.page.locator('button.key').count(),0);
   assert.match(await inactive.page.locator('#note').textContent(),/active bowler/);
   await inactive.ctx.close();
+ });
+ await check('motion bowling separates positioning, tap-to-ready and a natural swing',async()=>{
+  const p=await phone(1,{game:'bowling',title:'Sunset Strike',playing:true,inUse:[true,false],bowlingControllerMode:'shared',bowlingControllerSlot:0,bowlingPlayer:0,bowlingMode:'family',bowlingPhase:'aim',bowlingReady:true,bowlingEpoch:6101,bowlingMatchEpoch:6,bowlingTurnEpoch:1},{nativeMotion:true});
+  await p.page.locator('#motionStart').click();
+  await p.page.waitForFunction(()=>document.getElementById('motionStart').textContent.includes('Stop motion controls'));
+  await calibratePhone(p.page);
+  await p.page.waitForFunction(()=>!document.getElementById('motionArm').disabled);
+  assert.match(await p.page.locator('#motionArm').textContent(),/Tap to ready/i);
+  await p.page.locator('#motionPosition').fill('0.22');
+  await p.page.locator('#motionAimAngle').fill('0.018');
+  await until(()=>p.last('bowling')?.state?.x===.22&&p.last('bowling')?.state?.angle===.018);
+  await p.page.screenshot({path:path.join(shots,'pad-motion-bowling-ready.png')});
+  p.got.length=0;
+  await deliverSensors(p.page,preReadyYawTrace(1_500_000_000,25*Math.PI/180));
+  assert.equal(p.last('action'),undefined,'positioning and its lateral acceleration do not start a throw');
+  await new Promise(r=>setTimeout(r,60));
+  await deliverSensors(p.page,steadyFrame(2_410_000_000));
+  await until(()=>p.last('bowling')?.state?.motion===1);
+  assert.equal(p.last('bowling')?.state?.x,.22,'phone yaw does not overwrite the selected lane position');
+  await p.page.locator('#motionArm').click();
+  assert.match(await p.page.locator('#motionArm').textContent(),/Change aim/i);
+  assert.equal(await p.page.locator('#motionPosition').isDisabled(),true);
+  await deliverSensors(p.page,forwardSwingTrace(2_500_000_000,25*Math.PI/180));
+  await until(()=>p.last('action')?.action==='swing');
+  assert.equal(p.last('action').bowling.x,.22);
+  assert.equal(p.last('action').bowling.angle,.018);
+  assert.equal(p.last('action').matchEpoch,6);
+  assert.equal(p.last('action').turnEpoch,1);
+  p.send({type:'state',player:1,game:'bowling',title:'Sunset Strike',playing:true,inUse:[true,false],bowlingControllerMode:'shared',bowlingControllerSlot:0,bowlingPlayer:0,bowlingMode:'family',bowlingPhase:'aim',bowlingReady:true,bowlingEpoch:6102,bowlingMatchEpoch:6,bowlingTurnEpoch:2});
+  await p.page.waitForFunction(()=>!document.getElementById('motionArm').disabled);
+  assert.match(await p.page.locator('#motionArm').textContent(),/Tap to ready/i,'the next shot waits for a fresh intent tap');
+  assert.deepEqual(p.errors,[]);
+  await p.ctx.close();
  });
  await check('two assigned motion phones keep calibration and sensor sessions across consecutive turns',async()=>{
   const common={game:'bowling',title:'Sunset Strike',playing:true,inUse:[true,true],screens:['computer','computer'],bowlingControllerMode:'separate',bowlingControllerSlot:-1,bowlingPlayer:0,bowlingMode:'family',bowlingPhase:'aim',bowlingReady:true,bowlingEpoch:8001,bowlingMatchEpoch:8,bowlingTurnEpoch:1};

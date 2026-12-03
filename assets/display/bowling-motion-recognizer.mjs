@@ -5,9 +5,8 @@ const magnitude = (v) => Math.hypot(v.x, v.y, v.z);
 
 const PROFILES = Object.freeze({
   little: Object.freeze({
-    automatic: true,
-    positionDeadZone: 0.15,
-    positionRate: 0.24,
+    positionDeadZone: 0.12,
+    positionRate: 0.30,
     minimumArcRad: 0.30,
     minimumGyroRadS: 0.75,
     minimumLinearSpeed: 0.20,
@@ -29,9 +28,8 @@ const PROFILES = Object.freeze({
     powerWeights: [0.52, 0.25, 0.23],
   }),
   family: Object.freeze({
-    automatic: true,
-    positionDeadZone: 0.12,
-    positionRate: 0.32,
+    positionDeadZone: 0.09,
+    positionRate: 0.40,
     minimumArcRad: 0.40,
     minimumGyroRadS: 0.95,
     minimumLinearSpeed: 0.27,
@@ -53,9 +51,8 @@ const PROFILES = Object.freeze({
     powerWeights: [0.50, 0.25, 0.25],
   }),
   pro: Object.freeze({
-    automatic: false,
-    positionDeadZone: 0.09,
-    positionRate: 0.40,
+    positionDeadZone: 0.07,
+    positionRate: 0.48,
     minimumArcRad: 0.55,
     minimumGyroRadS: 1.2,
     minimumLinearSpeed: 0.36,
@@ -137,7 +134,6 @@ export class BowlingMotionRecognizer {
   constructor() {
     this.calibrated = false;
     this.armed = false;
-    this.autoArmed = false;
     this.gameReady = false;
     this.gameEpoch = null;
     this.spentEpoch = null;
@@ -210,7 +206,7 @@ export class BowlingMotionRecognizer {
     return this._gesture != null;
   }
 
-  /** Apply game phase updates. A new aim epoch is the only automatic re-arm signal. */
+  /** Apply game context. A new turn never arms a delivery without player intent. */
   setGameContext({ready = false, epoch = null, mode = this.profileName} = {}) {
     const wasReady = this.gameReady;
     const wasEpoch = this.gameEpoch;
@@ -222,7 +218,6 @@ export class BowlingMotionRecognizer {
     if (!profileChanged && !epochChanged && !readinessChanged) return false;
     if (epochChanged) {
       if (this.armed) this.disarm('turn_changed');
-      else if (this._gesture?.controlsFrozen) this._releaseTemporaryLock();
       this.gameEpoch = nextEpoch;
       this.spentEpoch = null;
       this._resetDetection();
@@ -230,26 +225,9 @@ export class BowlingMotionRecognizer {
     this.gameReady = nextReady;
     if (!this.gameReady) {
       if (this.armed) this.disarm('game_not_ready');
-      this.autoArmed = false;
       return true;
     }
     if (readinessChanged && this.calibrated) this._rebaseControls(this.aim());
-    if (this.profile.automatic && this.calibrated &&
-        this.spentEpoch !== this.gameEpoch &&
-        (epochChanged || readinessChanged || profileChanged)) {
-      this._setAutomaticReady();
-    }
-    return true;
-  }
-
-  _setAutomaticReady() {
-    if (!this.profile.automatic || !this.gameReady || !this.calibrated ||
-        this.spentEpoch === this.gameEpoch || this.armed && this.autoArmed) return false;
-    if (this._gesture?.controlsFrozen) this._releaseTemporaryLock();
-    this.armed = true;
-    this.autoArmed = true;
-    this._resetDetection();
-    this._phase = 'ready';
     return true;
   }
 
@@ -354,9 +332,6 @@ export class BowlingMotionRecognizer {
     this.calibrationFailureReason = null;
     this.calibrated = true;
     this._resetDetection();
-    if (this.gameReady && this.profile.automatic && this.spentEpoch !== this.gameEpoch) {
-      this._setAutomaticReady();
-    }
     return true;
   }
 
@@ -391,7 +366,6 @@ export class BowlingMotionRecognizer {
       : this._aimBefore(this._latestGyroTimestampNs - 120e6);
     this.locked = {x: lock.x, angle: lock.angle};
     this.armed = true;
-    this.autoArmed = false;
     this._resetDetection();
     this._phase = 'ready';
     return true;
@@ -404,7 +378,6 @@ export class BowlingMotionRecognizer {
       gameEpoch: this.gameEpoch,
       spentEpoch: this.spentEpoch,
       armed: this.armed,
-      autoArmed: this.autoArmed,
       locked: this.locked ? {...this.locked} : null,
       position: this.position,
       shownAngle: this._shownAngle,
@@ -472,7 +445,6 @@ export class BowlingMotionRecognizer {
     this.locked = state.locked && Number.isFinite(state.locked.x) &&
       Number.isFinite(state.locked.angle) ? {...state.locked} : null;
     this.armed = state.armed === true;
-    this.autoArmed = state.autoArmed === true && this.armed;
     this._gesture = state.gesture ? structuredClone(state.gesture) : null;
     this._candidateStartNs = this._gesture?.startNs ?? null;
     this._phase = state.phase || (this.armed ? 'ready' : 'aiming');
@@ -482,7 +454,6 @@ export class BowlingMotionRecognizer {
     if (this.armed) this.lastDisarmReason = reason;
     const target = this.locked ? {...this.locked} : null;
     this.armed = false;
-    this.autoArmed = false;
     this.locked = null;
     this._resetDetection();
     if (target) this._rebaseControls(target);
@@ -493,17 +464,9 @@ export class BowlingMotionRecognizer {
   interrupt(reason = 'sensor_interruption', count = 1) {
     this.droppedSamples += Math.max(1, Math.round(count));
     if (this._calibration) this._calibration.invalidReason = reason;
-    if (this._gesture?.controlsFrozen) this._releaseTemporaryLock();
     this._resetDetection();
     this.lastRejection = reason;
     this._phase = this.armed ? 'ready' : 'aiming';
-  }
-
-  _releaseTemporaryLock() {
-    if (!this._gesture?.controlsFrozen) return;
-    const target = this.locked ? {...this.locked} : this.aim();
-    this.locked = null;
-    this._rebaseControls(target);
   }
 
   _rebaseControls(target = this.aim()) {
@@ -574,7 +537,6 @@ export class BowlingMotionRecognizer {
     return {
       calibrated: this.calibrated,
       armed: this.armed,
-      autoArmed: this.autoArmed,
       gameReady: this.gameReady,
       gameEpoch: this.gameEpoch,
       profile: this.profileName,
@@ -823,15 +785,17 @@ export class BowlingMotionRecognizer {
     if (!this.armed) return null;
     const accelerationStart = Math.max(this.profile.accelerationStart, this.accelerationNoise * 5);
     const accelerationActive = Math.max(this.profile.accelerationActive, this.accelerationNoise * 3);
-    if (!this._gesture && accelMagnitude >= accelerationStart) {
+    const swingAxisAcceleration = Math.abs(this._filteredAcceleration.z);
+    if (!this._gesture && swingAxisAcceleration >= accelerationStart) {
       this._startGesture(sample.timestampNs, 'acceleration');
     }
     if (this._gesture) {
       const gesture = this._gesture;
       if (accelMagnitude >= accelerationActive) {
-        gesture.linearActiveMs += Math.min(dt * 1000, 40);
         gesture.lastMovementNs = sample.timestampNs;
-        if (!this.locked && gesture.linearActiveMs >= 35) this._freezeControls(sample.timestampNs);
+      }
+      if (swingAxisAcceleration >= accelerationActive) {
+        gesture.linearActiveMs += Math.min(dt * 1000, 40);
       }
       const speed = magnitude(this._velocity);
       const forwardSpeed = Math.max(0, -this._velocity.z);
@@ -961,20 +925,15 @@ export class BowlingMotionRecognizer {
       lastForwardNs: null,
       lastBackwardNs: null,
       pathM: 0,
-      controlsFrozen: false,
     };
     this._phase = 'preparation';
   }
 
-  _freezeControls(timestampNs) {
-    if (!this._gesture || this.locked) return;
-    const controls = this._aimBefore(timestampNs - 120e6);
-    this.locked = {x: controls.x, angle: controls.angle};
-    this._gesture.controlsFrozen = true;
-  }
-
   _gesturePhase(gesture) {
     const elapsedMs = (gesture.lastNs - gesture.startNs) / 1e6;
+    if (gesture.linearActiveMs === 0 &&
+        gesture.forwardPathM < this.profile.minimumForwardPathM * 0.55 &&
+        gesture.backwardPathM < this.profile.minimumForwardPathM * 0.55) return 'aiming';
     if (elapsedMs < 100 && gesture.peakArc < this.profile.minimumArcRad * 0.55) return 'preparation';
     const forwardStartedAfterBackswing = gesture.firstForwardNs != null &&
       (gesture.lastBackwardNs == null || gesture.firstForwardNs > gesture.lastBackwardNs);
@@ -1127,8 +1086,6 @@ export class BowlingMotionRecognizer {
   _reject(reason) {
     this.lastRejection = reason;
     this.rejections++;
-    const gesture = this._gesture;
-    if (gesture?.controlsFrozen) this._releaseTemporaryLock();
     this._gesture = null;
     this._velocity = {x: 0, y: 0, z: 0};
     this._phase = this.armed ? 'ready' : 'aiming';

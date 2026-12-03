@@ -68,7 +68,8 @@ function frame(recognizer, timestampNs, {
   }, arrivalMs);
 }
 
-function calibratedRecognizer({profile = 'family', ready = true, epoch = 1} = {}) {
+function calibratedRecognizer({profile = 'family', ready = true, epoch = 1,
+  arm = profile !== 'pro'} = {}) {
   const recognizer = new BowlingMotionRecognizer();
   recognizer.setGameContext({ready, epoch, mode: profile});
   recognizer.beginCalibration();
@@ -80,6 +81,7 @@ function calibratedRecognizer({profile = 'family', ready = true, epoch = 1} = {}
     });
   }
   assert.equal(recognizer.finishCalibration(390), true);
+  if (arm && ready) assert.equal(recognizer.arm(), true);
   return recognizer;
 }
 
@@ -187,14 +189,14 @@ test('host authorizes phone commands against their original context and supplies
   assert.equal(authorizePhoneBowlingAction(advance,{context:{...context,phase:'aim'},slot:1,expectedSlot:1,kind:'advance'}),null);
 });
 
-test('calibration auto-readies child and family modes but leaves Pro manual', () => {
+test('all motion modes require an explicit ready tap after calibration', () => {
   for (const profile of ['little', 'family']) {
-    const recognizer = calibratedRecognizer({profile});
+    const recognizer = calibratedRecognizer({profile, arm: false});
     assert.equal(recognizer.calibrated, true);
-    assert.equal(recognizer.armed, true);
-    assert.equal(recognizer.autoArmed, true);
+    assert.equal(recognizer.armed, false);
+    assert.equal(recognizer.arm(), true);
   }
-  const pro = calibratedRecognizer({profile: 'pro'});
+  const pro = calibratedRecognizer({profile: 'pro', arm: false});
   assert.equal(pro.calibrated, true);
   assert.equal(pro.armed, false);
   assert.equal(pro.arm(), true);
@@ -309,7 +311,7 @@ test('raw accelerometer fallback compensates gravity while the phone rotates', (
 });
 
 test('tilt-to-move responds to deliberate positioning, returns to neutral, and then stops', () => {
-  const recognizer = calibratedRecognizer();
+  const recognizer = calibratedRecognizer({arm:false});
   let action = null;
   for (let i = 1; i <= 40; i++) {
     const angle = 0.38 * i / 40;
@@ -324,7 +326,7 @@ test('tilt-to-move responds to deliberate positioning, returns to neutral, and t
     }) || action;
   }
   assert.equal(action, null);
-  assert.equal(recognizer.armed, true);
+  assert.equal(recognizer.armed, false);
   const positioned = recognizer.position;
   assert.ok(positioned > 0.015, `position ${positioned}`);
   for (let i = 1; i <= 40; i++) {
@@ -341,6 +343,35 @@ test('tilt-to-move responds to deliberate positioning, returns to neutral, and t
   const centeredPosition = recognizer.position;
   for (let i = 1; i <= 60; i++) frame(recognizer, (2_000 + i * 10) * MS);
   assert.ok(Math.abs(recognizer.position - centeredPosition) < 0.002);
+});
+
+test('unarmed yaw and lateral acceleration stay positioning, never swing recognition', () => {
+  const recognizer = calibratedRecognizer({profile: 'family',arm:false});
+  const targetYaw = 25 * Math.PI / 180;
+  const yawRate = targetYaw / 0.6;
+  for (let i = 1; i <= 60; i++) {
+    const orientation = axisQuaternion('y', targetYaw * i / 60);
+    frame(recognizer, (400 + i * 10) * MS, {
+      orientation,
+      gyro: {x: 0, y: yawRate, z: 0},
+      linear: i <= 15
+        ? rotateVector(conjugate(orientation), {x: 0.65, y: 0, z: 0})
+        : {x: 0, y: 0, z: 0},
+    });
+  }
+  for (let i = 1; i <= 90; i++) {
+    frame(recognizer, (1_000 + i * 10) * MS, {
+      orientation: axisQuaternion('y', targetYaw),
+    });
+  }
+
+  assert.equal(recognizer.locked, null, 'lateral positioning is not a swing lock');
+  assert.equal(recognizer.acceptances, 0, 'positioning does not deliver a ball');
+  assert.equal(recognizer.telemetry().gestureStage, 0,
+    'yaw plus lateral acceleration is not shown as swing preparation');
+  assert.ok(recognizer.position > 0.10, `position ${recognizer.position}`);
+  assert.ok(Math.abs(recognizer._positionNeutralYaw) < 0.05,
+    'a rejected positioning candidate must not rebase the yaw neutral');
 });
 
 test('tilt changes while the game is not ready establish a fresh aim baseline', () => {
@@ -397,7 +428,7 @@ test('a lateral body move with rotation is rejected as non-delivery motion', () 
     linearAcceleration: 1.4,
   }), null);
   assert.equal(recognizer.acceptances, 0);
-  assert.ok(['wrong_direction', 'insufficient_forward_travel'].includes(recognizer.lastRejection));
+  assert.ok(['low_translation', 'wrong_direction', 'insufficient_forward_travel'].includes(recognizer.lastRejection));
   assert.equal(recognizer.armed, true);
 });
 
@@ -427,7 +458,8 @@ test('version 2 motion clips replay with live-equivalent results and enforce exa
   }
   assert.equal(live.finishCalibration(390), true);
   const initialState = live.exportReplayState();
-  const events = [];
+  assert.equal(live.arm(),true);
+  const events = [{type:'arm'}];
   const action = motion(live, {startMs:400,onSample: (sample, arrivalMs) => events.push({
     type: 'sample',
     sample: {...sample, arrivalOffsetMs: arrivalMs - 400},
@@ -474,10 +506,10 @@ test('version 2 motion clips replay with live-equivalent results and enforce exa
   const staleCalibration=replayMotionClip({...clip,calibrationFinishedOffsetMs:600});
   assert.equal(staleCalibration.error,'calibration_unusable');
 
-  const duplicateEvents = events.map(({type, sample}) => ({
-    type,
-    sample: {...sample, timestampNs: sample.timestampNs + 2_000 * MS,
-      arrivalOffsetMs: sample.arrivalOffsetMs + 2_000},
+  const duplicateEvents = events.map((event) => event.type !== 'sample' ? event : ({
+    type:event.type,
+    sample:{...event.sample,timestampNs:event.sample.timestampNs+2_000*MS,
+      arrivalOffsetMs:event.sample.arrivalOffsetMs+2_000},
   }));
   const duplicate = replayMotionClip({...clip, events:[...events,
     {type:'context', context:{ready:true, epoch:2, mode:'family'}}, ...duplicateEvents]});
@@ -537,40 +569,24 @@ test('an isolated lateral acceleration spike cannot satisfy forward travel', () 
   assert.equal(recognizer.lastAction, null);
 });
 
-test('candidate movement locks controls only after translation is confirmed', () => {
-  const recognizer = calibratedRecognizer();
-  let t = 1_000;
-  const startPosition = recognizer.position;
-  for (let i = 1; i <= 4; i++) {
-    const angle = 3.2 * i * 0.01;
-    frame(recognizer, (t + i * 10) * MS, {
-      orientation: axisQuaternion('x', angle),
-      gyro: {x: 3.2, y: 0, z: 0},
-    });
-    assert.equal(recognizer.locked, null, 'rotation alone keeps position and aim live');
-  }
-  for (let i = 5; i <= 12; i++) {
-    const angle = 3.2 * i * 0.01;
-    frame(recognizer, (t + i * 10) * MS, {
-      orientation: axisQuaternion('x', angle),
-      gyro: {x: 3.2, y: 0, z: 0},
-      linear: {x: 2, y: 0, z: 0},
-    });
-  }
-  assert.ok(recognizer.locked, 'sustained translation locks the pre-swing controls');
-  const locked = {...recognizer.locked};
-  const positionAtLock = recognizer.position;
-  for (let i = 13; i <= 40; i++) {
-    const angle = 3.2 * i * 0.01;
-    const yaw = i > 20 ? 0.3 * (i - 20) / 20 : 0;
-    frame(recognizer, (t + i * 10) * MS, {
-      orientation: multiply(axisQuaternion('y', yaw), axisQuaternion('x', angle)),
-      gyro: {x: 3.2, y: i > 20 ? 0.75 : 0, z: 0},
-      linear: {x: 2, y: 0, z: 0},
-    });
-  }
-  assert.equal(recognizer.position, positionAtLock);
-  assert.ok(Math.abs(locked.x - startPosition) < 0.02);
+test('positioning stays responsive before ready and the ready tap locks it for the swing', () => {
+  const recognizer = calibratedRecognizer({arm:false});
+  for(let i=1;i<=40;i++)frame(recognizer,(400+i*10)*MS,{
+    orientation:axisQuaternion('y',.38*i/40),gyro:{x:0,y:.95,z:0},
+  });
+  for(let i=1;i<=30;i++)frame(recognizer,(800+i*10)*MS,{
+    orientation:axisQuaternion('y',.38),
+  });
+  const selected=recognizer.aim();
+  assert.ok(selected.x>.015);
+  assert.equal(recognizer.locked,null);
+  assert.equal(recognizer.arm(),true);
+  assert.deepEqual(recognizer.locked,{x:selected.x,angle:selected.angle});
+  const locked={...recognizer.locked};
+  const action=motion(recognizer,{startMs:1_200,tiltYaw:.3});
+  assert.ok(action,`ready swing rejected as ${recognizer.lastRejection}`);
+  assert.equal(action.position,locked.x);
+  assert.equal(action.angle,locked.angle);
 });
 
 test('backswing-like rotation without translation is rejected and can recover', () => {
@@ -699,7 +715,7 @@ test('a fresh raw accelerometer cannot hide a missing calibrated linear-accelera
   assert.equal(recognizer.lastRejection,'missing_sensor_data');
 });
 
-test('an interruption releases a temporary aim lock without moving the bowler', () => {
+test('an interruption drops a partial swing and preserves the ready aim for retry', () => {
   const recognizer=calibratedRecognizer();
   for(let i=1;i<=12;i++)frame(recognizer,(1000+i*10)*MS,{
     orientation:axisQuaternion('x',3.1*i*.01),gyro:{x:3.1,y:0,z:0},
@@ -708,21 +724,26 @@ test('an interruption releases a temporary aim lock without moving the bowler', 
   assert.ok(recognizer.locked);
   const before=recognizer.position,locked={...recognizer.locked};
   recognizer.interrupt('app_interruption');
-  assert.equal(recognizer.locked,null);
+  assert.deepEqual(recognizer.locked,locked);
   assert.equal(recognizer.snapshot().gesture,null);
   assert.equal(recognizer.position,locked.x);
   assert.ok(Math.abs(recognizer.position-before)<0.02);
+  assert.equal(recognizer.armed,true);
 });
 
-test('game epochs allow exactly one automatic delivery per shot cycle', () => {
-  const recognizer = calibratedRecognizer({profile: 'family', epoch: 3});
+test('each shot cycle requires one deliberate ready tap and cannot rearm in the same epoch', () => {
+  const recognizer = calibratedRecognizer({profile: 'family', epoch: 3, arm: false});
+  assert.equal(recognizer.armed, false);
+  assert.equal(recognizer.arm(), true);
   assert.ok(motion(recognizer));
   recognizer.setGameContext({ready: true, epoch: 3, mode: 'family'});
   assert.equal(recognizer.armed, false);
+  assert.equal(recognizer.arm(), false);
   assert.equal(motion(recognizer, {startMs: 2_000}), null);
   recognizer.setGameContext({ready: false, epoch: 3, mode: 'family'});
   recognizer.setGameContext({ready: true, epoch: 4, mode: 'family'});
-  assert.equal(recognizer.armed, true);
+  assert.equal(recognizer.armed, false);
+  assert.equal(recognizer.arm(), true);
   assert.ok(motion(recognizer, {startMs: 3_000}));
   assert.equal(recognizer.acceptances, 2);
 });
@@ -810,11 +831,12 @@ test('hook ignores preparation rotation and follows intentional release twist an
 });
 
 test('profiles change the full recognition and assistance envelope', () => {
-  assert.equal(bowlingMotionProfiles.little.automatic, true);
-  assert.equal(bowlingMotionProfiles.family.automatic, true);
-  assert.equal(bowlingMotionProfiles.pro.automatic, false);
   assert.equal(bowlingMotionProfiles.little.spinScale, Infinity);
   assert.ok(bowlingMotionProfiles.little.minimumLinearSpeed < bowlingMotionProfiles.family.minimumLinearSpeed);
   assert.ok(bowlingMotionProfiles.pro.minimumArcRad > bowlingMotionProfiles.family.minimumArcRad);
   assert.ok(bowlingMotionProfiles.little.powerFloor > bowlingMotionProfiles.pro.powerFloor);
+  assert.ok(bowlingMotionProfiles.little.positionDeadZone > bowlingMotionProfiles.family.positionDeadZone);
+  assert.ok(bowlingMotionProfiles.family.positionDeadZone > bowlingMotionProfiles.pro.positionDeadZone);
+  assert.ok(bowlingMotionProfiles.little.positionRate < bowlingMotionProfiles.family.positionRate);
+  assert.ok(bowlingMotionProfiles.family.positionRate < bowlingMotionProfiles.pro.positionRate);
 });

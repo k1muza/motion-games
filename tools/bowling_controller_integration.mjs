@@ -32,7 +32,7 @@ window.__hostForward=(action,kind,motion=false)=>{
  if(!normalized)return false;
  const packet={type:'motion',game:'bowling',controllerMode:'shared',controllerSlot:0,
   tracked:true,calibrated:true,pad:true,padSlot:0,
-  bowling:{x:0,angle:-.01,power:.72,spin:0,motion:motion?1:0,armed:motion?1:0,energy:motion?1:0,gestureStage:motion?4:0,progress:motion?1:0},
+  bowling:{...(action.bowling||{x:0,angle:-.01,power:.72,spin:0}),motion:motion?1:0,armed:motion?1:0,energy:motion?1:0,gestureStage:motion?4:0,progress:motion?1:0},
   [kind==='advance'?'advance':'shot']:normalized};
  document.querySelector('iframe').contentWindow.postMessage({channel:'motion-games',packet},location.origin);
  return true;
@@ -90,7 +90,7 @@ async function press(page,label){
 }
 const steadyCalibration=()=>{
  const samples=[];
- for(let i=0;i<40;i++){
+ for(let i=0;i<120;i++){
   const timestampNs=1_000_000_000+i*10_000_000;
   samples.push({sensor:'orientation',timestampNs,x:0,y:0,z:0,w:1});
   samples.push({sensor:'accelerometer',timestampNs,x:0,y:0,z:9.80665});
@@ -102,14 +102,15 @@ const steadyCalibration=()=>{
 async function calibrateMotionPage(page){
  await page.locator('#motionCalibrate').click();
  const samples=steadyCalibration();
- await page.evaluate(items=>window.__ControllerBridge.receive({type:'motion.sample',payload:{samples:items,droppedSamples:0,bridgeAgeUs:0}}),samples.slice(0,120));
- await page.waitForTimeout(1070);
- await page.evaluate(items=>window.__ControllerBridge.receive({type:'motion.sample',payload:{samples:items,droppedSamples:0,bridgeAgeUs:0}}),samples.slice(120));
- await page.waitForTimeout(160);
+ for(let batch=0;batch<10;batch++){
+  await page.evaluate(items=>window.__ControllerBridge.receive({type:'motion.sample',payload:{samples:items,droppedSamples:0,bridgeAgeUs:0}}),samples.slice(batch*12*4,(batch+1)*12*4));
+  if(batch<9)await page.waitForTimeout(120);
+ }
+ await page.waitForTimeout(150);
 }
 async function waitForMotionCalibration(page){
  try{await page.waitForFunction(()=>!document.getElementById('motionArm').disabled,null,{timeout:5000})}
- catch{throw new Error('Motion calibration did not enable Pro aim lock: '+await page.locator('#motionStatus').textContent())}
+ catch{throw new Error('Motion calibration did not enable Ready: '+await page.locator('#motionStatus').textContent())}
 }
 const swingSamples=(startNs)=>{
  const samples=[],steps=42,speed=3.5;
@@ -170,8 +171,10 @@ async function lifecycle(controller){
   await phone.page.waitForFunction(()=>document.getElementById('motionStart').textContent.includes('Stop motion controls'));
   await calibrateMotionPage(phone.page);
    await waitForMotionCalibration(phone.page);
+  await phone.page.locator('#motionPosition').fill('0.12');
+  await phone.page.locator('#motionAimAngle').fill('0.018');
   await phone.page.locator('#motionArm').click();
-  await phone.page.waitForFunction(()=>document.getElementById('motionStatus').textContent.includes('AIM LOCKED'));
+  await phone.page.waitForFunction(()=>document.getElementById('motionStatus').textContent.includes('READY'));
   await phone.page.evaluate(samples=>window.__ControllerBridge.receive({type:'motion.sample',payload:{samples,droppedSamples:0,bridgeAgeUs:0}}),swingSamples(1_400_000_000));
  }else{
   await press(phone.page,'BOWL');
@@ -193,6 +196,10 @@ async function lifecycle(controller){
  assert.equal(current.mode,'pro');
  assert.equal(current.phase,'result');
  assert.equal(current.frames[0][0].length,1,'duplicate shot does not create a second delivery');
+ if(controller==='motion'){
+  assert.equal(current.launch.x,.12,'the game uses the Companion lane selection');
+  assert.equal(current.launch.angle,.018,'the game uses the Companion aim selection');
+ }
 
  const missingId={...shot,id:shot.deliveryId,deliveryId:undefined};
  assert.equal(await forward(shell,missingId,'advance',controller==='motion'),false,'host rejects the historic id/deliveryId mismatch');
@@ -260,7 +267,7 @@ async function lifecycle(controller){
  assert.equal((await browserState(shell,frame)).phase,'aim','game rejects an action from the prior match');
 
  await setPhoneState(reconnected,restarted);
- if(controller==='motion')await press(reconnected.page,'Lock aim');
+ if(controller==='motion')await press(reconnected.page,'Tap to ready');
  else await press(reconnected.page,'BOWL');
  if(controller==='motion')await reconnected.page.evaluate(samples=>window.__ControllerBridge.receive({type:'motion.sample',payload:{samples,droppedSamples:0,bridgeAgeUs:0}}),swingSamples(2_100_000_000));
  const currentShot=controller==='motion'?await waitAction(reconnected,'swing'):await waitAction(reconnected,'swing');
@@ -274,8 +281,9 @@ async function lifecycle(controller){
 }
 
 try{
- await lifecycle('touch');
- console.log('ok   touch Companion -> host -> Pro game lifecycle, stale/duplicate/reconnect/restart checks');
- await lifecycle('motion');
- console.log('ok   motion Companion -> host -> Pro game lifecycle, stale/duplicate/reconnect/restart checks');
+ const controllers=process.argv.includes('--motion-only')?['motion']:['touch','motion'];
+ for(const controller of controllers){
+  await lifecycle(controller);
+  console.log(`ok   ${controller} Companion -> host -> Pro game lifecycle, stale/duplicate/reconnect/restart checks`);
+ }
 }finally{await browser.close();server.close();}
