@@ -35,10 +35,10 @@ void main() {
 
   const cases = <(String, Size, double, Section, String)>[
     ('library_1280x720_150pct', Size(1280, 720), 1.5, Section.games, 'fight'),
-    ('library_1366x768_100pct', Size(1366, 768), 1, Section.games, 'brawl'),
+    ('library_1366x768_100pct', Size(1366, 768), 1, Section.games, 'fight'),
     ('library_1920x1080_100pct', Size(1920, 1080), 1, Section.games, 'fight'),
     ('library_1536x864_125pct', Size(1536, 864), 1.25, Section.games, 'tennis'),
-    ('library_2560x1440_150pct', Size(1706, 960), 1.5, Section.games, 'brawl'),
+    ('library_2560x1440_150pct', Size(1706, 960), 1.5, Section.games, 'fight'),
     ('library_960x600_min', Size(960, 600), 1, Section.games, 'fight'),
     ('camera_1280x720_150pct', Size(1280, 720), 1.5, Section.camera, 'fight'),
     ('camera_1920x1080_100pct', Size(1920, 1080), 1, Section.camera, 'fight'),
@@ -47,7 +47,7 @@ void main() {
     ('diagnostics_1920x1080_100pct', Size(1920, 1080), 1, Section.diagnostics, 'fight'),
     // Both players on phones: QR join codes in the session panel.
     ('library_phones_1280x720_150pct', Size(1280, 720), 1.5, Section.games, 'tennis'),
-    ('library_phones_960x600_min', Size(960, 600), 1, Section.games, 'brawl'),
+    ('library_phones_960x600_min', Size(960, 600), 1, Section.games, 'fight'),
   ];
 
   for (final (name, size, dpr, section, game) in cases) {

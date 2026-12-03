@@ -51,7 +51,7 @@ void main() {
 
   test('leaving the game returns the TV to its waiting screen', () {
     final received = <Map<String, dynamic>>[];
-    final server = attached(received)..selectGame('brawl');
+    final server = attached(received)..selectGame('bowling');
     final revision = server.revision;
     server.clearGame();
     expect(received.last['type'], 'game');
@@ -59,7 +59,7 @@ void main() {
     expect(server.revision, revision + 1);
     expect(server.gameSelected, false);
     // Playing again selects the game afresh, even the same one.
-    server.selectGame('brawl');
-    expect(received.last['game'], 'brawl');
+    server.selectGame('bowling');
+    expect(received.last['game'], 'bowling');
   });
 }

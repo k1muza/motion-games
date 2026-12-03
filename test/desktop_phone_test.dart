@@ -227,13 +227,12 @@ void main() {
   });
 
   test('settings from before phone controllers keep their opponent', () {
-    final s = DesktopSettings.fromJson({'fightCpu': false, 'brawlCpu': true});
+    final s = DesktopSettings.fromJson({'fightCpu': false});
     expect(s.fightOpponent, 'keyboard');
-    expect(s.brawlOpponent, 'cpu');
     expect(s.p1Control, 'camera');
-    final round = DesktopSettings.fromJson(jsonDecode(jsonEncode((s..setOpponent('brawl', 'phone')).toJson())) as Map<String, dynamic>);
-    expect(round.brawlOpponent, 'phone');
-    expect(round.brawlCpu, false);
+    final round = DesktopSettings.fromJson(jsonDecode(jsonEncode((s..setOpponent('fight', 'phone')).toJson())) as Map<String, dynamic>);
+    expect(round.fightOpponent, 'phone');
+    expect(round.fightCpu, false);
     s.setOpponent('tennis', 'keyboard');
     expect(s.tennisOpponent, 'cpu', reason: 'tennis has no keyboard Player 2');
   });

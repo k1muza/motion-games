@@ -107,13 +107,13 @@ void main() {
 
   testWidgets('Play sends the game, options and motion profile, and fills the window', (tester) async {
     final (c, platform) = await pumpApp(tester, const Size(1280, 720));
-    c.select(desktopGameById('brawl'));
-    c.update((s) => s.brawlCpu = false);
+    c.select(desktopGameById('fight'));
+    c.update((s) => s.fightCpu = false);
     await tester.pump();
     await tester.tap(find.text('Play'));
     await tester.pump(const Duration(milliseconds: 300));
     final play = platform.posted.lastWhere((m) => m['type'] == 'play');
-    expect(play['game'], 'brawl');
+    expect(play['game'], 'fight');
     // Casting is opt-in: without it the game plays on this computer and no TV server exists.
     expect(play['remote'], false);
     expect(c.cast, isNull);

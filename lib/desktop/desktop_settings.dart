@@ -29,23 +29,20 @@ class DesktopSettings {
 
   // Per-game session options.
   String tennisStyle = 'family', tennisLevel = 'easy';
-  String brawlP1 = 'Barbarian', brawlP2 = 'Rogue';
 
   /// How Player 1 plays: `camera` (this computer's webcam) or `phone` (a browser phone controller).
   String p1Control = 'camera';
 
-  /// Who Player 2 is, per game: `cpu`, `keyboard` (Little Knights and KayKit Brawl) or `phone`.
-  String tennisOpponent = 'cpu', fightOpponent = 'cpu', brawlOpponent = 'cpu';
+  /// Who Player 2 is, per game: `cpu`, `keyboard` (Little Knights) or `phone`.
+  String tennisOpponent = 'cpu', fightOpponent = 'cpu';
 
   static const opponentsFor = {
     'tennis': ['cpu', 'phone'],
     'fight': ['cpu', 'keyboard', 'phone'],
-    'brawl': ['cpu', 'keyboard', 'phone'],
   };
 
   String opponent(String game) => switch (game) {
         'tennis' => tennisOpponent,
-        'brawl' => brawlOpponent,
         _ => fightOpponent,
       };
 
@@ -54,8 +51,6 @@ class DesktopSettings {
     switch (game) {
       case 'tennis':
         tennisOpponent = value;
-      case 'brawl':
-        brawlOpponent = value;
       default:
         fightOpponent = value;
     }
@@ -63,8 +58,6 @@ class DesktopSettings {
 
   bool get fightCpu => fightOpponent == 'cpu';
   set fightCpu(bool v) => fightOpponent = v ? 'cpu' : 'keyboard';
-  bool get brawlCpu => brawlOpponent == 'cpu';
-  set brawlCpu(bool v) => brawlOpponent = v ? 'cpu' : 'keyboard';
 
   Map<String, Object?> toJson() => {
         'cameraId': cameraId,
@@ -89,13 +82,9 @@ class DesktopSettings {
         'tennisStyle': tennisStyle,
         'tennisLevel': tennisLevel,
         'fightCpu': fightCpu,
-        'brawlCpu': brawlCpu,
         'p1Control': p1Control,
         'tennisOpponent': tennisOpponent,
         'fightOpponent': fightOpponent,
-        'brawlOpponent': brawlOpponent,
-        'brawlP1': brawlP1,
-        'brawlP2': brawlP2,
       };
 
   static DesktopSettings fromJson(Map<String, dynamic> j) {
@@ -129,16 +118,13 @@ class DesktopSettings {
     s.graphics = GraphicsQuality.values.firstWhere((g) => g.name == j['graphics'], orElse: () => GraphicsQuality.balanced);
     s.developer = pick('developer', false);
     s.setupDone = pick('setupDone', false);
-    s.lastGame = pick('lastGame', 'fight', (v) => ['tennis', 'fight', 'brawl'].contains(v));
+    s.lastGame = pick('lastGame', 'fight', (v) => ['tennis', 'fight'].contains(v));
     s.tennisStyle = pick('tennisStyle', 'family', (v) => ['family', 'advanced'].contains(v));
     s.tennisLevel = pick('tennisLevel', 'easy', (v) => ['easy', 'normal', 'hard'].contains(v));
-    // Settings files from before phone controllers only have fightCpu / brawlCpu.
+    // Settings files from before phone controllers only have fightCpu.
     s.fightOpponent = pick('fightOpponent', pick('fightCpu', true) ? 'cpu' : 'keyboard', (v) => opponentsFor['fight']!.contains(v));
-    s.brawlOpponent = pick('brawlOpponent', pick('brawlCpu', true) ? 'cpu' : 'keyboard', (v) => opponentsFor['brawl']!.contains(v));
     s.tennisOpponent = pick('tennisOpponent', 'cpu', (v) => opponentsFor['tennis']!.contains(v));
     s.p1Control = pick('p1Control', 'camera', (v) => ['camera', 'phone'].contains(v));
-    s.brawlP1 = pick('brawlP1', 'Barbarian');
-    s.brawlP2 = pick('brawlP2', 'Rogue');
     return s;
   }
 }
