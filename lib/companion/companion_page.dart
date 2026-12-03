@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../ui/theme.dart';
 import 'controller_link.dart';
 import 'diagnostics_page.dart';
+import 'motion_lab_page.dart';
 import 'qr_scan_page.dart';
 import 'webview_controller_page.dart';
 
@@ -111,6 +112,14 @@ class _CompanionPageState extends State<CompanionPage> {
                   onPressed: _opening ? null : _scan,
                   icon: const Icon(Icons.qr_code_scanner_rounded),
                   label: const Text('Scan console QR code'),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: _opening ? null : () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(builder: (_) => const MotionLabPage()),
+                  ),
+                  icon: const Icon(Icons.science_outlined),
+                  label: const Text('Bowling Motion Lab · offline'),
                 ),
                 const SizedBox(height: 18),
                 const Row(

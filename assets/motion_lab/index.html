@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'">
+<title>Bowling Motion Lab</title>
+<style>
+:root{color-scheme:dark;--bg:#08131f;--panel:#101f30;--line:#294055;--muted:#9aafc3;--mint:#60e8c0;--x:#ff8585;--y:#67e8a5;--z:#79aeff;font:15px/1.45 system-ui,sans-serif}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eef5fb}main{max-width:850px;margin:auto;padding:16px;display:grid;gap:14px}header h1{margin:0;font-size:28px;letter-spacing:-1px}header p,p{margin:5px 0;color:var(--muted)}.eyebrow{font-size:11px;font-weight:800;letter-spacing:2px;color:var(--mint)}section{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:14px}h2{font-size:15px;margin:0 0 10px}button,select,input{font:inherit}button,select{min-height:44px;border:1px solid #426078;border-radius:9px;padding:8px 12px;background:#1b3248;color:#f4f9ff;font-weight:650}button:disabled{opacity:.42}button.primary{background:var(--mint);color:#08251d;border-color:transparent}button.stop{background:#a33345}button:focus-visible,select:focus-visible{outline:2px solid #fff;outline-offset:2px}.controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.controls button{flex:1 1 92px}.status{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}.status strong{color:var(--mint)}.small{font-size:12px;color:var(--muted)}.numbers{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.numbers div{padding:10px 6px;border:1px solid var(--line);border-radius:9px;text-align:center;font-variant-numeric:tabular-nums}.numbers strong{display:block;font-size:20px}.x{color:var(--x)}.y{color:var(--y)}.z{color:var(--z)}canvas{width:100%;height:180px;display:block;border-radius:6px;background:#091724}.stage{display:flex;align-items:center;justify-content:center;height:155px;perspective:500px;overflow:hidden}.phone{width:58px;height:109px;background:#37516b;border:3px solid #9ab3cc;border-radius:11px;position:relative;transform-style:preserve-3d;box-shadow:0 9px 25px #0005}.phone:before{content:"";position:absolute;inset:5px;background:linear-gradient(150deg,#287e9b,#16243e);border-radius:6px;transform:translateZ(3px)}.phone:after{content:"TOP ↑";position:absolute;top:12px;left:0;right:0;text-align:center;font-size:9px;color:white;transform:translateZ(4px)}.phone .back{position:absolute;inset:0;background:#1c344b;border-radius:7px;transform:rotateY(180deg) translateZ(3px);backface-visibility:hidden}.split{display:grid;gap:14px}@media(min-width:620px){.split{grid-template-columns:1fr 1fr}}#scrub{width:100%;accent-color:var(--mint)}#events{margin:8px 0;padding-left:20px}#events li{padding:3px 0}.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;margin-bottom:6px}.note{font-size:12px;line-height:1.45;color:var(--muted)}label{display:inline-flex;align-items:center;gap:7px}.meta{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:10px;font-size:12px;color:var(--muted)}
+</style></head><body><main>
+<header><div class="eyebrow">MOTION GAMES / EXPERIMENT 01</div><h1>Bowling motion lab</h1><p>Capture real Android sensor data and test the swing reversal hypothesis. No console needed.</p></header>
+<section><div class="status"><strong id="status">Connecting to native sensors…</strong><span class="small" id="clock">0.00 s</span></div>
+<div class="controls"><button class="primary" id="record" disabled>Record</button><button class="stop" id="stop" disabled>Stop</button><button id="replay" disabled>Replay</button><button id="export" disabled>Export JSON</button></div>
+<div class="controls" style="margin-top:10px"><label>Rate <select id="rate"><option value="100">100 Hz</option><option value="50">50 Hz</option></select></label><label>Axis <select id="axis"><option value="auto">Auto (energy)</option><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select></label></div>
+<div class="meta"><span id="counts">0 samples</span><span id="drops">0 reported drops</span><span id="hz">Gyro: — Hz</span><span id="sensorStatus">Sensors: checking</span></div>
+<p class="note" id="detail">Hold the phone securely. Start still, perform one gentle bowling swing, then stop. Capture limit: 30 seconds. Never throw the phone.</p></section>
+<div class="split"><section><h2>Relative phone orientation</h2><div class="stage"><div class="phone" id="phone"><div class="back"></div></div></div><p class="small" id="orientationText">Waiting for a fused quaternion. First orientation in each recording is neutral.</p></section>
+<section><h2>Raw gyroscope · rad/s</h2><div class="numbers"><div class="x">X<strong id="gx">—</strong></div><div class="y">Y<strong id="gy">—</strong></div><div class="z">Z<strong id="gz">—</strong></div></div><p class="small" id="magnitude">Angular speed: —</p><p class="small" id="linear">Linear acceleration: —</p><p class="note">Device axes, not screen or world axes. A sign reversal requires a consistent axis.</p></section></div>
+<section><h2>Gyroscope traces · signed</h2><div class="legend"><span class="x">● X</span><span class="y">● Y</span><span class="z">● Z</span><span>Dashed markers = experimental candidates</span></div><canvas id="gyroPlot" aria-label="Raw gyroscope over time"></canvas><input id="scrub" type="range" min="0" max="1" step=".001" value="0" disabled aria-label="Replay time"></section>
+<section><h2>Acceleration · m/s²</h2><div class="legend"><span class="x">● X</span><span class="y">● Y</span><span class="z">● Z</span></div><label>Trace <select id="accelType"><option value="linearAcceleration">Linear (gravity removed)</option><option value="accelerometer">Raw accelerometer</option></select></label><canvas id="accelPlot" aria-label="Acceleration over time"></canvas></section>
+<section><h2>Experimental swing analysis</h2><p class="note">Five-sample smoothing for analysis only. First excursion establishes the sign; an opposite excursion is a reversal candidate, not a confirmed bowling release.</p><div class="controls"><label>Threshold <select id="threshold"><option value=".2">0.20 rad/s</option><option value=".35" selected>0.35 rad/s</option><option value=".6">0.60 rad/s</option><option value="1">1.00 rad/s</option></select></label></div><p id="summary">Record a swing to inspect the candidates.</p><ol id="events"></ol></section>
+</main><script>
+'use strict';
+function analyze(gyro,axis='auto',threshold=.35) {
+  const axes=['x','y','z'];
+  if(axis==='auto') axis=axes.reduce((a,b)=>gyro.reduce((n,s)=>n+s[b]*s[b]-s[a]*s[a],0)>0?b:a,'x');
+  const sm=gyro.map((s,i)=>{let sum=0,n=0;for(let j=Math.max(0,i-2);j<=Math.min(gyro.length-1,i+2);j++){sum+=gyro[j][axis];n++}return {t:s.t,v:sum/n}});
+  const events=[]; let initial=sm.findIndex(s=>Math.abs(s.v)>=threshold);
+  if(initial<0) return {axis,events,peak:null};
+  const sign=Math.sign(sm[initial].v);
+  const reverse=sm.findIndex((s,i)=>i>initial&&s.v*sign<=-threshold);
+  events.push({name:'Initial excursion',t:sm[initial].t});
+  if(reverse<0)return {axis,events,peak:null};
+  let cross=reverse;
+  while(cross>initial&&sm[cross-1].v*sign<0)cross--;
+  const a=sm[cross-1],b=sm[cross];
+  const t=a&&a.v*b.v<=0&&a.v!==b.v?a.t+(b.t-a.t)*a.v/(a.v-b.v):b.t;
+  events.push({name:'Reversal candidate',t});
+  let end=reverse+1;
+  while(end<sm.length&&sm[end].v*sign<-.15)end++;
+  let peak=reverse;
+  for(let i=reverse+1;i<end;i++)if(sm[i].v*sign<sm[peak].v*sign)peak=i;
+  events.push({name:'Opposite speed peak',t:sm[peak].t});
+  if(end<sm.length)events.push({name:'Recovery candidate',t:sm[end].t});
+  return {axis,events,peak:Math.abs(sm[peak].v)};
+}
+const $=id=>document.getElementById(id), axes=['x','y','z'], colors=['#ff8585','#67e8a5','#79aeff'];
+let samples=[], series={}, zero=null, capabilities={}, started={}, status='idle', nativeDrops=0, bridgeDrops=0, duration=0, cursor=0, playing=false, replayStart=0, replayOffset=0, neutral=null, result={axis:'x',events:[],peak:null}, dirty=true, available=false, timeout=null;
+const send=(command,extra={})=>{if(window.MotionLabNative)window.MotionLabNative.postMessage(JSON.stringify({command,...extra}));else $('status').textContent='Native Android shell required';};
+function setControls(){
+ const busy=['starting','recording','stopping','exporting'].includes(status);
+ $('record').disabled=busy||!available;$('stop').disabled=status!=='recording';$('replay').disabled=busy||!samples.length;$('export').disabled=busy||!samples.length;$('rate').disabled=busy;$('scrub').disabled=busy||!samples.length;
+ $('replay').textContent=playing?'Pause':'Replay';
+}
+function clear(){samples=[];series={};zero=null;duration=cursor=0;neutral=null;nativeDrops=bridgeDrops=0;result={axis:'x',events:[],peak:null};playing=false;started={};$('phone').style.transform='none';dirty=true;}
+function stop(){if(status!=='recording')return;status='stopping';$('status').textContent='Stopping…';clearTimeout(timeout);setControls();send('stop');}
+$('record').onclick=()=>{clear();status='starting';$('status').textContent='Starting sensors…';$('detail').textContent='Hold still briefly, perform one swing, then stop.';setControls();send('start',{rate:Number($('rate').value)});};
+$('stop').onclick=stop;
+$('replay').onclick=()=>{if(playing){playing=false}else{if(cursor>=duration)cursor=0;replayOffset=cursor;replayStart=performance.now();playing=true}setControls();dirty=true;};
+$('scrub').oninput=()=>{playing=false;cursor=Number($('scrub').value)*duration;setControls();dirty=true;};
+function recalc(){result=analyze(series.gyroscope||[],$('axis').value,Number($('threshold').value));dirty=true}
+$('axis').onchange=recalc;$('threshold').onchange=recalc;$('accelType').onchange=()=>dirty=true;
+$('export').onclick=()=>{playing=false;status='exporting';setControls();const contents=JSON.stringify({schema:'motion-games/bowling-lab/v1',createdAt:new Date().toISOString(),timestampUnit:'ns (decimal string, Android monotonic)',units:{gyroscope:'rad/s',accelerometer:'m/s^2',linearAcceleration:'m/s^2',orientation:'quaternion xyzw'},capabilities,started,nativeDrops,bridgeDrops,analysis:{...result,threshold:Number($('threshold').value)},samples});send('export',{contents});};
+window.motionLab={
+ capabilities(value){capabilities=value;available=Boolean(value.gyroscope);$('sensorStatus').textContent='Sensors: '+['gyroscope','accelerometer','linearAcceleration','orientation'].filter(k=>value[k]).length+'/4';$('status').textContent=available?'Ready to record':'Gyroscope unavailable';setControls();},
+ started(value){started=value;$('sensorStatus').textContent='Active: '+(value.activeSensors||[]).length+'/4';},
+ status(value){nativeDrops=value.nativeDrops;bridgeDrops=value.bridgeDrops;status=value.state;$('status').textContent=status==='recording'?'Recording ●':status==='error'?'Error':'Capture ready';if(value.detail)$('detail').textContent=value.detail;clearTimeout(timeout);if(status==='recording')timeout=setTimeout(stop,30000);else{cursor=duration;recalc();}setControls();dirty=true;},
+ batch(value){
+ nativeDrops=value.nativeDrops;bridgeDrops=value.bridgeDrops;
+ if(!['starting','recording','stopping'].includes(status))return;
+ for(const s of value.samples){
+   const ns=BigInt(s.timestampNs);if(zero===null)zero=ns;
+   const t=Number(ns-zero)/1e9;
+   if(t>30||samples.length>=15000)continue;
+   samples.push(s);const row={...s,t};(series[s.sensor]??=[]).push(row);duration=Math.max(duration,t);
+   if(s.sensor==='orientation'&&!neutral)neutral=[s.x,s.y,s.z,s.w];
+ }
+ cursor=duration;dirty=true;
+ if((duration>=29.95||samples.length>=15000)&&status==='recording')stop();
+ }
+};
+function at(key,t){const data=series[key]||[];if(!data.length)return null;let lo=0,hi=data.length;while(lo<hi){let m=(lo+hi)>>1;if(data[m].t<=t)lo=m+1;else hi=m}return lo?data[lo-1]:null;}
+function mul(a,b){return [a[3]*b[0]+a[0]*b[3]+a[1]*b[2]-a[2]*b[1],a[3]*b[1]-a[0]*b[2]+a[1]*b[3]+a[2]*b[0],a[3]*b[2]+a[0]*b[1]-a[1]*b[0]+a[2]*b[3],a[3]*b[3]-a[0]*b[0]-a[1]*b[1]-a[2]*b[2]]}
+function phoneAt(q){if(!q||!neutral||!Number.isFinite(q.w))return;let [x,y,z,w]=mul([-neutral[0],-neutral[1],-neutral[2],neutral[3]],[q.x,q.y,q.z,q.w]);const n=Math.hypot(x,y,z,w);if(n<1e-8)return;x/=n;y/=n;z/=n;w/=n;
+ const R=[1-2*(y*y+z*z),2*(x*y-z*w),2*(x*z+y*w),2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w),2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y)];
+ $('phone').style.transform='matrix3d('+[R[0],-R[3],R[6],0,-R[1],R[4],-R[7],0,R[2],-R[5],R[8],0,0,0,0,1].join(',')+')';
+ $('orientationText').textContent='Relative to first sample · '+(capabilities.orientationSensor||'fused orientation');
+}
+function plot(id,data,events){
+ const canvas=$(id),dpr=Math.min(devicePixelRatio||1,2),width=canvas.clientWidth,height=canvas.clientHeight;if(!width||!height)return;
+ if(canvas.width!==Math.round(width*dpr)||canvas.height!==Math.round(height*dpr)){canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr)}
+ const ctx=canvas.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,width,height);
+ const left=36,right=width-9,top=13,bottom=height-22,span=Math.max(.5,duration),limit=Math.max(1,...data.map(s=>Math.max(Math.abs(s.x),Math.abs(s.y),Math.abs(s.z))));const X=t=>left+(right-left)*t/span,Y=v=>(top+bottom)/2-v/limit*(bottom-top)/2;
+ ctx.font='10px system-ui';ctx.fillStyle='#9aafc3';ctx.strokeStyle='#294055';ctx.lineWidth=1;
+ for(const v of [-limit,0,limit]){ctx.beginPath();ctx.moveTo(left,Y(v));ctx.lineTo(right,Y(v));ctx.stroke();ctx.fillText(v.toFixed(1),2,Y(v)+3)}
+ for(let i=0;i<=4;i++){const t=span*i/4;ctx.fillText(t.toFixed(1)+'s',Math.min(X(t),width-30),height-5)}
+ axes.forEach((axis,i)=>{ctx.strokeStyle=colors[i];ctx.lineWidth=1.4;ctx.beginPath();let prev=null;data.forEach(s=>{if(prev===null||s.t-prev>.15||s.t<prev)ctx.moveTo(X(s.t),Y(s[axis]));else ctx.lineTo(X(s.t),Y(s[axis]));prev=s.t});ctx.stroke()});
+ ctx.setLineDash([4,3]);ctx.strokeStyle='#e9bd6a';for(const e of events||[]){ctx.beginPath();ctx.moveTo(X(e.t),top);ctx.lineTo(X(e.t),bottom);ctx.stroke()}ctx.setLineDash([]);ctx.strokeStyle='#fff';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(X(cursor),top);ctx.lineTo(X(cursor),bottom);ctx.stroke();
+}
+function render(){
+ const g=at('gyroscope',cursor),l=at('linearAcceleration',cursor);
+ axes.forEach(a=>$('g'+a).textContent=g?g[a].toFixed(2):'—');
+ $('magnitude').textContent='Angular speed: '+(g?Math.hypot(g.x,g.y,g.z).toFixed(2)+' rad/s':'—');
+ $('linear').textContent='Linear acceleration: '+(l?Math.hypot(l.x,l.y,l.z).toFixed(2)+' m/s²':'—');
+ phoneAt(at('orientation',cursor));
+ $('clock').textContent=cursor.toFixed(2)+' / '+duration.toFixed(2)+' s';
+ $('counts').textContent=samples.length+' samples';$('drops').textContent=(nativeDrops+bridgeDrops)+' reported drops';
+ const gyro=series.gyroscope||[];$('hz').textContent='Gyro: '+(gyro.length>1&&gyro.at(-1).t>gyro[0].t?((gyro.length-1)/(gyro.at(-1).t-gyro[0].t)).toFixed(1)+' Hz':'—');
+ $('scrub').value=duration?cursor/duration:0;
+ plot('gyroPlot',gyro,result.events);plot('accelPlot',series[$('accelType').value]||[],[]);
+ $('summary').textContent=status==='recording'?'Analysis runs when recording stops.':!samples.length?'Record a swing to inspect the candidates.':'Axis '+result.axis.toUpperCase()+' · opposite peak '+(result.peak===null?'not detected':result.peak.toFixed(2)+' rad/s');
+ $('events').replaceChildren(...result.events.map(e=>{const li=document.createElement('li');li.textContent=e.t.toFixed(3)+' s · '+e.name;return li}));
+}
+let last=0;function frame(now){if(playing){cursor=Math.min(duration,replayOffset+(now-replayStart)/1000);if(cursor>=duration){playing=false;setControls()}dirty=true}if(dirty&&now-last>=90){dirty=false;last=now;render()}requestAnimationFrame(frame)}
+window.addEventListener('resize',()=>dirty=true);setControls();requestAnimationFrame(frame);send('ready');
+</script></body></html>
