@@ -152,7 +152,7 @@ class _MotionLabPageState extends State<MotionLabPage> {
           _pending.clear();
           _nativeDrops = _bridgeDrops = 0;
           _interrupted = false;
-          _detectionMode = data['mode'] == 'detection';
+          _detectionMode = data['mode'] == 'detection' || data['mode'] == 'position';
           _accept = true;
           final result = await _motion.start(MotionRequest(
             sampleRateHz: data['rate'] == 50 ? 50 : 100,
