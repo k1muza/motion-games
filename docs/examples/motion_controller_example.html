@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Motion controller example</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #071722; color: #effbff; }
+    body { max-width: 40rem; margin: auto; padding: 1.25rem; }
+    button { border: 0; border-radius: 1rem; padding: 1rem 1.4rem; background: #3ee6b8; color: #05251d; font: inherit; font-weight: 800; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 1rem; background: #102b3b; padding: 1rem; }
+    p { color: #aac4d3; line-height: 1.5; }
+  </style>
+  <script src="/controller-sdk.js"></script>
+</head>
+<body>
+  <h1>Motion reference page</h1>
+  <p>Hold the phone securely. This example displays sensor readings only; it does not infer a gesture or send gameplay input.</p>
+  <button id="toggle" type="button">Start motion</button>
+  <pre id="status">Checking capabilities…</pre>
+  <script>
+    const status = document.querySelector('#status');
+    const toggle = document.querySelector('#toggle');
+    let unsubscribe;
+    let running = false;
+
+    async function showCapabilities() {
+      try {
+        const value = await Controller.getCapabilities();
+        status.textContent = JSON.stringify(value, null, 2);
+      } catch (error) {
+        status.textContent = `${error.code || 'ERROR'}: ${error.message}`;
+      }
+    }
+
+    toggle.addEventListener('click', async () => {
+      try {
+        if (running) {
+          await Controller.motion.stop();
+          unsubscribe?.();
+          unsubscribe = undefined;
+          running = false;
+          toggle.textContent = 'Start motion';
+          return;
+        }
+        unsubscribe = Controller.motion.onBatch((batch) => {
+          const latest = batch.samples.slice(-4);
+          status.textContent = JSON.stringify({
+            requestedSampleRateHz: batch.requestedSampleRateHz,
+            droppedSamples: batch.droppedSamples,
+            latest,
+          }, null, 2);
+        });
+        const started = await Controller.motion.start({
+          accelerometer: true,
+          gyroscope: true,
+          orientation: true,
+          sampleRate: 100,
+        });
+        running = true;
+        toggle.textContent = 'Stop motion';
+        status.textContent = JSON.stringify(started, null, 2);
+      } catch (error) {
+        status.textContent = `${error.code || 'ERROR'}: ${error.message}`;
+      }
+    });
+
+    showCapabilities();
+  </script>
+</body>
+</html>

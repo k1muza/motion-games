@@ -141,10 +141,11 @@ let gameHasDepth = false;
 // player is "tracked" while their phone is connected; Player 2's presence (`p2`) replaces the CPU.
 let pose1 = {tracked: false, calibrated: false, x: 0};
 let padPlayers = [false, false];
-const padState = [0, 1].map(() => ({connected: false, move: 'neutral', guard: false}));
+const defaultBowling = () => ({x: 0, angle: 0, power: .72, spin: 0});
+const padState = [0, 1].map(() => ({connected: false, move: 'neutral', guard: false, bowling: defaultBowling()}));
 function padPacket(i, shot) {
   const s = padState[i];
-  return {tracked: s.connected, calibrated: s.connected, pad: true, x: 0, move: s.move, guard: s.connected && s.guard, ...(shot ? {shot} : {})};
+  return {tracked: s.connected, calibrated: s.connected, pad: true, x: 0, move: s.move, guard: s.connected && s.guard, bowling: s.bowling, ...(shot ? {shot} : {})};
 }
 function sendMotion({shot = null, shot2 = null} = {}) {
   const packet = {type: 'motion', game, revision, ...(padPlayers[0] ? padPacket(0, shot) : {...pose1, ...(shot ? {shot} : {})})};
@@ -158,7 +159,17 @@ function sendMotion({shot = null, shot2 = null} = {}) {
 function onPad(m) {
   const i = m.player;
   if (i !== 0 && i !== 1) return;
-  Object.assign(padState[i], {connected: m.connected === true, move: ['advance', 'retreat'].includes(m.move) ? m.move : 'neutral', guard: m.guard === true});
+  const s = padState[i];
+  Object.assign(s, {connected: m.connected === true, move: ['advance', 'retreat'].includes(m.move) ? m.move : 'neutral', guard: m.guard === true});
+  if (m.bowling && typeof m.bowling === 'object') {
+    const clamp = (value, min, max, fallback) => Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+    s.bowling = {
+      x: clamp(m.bowling.x, -.43, .43, s.bowling.x),
+      angle: clamp(m.bowling.angle, -.065, .065, s.bowling.angle),
+      power: clamp(m.bowling.power, .12, 1, s.bowling.power),
+      spin: clamp(m.bowling.spin, -1, 1, s.bowling.spin),
+    };
+  }
   if (!game || view !== 'play' || !padPlayers[i]) return;
   const shot = m.shot && typeof m.shot === 'object' ? m.shot : null;
   sendMotion(i === 0 ? {shot} : {shot2: shot});

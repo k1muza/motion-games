@@ -58,6 +58,7 @@ class MainActivity : FlutterFragmentActivity() {
     private data class CameraExperiment(val width: Int = 480, val preview: Boolean = true, val video: Boolean = false, val fixedFps: Boolean = true, val poses: Int = 1)
     private var pendingExperiment = CameraExperiment()
     private var wifiLock: WifiManager.WifiLock? = null
+    private var motionSensors: MotionSensorBridge? = null
 
     // Wi-Fi power saving batches packets and causes latency spikes on the display link.
     private fun holdWifi(on: Boolean) {
@@ -76,7 +77,19 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
         castDiscovery = CastDiscovery(this, engine.dartExecutor.binaryMessenger)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        motionSensors = MotionSensorBridge(this, engine.dartExecutor.binaryMessenger)
+        MethodChannel(engine.dartExecutor.binaryMessenger, "companion/wake_lock").setMethodCallHandler { call, result ->
+            if (call.method != "setEnabled") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            if (call.argument<Boolean>("enabled") == true) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+            result.success(null)
+        }
         engine.platformViewsController.registry.registerViewFactory("smash/preview",
             object : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
                 override fun create(context: android.content.Context, id: Int, args: Any?): PlatformView {
@@ -373,5 +386,8 @@ class MainActivity : FlutterFragmentActivity() {
         castDiscovery?.dispose(); castDiscovery = null
         super.cleanUpFlutterEngine(engine)
     }
-    override fun onDestroy() { stopCamera(); executor.shutdown(); tlsExecutor.shutdown(); super.onDestroy() }
+    override fun onDestroy() {
+        motionSensors?.dispose(); motionSensors = null
+        stopCamera(); executor.shutdown(); tlsExecutor.shutdown(); super.onDestroy()
+    }
 }

@@ -10,6 +10,7 @@ import '../cast/cast_discovery.dart';
 import '../cast/cast_session_io.dart';
 import '../cast/cast_store.dart';
 import '../display_server.dart';
+import '../display_tls.dart';
 import '../pad_hub.dart';
 import 'catalog.dart';
 import 'desktop_settings.dart';
@@ -102,7 +103,13 @@ class TrackingStatus {
 /// One second of pipeline performance, as reported by the game page.
 class PerfSample {
   final DateTime at;
-  final double poseFps, inferMs, inferP95, recognitionMs, maxGapMs, renderFps, worstFrameMs;
+  final double poseFps,
+      inferMs,
+      inferP95,
+      recognitionMs,
+      maxGapMs,
+      renderFps,
+      worstFrameMs;
   final int longFrames;
   final double? deliverMs, attackMs, heapMb;
   final String delegate, pipeline;
@@ -127,7 +134,9 @@ class PerfSample {
   });
 
   factory PerfSample.fromMessage(Map<String, dynamic> m) {
-    final p = (m['pose'] as Map?) ?? const {}, r = (m['render'] as Map?) ?? const {}, l = (m['latency'] as Map?) ?? const {};
+    final p = (m['pose'] as Map?) ?? const {},
+        r = (m['render'] as Map?) ?? const {},
+        l = (m['latency'] as Map?) ?? const {};
     double n(Map map, String k) => (map[k] as num?)?.toDouble() ?? 0;
     return PerfSample(
       at: DateTime.now(),
@@ -180,9 +189,15 @@ class DesktopController extends ChangeNotifier {
   /// Port of the local server for the TV and phone controllers (tests use 0 for any free port).
   final int serverPort;
 
-  DesktopController({required this.platform, required this.store, this.perfLogPath, this.practice = false, this.serverPort = 8787})
-      : settings = store.load() {
-    if (perfLogPath != null) _perfLog = File(perfLogPath!).openWrite(mode: FileMode.append);
+  DesktopController({
+    required this.platform,
+    required this.store,
+    this.perfLogPath,
+    this.practice = false,
+    this.serverPort = 8787,
+  }) : settings = store.load() {
+    if (perfLogPath != null)
+      _perfLog = File(perfLogPath!).openWrite(mode: FileMode.append);
     selected = desktopGameById(settings.lastGame);
     _sub = platform.events.listen(_onPlatform);
     _initPhones();
@@ -224,7 +239,10 @@ class DesktopController extends ChangeNotifier {
     engine = EngineState.starting;
     notifyListeners();
     final query = settings.pipeline == 'worker' ? '?pipeline=worker' : '';
-    final result = await platform.createView('desktop/play.html$query', developer: kDebugMode || settings.developer);
+    final result = await platform.createView(
+      'desktop/play.html$query',
+      developer: kDebugMode || settings.developer,
+    );
     if (!result.ok) {
       engine = EngineState.failed;
       engineErrorCode = result.code;
@@ -256,12 +274,17 @@ class DesktopController extends ChangeNotifier {
         notifyListeners();
       case MinimizedChanged(:final minimized):
         // Phones keep working with the window minimised; only the webcam needs it open.
-        if (minimized && playing != null && playingOn == null && (p1Camera || !castPlaying)) {
+        if (minimized &&
+            playing != null &&
+            playingOn == null &&
+            (p1Camera || !castPlaying)) {
           // Casting too: a minimised window stops the camera page, so tracking would stop anyway.
-          setPaused(true,
-              reason: castPlaying
-                  ? 'Paused: keep Motion Games open on this computer while casting; it tracks your movement.'
-                  : 'Paused while the window was minimised.');
+          setPaused(
+            true,
+            reason: castPlaying
+                ? 'Paused: keep Motion Games open on this computer while casting; it tracks your movement.'
+                : 'Paused while the window was minimised.',
+          );
         }
       case DisplaysChanged():
         unawaited(refreshDisplays());
@@ -285,11 +308,18 @@ class DesktopController extends ChangeNotifier {
         modelState = m['state'] as String? ?? 'loading';
         delegate = m['delegate'] as String? ?? delegate;
         if (modelState == 'error') _log('Pose model error: ${m['message']}');
-        if (modelState == 'ready') _log('Pose model ready · ${m['delegate']} · ${m['pipeline'] ?? 'sync'} · ${m['loadMs']} ms');
+        if (modelState == 'ready')
+          _log(
+            'Pose model ready · ${m['delegate']} · ${m['pipeline'] ?? 'sync'} · ${m['loadMs']} ms',
+          );
       case 'devices':
         devices = [
           for (final d in (m['devices'] as List? ?? const []))
-            if (d is Map) CameraDevice(d['id'] as String? ?? '', d['label'] as String? ?? 'Camera'),
+            if (d is Map)
+              CameraDevice(
+                d['id'] as String? ?? '',
+                d['label'] as String? ?? 'Camera',
+              ),
         ];
       case 'camera':
         _onCamera(m);
@@ -297,16 +327,30 @@ class DesktopController extends ChangeNotifier {
         status = TrackingStatus.fromMessage(m);
       case 'event':
         _onGestureEvent(m);
-        _perfLog?.writeln(jsonEncode({'t': DateTime.now().toIso8601String(), 'event': m['kind'], ...m}));
+        _perfLog?.writeln(
+          jsonEncode({
+            't': DateTime.now().toIso8601String(),
+            'event': m['kind'],
+            ...m,
+          }),
+        );
       case 'perf':
         perf.add(PerfSample.fromMessage(m));
-        _perfLog?.writeln(jsonEncode({'t': DateTime.now().toIso8601String(), 'playing': playing?.id, 'tracked': status.tracked, ...m}));
+        _perfLog?.writeln(
+          jsonEncode({
+            't': DateTime.now().toIso8601String(),
+            'playing': playing?.id,
+            'tracked': status.tracked,
+            ...m,
+          }),
+        );
         if (perf.length > 1800) perf.removeAt(0);
       case 'tv':
         if (m['packet'] case final Map<String, dynamic> p) _relayToTv(p);
         return; // ~30 per second; nothing on screen depends on them.
       case 'mirror':
-        if (mirrorPlaying && m['data'] is Map) _tv?.mirror(Map<String, dynamic>.from(m['data'] as Map));
+        if (mirrorPlaying && m['data'] is Map)
+          _tv?.mirror(Map<String, dynamic>.from(m['data'] as Map));
         return; // ~30 per second.
       case 'telemetry':
         _onTelemetry(m['data']);
@@ -367,7 +411,9 @@ class DesktopController extends ChangeNotifier {
       case 'attack':
         counts.attacks++;
         attackPulse++;
-        _log('Attack · power ${(((m['power'] as num?) ?? 0) * 100).round()}% · confirmed in ${m['detectMs']} ms');
+        _log(
+          'Attack · power ${(((m['power'] as num?) ?? 0) * 100).round()}% · confirmed in ${m['detectMs']} ms',
+        );
       case 'blocked':
         counts.blocked++;
         blockPulse++;
@@ -398,7 +444,9 @@ class DesktopController extends ChangeNotifier {
   void _log(String text) {
     log.add(LogEntry(DateTime.now(), text));
     if (log.length > 300) log.removeAt(0);
-    _perfLog?.writeln(jsonEncode({'t': DateTime.now().toIso8601String(), 'log': text}));
+    _perfLog?.writeln(
+      jsonEncode({'t': DateTime.now().toIso8601String(), 'log': text}),
+    );
   }
 
   void _post(Map<String, Object?> m) {
@@ -426,25 +474,27 @@ class DesktopController extends ChangeNotifier {
     };
   }
 
-  void _sendConfig() => _post({'type': 'configure', 'settings': _motionSettings});
+  void _sendConfig() =>
+      _post({'type': 'configure', 'settings': _motionSettings});
 
   /// Query passed to the game page: render scale, antialiasing and frame cap per quality preset.
   String get _graphicsQuery => switch (settings.graphics) {
-        GraphicsQuality.high => '',
-        GraphicsQuality.balanced => 'scale=0.85',
-        GraphicsQuality.low => 'scale=0.6&aa=0',
-      };
+    GraphicsQuality.high => '',
+    GraphicsQuality.balanced => 'scale=0.85',
+    GraphicsQuality.low => 'scale=0.6&aa=0',
+  };
 
   Map<String, Object?> _options(DesktopGame g) => switch (g.id) {
-        // A phone Player 1 cannot position the player by hand, so plays Family.
-        'tennis' => {
-            'style': usesPhone(g, 0) ? 'family' : settings.tennisStyle,
-            'level': settings.tennisLevel,
-            if (mirrorPlaying) 'mirror': true,
-          },
-        'fight' => practice ? {'cpu': false, 'practice': true} : {'cpu': settings.fightCpu},
-        _ => const {},
-      };
+    // A phone Player 1 cannot position the player by hand, so plays Family.
+    'tennis' => {
+      'style': usesPhone(g, 0) ? 'family' : settings.tennisStyle,
+      'level': settings.tennisLevel,
+      if (mirrorPlaying) 'mirror': true,
+    },
+    'fight' =>
+      practice ? {'cpu': false, 'practice': true} : {'cpu': settings.fightCpu},
+    _ => const {},
+  };
 
   // ---------------------------------------------------------------- View placement
   /// Called by [GameViewSlot] with its rectangle in physical pixels.
@@ -468,18 +518,32 @@ class DesktopController extends ChangeNotifier {
         unawaited(platform.focusFlutter());
       case ViewPlacement.slot:
         final r = _slot;
-        unawaited(platform.setViewBounds(rect: r ?? Rect.zero, visible: r != null && !r.isEmpty));
+        unawaited(
+          platform.setViewBounds(
+            rect: r ?? Rect.zero,
+            visible: r != null && !r.isEmpty,
+          ),
+        );
       case ViewPlacement.fill:
-        unawaited(platform.setViewBounds(rect: Rect.zero, visible: true, fill: true).then((_) => platform.focusView()));
+        unawaited(
+          platform
+              .setViewBounds(rect: Rect.zero, visible: true, fill: true)
+              .then((_) => platform.focusView()),
+        );
     }
   }
 
   // ---------------------------------------------------------------- Camera
-  void _startCameraNow() => _post({'type': 'camera', 'action': 'start', 'deviceId': settings.cameraId});
+  void _startCameraNow() => _post({
+    'type': 'camera',
+    'action': 'start',
+    'deviceId': settings.cameraId,
+  });
 
   void startCamera() {
     _cameraWanted = true;
-    if (camera != CameraState.running && camera != CameraState.starting) _startCameraNow();
+    if (camera != CameraState.running && camera != CameraState.starting)
+      _startCameraNow();
   }
 
   void stopCamera() {
@@ -539,7 +603,10 @@ class DesktopController extends ChangeNotifier {
       'game': g.id,
       'options': _options(g),
       'settings': _motionSettings,
-      'depth': g.id == 'tennis' && settings.tennisStyle == 'advanced' && !usesPhone(g, 0),
+      'depth':
+          g.id == 'tennis' &&
+          settings.tennisStyle == 'advanced' &&
+          !usesPhone(g, 0),
       'quality': _graphicsQuery,
       'calibrateMs': usesPhone(g, 0) ? 0 : 3000,
       'remote': castPlaying,
@@ -582,7 +649,10 @@ class DesktopController extends ChangeNotifier {
       // The TV renders the game; this window keeps the controls, and a live camera preview when
       // Player 1 uses the webcam. Without the camera the host page is not shown at all.
       playingOn = null;
-      _setPlacement(p1Camera ? ViewPlacement.slot : ViewPlacement.hidden, view: 'play');
+      _setPlacement(
+        p1Camera ? ViewPlacement.slot : ViewPlacement.hidden,
+        view: 'play',
+      );
       if (phonesWanted) {
         // A hidden page's timers are throttled, so this app keeps the phones' input fresh on the TV.
         _padBeat = Timer.periodic(const Duration(milliseconds: 250), (_) {
@@ -608,7 +678,9 @@ class DesktopController extends ChangeNotifier {
         _fullscreenForGame = await platform.setFullscreen(true);
       }
     }
-    _log('Playing ${g.title}${playingOn != null ? ' on ${playingOn!.label}' : ''}');
+    _log(
+      'Playing ${g.title}${playingOn != null ? ' on ${playingOn!.label}' : ''}',
+    );
     notifyListeners();
   }
 
@@ -629,7 +701,8 @@ class DesktopController extends ChangeNotifier {
     playing = null;
     paused = false;
     gameReady = false;
-    if (castPlaying || mirrorPlaying) _tv?.clearGame(); // The TV returns to its waiting screen.
+    if (castPlaying || mirrorPlaying)
+      _tv?.clearGame(); // The TV returns to its waiting screen.
     _padBeat?.cancel();
     _padBeat = null;
     castPlaying = false;
@@ -669,7 +742,8 @@ class DesktopController extends ChangeNotifier {
   void _onPower(bool suspended) {
     _suspended = suspended;
     if (suspended) {
-      if (playing != null) setPaused(true, reason: 'Paused while the computer was asleep.');
+      if (playing != null)
+        setPaused(true, reason: 'Paused while the computer was asleep.');
       _post({'type': 'camera', 'action': 'stop'});
     } else if (_cameraWanted) {
       // Cameras often need a moment after resume before they can be reopened.
@@ -691,7 +765,8 @@ class DesktopController extends ChangeNotifier {
   bool castPlaying = false;
 
   /// A Cast TV is connected and showing the display.
-  bool get castReady => cast?.device != null && cast!.status == CastStatus.connected;
+  bool get castReady =>
+      cast?.device != null && cast!.status == CastStatus.connected;
 
   /// A TV is ready (Google Cast, or a TV's web browser opened at [tvUrl]): Play sends the game there.
   bool get tvReady => castReady || (_tv?.browserConnected ?? false);
@@ -714,11 +789,16 @@ class DesktopController extends ChangeNotifier {
   }
 
   Future<DisplayServer?> _startServer(String purpose) async {
-    final server = DisplayServer();
+    final server = DisplayServer(
+      tlsIssuer: Platform.isWindows
+          ? DisplayTlsMaterial.issuePinnedSelfSigned
+          : null,
+    );
     try {
       await server.start(port: serverPort);
     } catch (e) {
-      final error = 'Could not start the $purpose on this computer (port 8787 may be in use): $e';
+      final error =
+          'Could not start the $purpose on this computer (port 8787 may be in use): $e';
       _log(error);
       if (purpose == 'TV connection') {
         castError = error;
@@ -738,7 +818,11 @@ class DesktopController extends ChangeNotifier {
   /// Stops the local server once neither the TV nor a phone controller needs it.
   Future<void> _releaseServerIfIdle() async {
     final tv = _tv;
-    if (tv == null || cast != null || phonesWanted || (playing != null && (castPlaying || mirrorPlaying))) return;
+    if (tv == null ||
+        cast != null ||
+        phonesWanted ||
+        (playing != null && (castPlaying || mirrorPlaying)))
+      return;
     tv.removeListener(_onServerChanged);
     _pads.closeAll();
     await tv.stop();
@@ -755,9 +839,14 @@ class DesktopController extends ChangeNotifier {
     final server = await _ensureServer(purpose: 'TV connection');
     if (server == null) return null;
     if (cast != null) return cast;
-    cast = IoCastController(feed: server, discovery: PlatformCastDiscovery(), store: CastSessionStore(persist: false))
-      ..addListener(_onCastChanged);
-    _log('TV connection ready at ${server.url ?? 'no private network address'}');
+    cast = IoCastController(
+      feed: server,
+      discovery: PlatformCastDiscovery(),
+      store: CastSessionStore(persist: false),
+    )..addListener(_onCastChanged);
+    _log(
+      'TV connection ready at ${server.url ?? 'no private network address'}',
+    );
     _pushPadState();
     notifyListeners();
     return cast;
@@ -785,11 +874,18 @@ class DesktopController extends ChangeNotifier {
     if (c.status != _lastCastStatus) {
       final was = _lastCastStatus;
       _lastCastStatus = c.status;
-      _log('Cast: ${c.status.name}${c.device != null ? ' · ${c.device!.name}' : ''}${c.error != null ? ' · ${c.error}' : ''}');
+      _log(
+        'Cast: ${c.status.name}${c.device != null ? ' · ${c.device!.name}' : ''}${c.error != null ? ' · ${c.error}' : ''}',
+      );
       // The TV went away for good: end the session here rather than play to nobody.
       // (Only a Cast session that was up; a TV browser connection never has a Cast status.)
-      final dropped = was == CastStatus.connected || was == CastStatus.reconnecting;
-      if (c.status == CastStatus.idle && dropped && castPlaying && playing != null) unawaited(exitGame());
+      final dropped =
+          was == CastStatus.connected || was == CastStatus.reconnecting;
+      if (c.status == CastStatus.idle &&
+          dropped &&
+          castPlaying &&
+          playing != null)
+        unawaited(exitGame());
     }
     _checkTv();
     notifyListeners();
@@ -812,7 +908,11 @@ class DesktopController extends ChangeNotifier {
     if (!present && !_tvLost) {
       _tvLost = true;
       _log('TV showing Player 2’s view disconnected; match paused');
-      setPaused(true, reason: 'The TV showing Player 2’s view disconnected. Reconnect it to carry on, or choose Resume to play on with both players on this screen.');
+      setPaused(
+        true,
+        reason:
+            'The TV showing Player 2’s view disconnected. Reconnect it to carry on, or choose Resume to play on with both players on this screen.',
+      );
     } else if (present && _tvLost) {
       _tvLost = false;
       _log('TV showing Player 2’s view reconnected');
@@ -851,8 +951,9 @@ class DesktopController extends ChangeNotifier {
   static const mirrorDelayMs = 60;
 
   /// True when [player] (0 or 1) plays [g] from a phone.
-  bool usesPhone(DesktopGame g, int player) =>
-      player == 0 ? settings.p1Control == 'phone' : settings.opponent(g.id) == 'phone';
+  bool usesPhone(DesktopGame g, int player) => player == 0
+      ? settings.p1Control == 'phone'
+      : settings.opponent(g.id) == 'phone';
 
   /// Player 1 plays the current (or selected) game with the webcam.
   bool get p1Camera => !usesPhone(playing ?? selected, 0);
@@ -866,6 +967,17 @@ class DesktopController extends ChangeNotifier {
 
   /// The address [player]'s phone opens (shown as a QR code), once the local server is running.
   String? phoneUrl(int player) => _tv?.padUrl(player);
+
+  /// Secure QR for the companion app; bowling opens its native-motion page.
+  /// Browser-only touch remains on [phoneUrl].
+  String? phoneCompanionUrl(int player) {
+    final path = (playing ?? selected).id == 'bowling'
+        ? '/controller/bowling-motion'
+        : '/pad';
+    return _tv?.companionPadUrl(player, path: path);
+  }
+  bool get phoneCompanionTlsStarting => _tv?.tlsStarting ?? false;
+  String? get phoneCompanionTlsError => _tv?.tlsError;
   bool phoneConnected(int player) => _pads.slots[player].connected;
 
   /// This computer's addresses a phone might reach, best guess first; the QR codes use [phoneAddress].
@@ -877,10 +989,12 @@ class DesktopController extends ChangeNotifier {
   void tryNextPhoneAddress() {
     final tv = _tv, all = phoneAddresses;
     if (tv == null || all.length < 2) return;
-    tv.preferredAddress = all[(all.indexOf(tv.host ?? all.first) + 1) % all.length];
+    tv.preferredAddress =
+        all[(all.indexOf(tv.host ?? all.first) + 1) % all.length];
     _log('Phone address now ${tv.preferredAddress}');
     notifyListeners();
   }
+
   bool get phoneServerStarting => _starting != null;
 
   /// True while Smash Tennis runs here and the TV shows it from Player 2's end.
@@ -903,10 +1017,12 @@ class DesktopController extends ChangeNotifier {
       final tv = _tv;
       if (tv != null) unawaited(tv.refreshAddresses());
       if (_tv == null) {
-        unawaited(_ensureServer(purpose: 'phone controller').then((_) {
-          _pushPadState();
-          notifyListeners();
-        }));
+        unawaited(
+          _ensureServer(purpose: 'phone controller').then((_) {
+            _pushPadState();
+            notifyListeners();
+          }),
+        );
       }
     } else if (playing == null) {
       unawaited(_releaseServerIfIdle());
@@ -916,7 +1032,8 @@ class DesktopController extends ChangeNotifier {
 
   void _pushPadState() {
     final g = playing ?? selected;
-    String screen(int player) => (castPlaying || (mirrorPlaying && player == 1)) ? 'tv' : 'computer';
+    String screen(int player) =>
+        (castPlaying || (mirrorPlaying && player == 1)) ? 'tv' : 'computer';
     _pads.setState({
       'game': g.id,
       'title': g.title,
@@ -928,7 +1045,15 @@ class DesktopController extends ChangeNotifier {
 
   void _sendPad(int player, {Map<String, Object?>? shot}) {
     final s = _pads.slots[player];
-    _post({'type': 'pad', 'player': player, 'connected': s.connected, 'move': s.move, 'guard': s.guard, 'shot': ?shot});
+    _post({
+      'type': 'pad',
+      'player': player,
+      'connected': s.connected,
+      'move': s.move,
+      'guard': s.guard,
+      'bowling': s.bowling,
+      'shot': ?shot,
+    });
   }
 
   void _onPadAction(PadAction a) {
@@ -936,9 +1061,23 @@ class DesktopController extends ChangeNotifier {
     if (g == null || paused || !usesPhone(g, a.player)) return;
     // Player 2 reacts to the TV picture, which trails the match by the snapshot delay and the TV link.
     // Bounded: RTT/2 is an estimate, not a measured one-way delay (spec 8.1).
-    final age = a.player == 1 && mirrorPlaying ? mirrorDelayMs + 17 + ((_tv?.displayRtt ?? 40) / 2).round().clamp(0, 100) : 0;
-    final stroke = const {'swing': 'auto', 'attack': 'auto'}[a.action] ?? a.action;
-    _sendPad(a.player, shot: {'id': ++_padShot, 'stroke': stroke, 'power': a.power, 'age': age, 'net': a.netMs});
+    final age = a.player == 1 && mirrorPlaying
+        ? mirrorDelayMs +
+              17 +
+              ((_tv?.displayRtt ?? 40) / 2).round().clamp(0, 100)
+        : 0;
+    final stroke =
+        const {'swing': 'auto', 'attack': 'auto'}[a.action] ?? a.action;
+    _sendPad(
+      a.player,
+      shot: {
+        'id': ++_padShot,
+        'stroke': stroke,
+        'power': a.power,
+        'age': age,
+        'net': a.netMs,
+      },
+    );
   }
 
   /// Tells a phone player how the game judged their swing (Smash Tennis Family play).
@@ -946,7 +1085,10 @@ class DesktopController extends ChangeNotifier {
     final g = playing;
     if (data is! Map || g == null) return;
     final player = data['player'], verdict = data['verdict'];
-    if (player is int && (player == 0 || player == 1) && verdict is String && usesPhone(g, player)) {
+    if (player is int &&
+        (player == 0 || player == 1) &&
+        verdict is String &&
+        usesPhone(g, player)) {
       _pads.feedback(player, verdict);
     }
   }
@@ -965,7 +1107,10 @@ class DesktopController extends ChangeNotifier {
       case 'options':
         final id = p['game'], options = p['options'];
         if (id is String && options is Map) {
-          tv.setOptions(id, {for (final e in options.entries) if (e.value != null) '${e.key}': e.value as Object});
+          tv.setOptions(id, {
+            for (final e in options.entries)
+              if (e.value != null) '${e.key}': e.value as Object,
+          });
         }
       case 'motion':
         tv.relayMotion(p);
@@ -987,7 +1132,10 @@ class DesktopController extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------- Settings
-  void update(void Function(DesktopSettings s) change, {bool reconfigure = true}) {
+  void update(
+    void Function(DesktopSettings s) change, {
+    bool reconfigure = true,
+  }) {
     final pipeline = settings.pipeline;
     change(settings);
     _save();
@@ -997,14 +1145,21 @@ class DesktopController extends ChangeNotifier {
       // The pipeline is chosen when the page loads.
       hostReady = false;
       camera = CameraState.off;
-      unawaited(platform.navigate('desktop/play.html${settings.pipeline == 'worker' ? '?pipeline=worker' : ''}'));
+      unawaited(
+        platform.navigate(
+          'desktop/play.html${settings.pipeline == 'worker' ? '?pipeline=worker' : ''}',
+        ),
+      );
     }
     notifyListeners();
   }
 
   void _save() {
     _saveTimer?.cancel();
-    _saveTimer = Timer(const Duration(milliseconds: 400), () => store.save(settings));
+    _saveTimer = Timer(
+      const Duration(milliseconds: 400),
+      () => store.save(settings),
+    );
   }
 
   bool _disposed = false;

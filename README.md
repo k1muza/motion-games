@@ -2,7 +2,7 @@
 
 An offline motion-gaming platform with Smash Tennis, Little Knights and Sunset Strike, from one Flutter codebase:
 
-- **Android**: the phone is the camera and controller; games play on a TV browser display (native CameraX/MediaPipe pose tracking).
+- **Android**: the phone is the camera and controller; games play on a TV browser display (native CameraX/MediaPipe pose tracking). Settings also opens the universal companion shell. Windows exposes a separate certificate-pinned Companion QR alongside the existing no-install browser `/pad` QR. Bowling opens an experimental calibrated swing controller; other Companion game routes retain touch control. The bowling motion estimate has not been validated on a physical phone.
 - **Windows**: the computer's webcam is the controller and games play directly on the computer, in a window, full screen or on a TV connected over HDMI. See [Windows desktop](docs/WINDOWS-DESKTOP.md).
 
 ## Setup
@@ -37,6 +37,8 @@ Install the locally signed APK, start the display server, open its local address
     python -m playwright install chromium
     python tools/browser_smoke.py
     node --test tools/tennis_assist.test.mjs
+    node --test tools/controller_sdk.test.mjs
+    node --test tools/bowling_motion.test.mjs
     node tools/tennis_playtest.mjs     # needs: npm i --no-save playwright-core
     node tools/duel_test.mjs           # same dependency; two-player duel in Little Knights and Brawl
     node tools/tennis_versus_test.mjs  # same dependency; phone Player 2 in Smash Tennis and the TV's Player 2 view
