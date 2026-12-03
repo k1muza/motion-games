@@ -54,6 +54,12 @@ void main() {
           expiresAt:DateTime.now().add(const Duration(days:2)).millisecondsSinceEpoch));
       host=server;
       await server.start(port:0,securePort:0);
+      // Off Android the secure listener starts in the background.
+      await Future.doWhile(() async {
+        if (server.secureUrl != null || !server.tlsStarting) return false;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        return true;
+      }).timeout(const Duration(seconds: 10));
       expect(server.tlsError,isNull);
       expect(server.secureUrl,isNotNull);
       final http='http://127.0.0.1:${Uri.parse(server.url!).port}';

@@ -89,7 +89,8 @@ class DisplayTlsMaterial {
       privateKey,
       csr,
       14,
-      keyUsage: const [KeyUsage.DIGITAL_SIGNATURE, KeyUsage.KEY_ENCIPHERMENT],
+      // No keyUsage: basic_utils encodes that bit string with a non-zero padding bit, which
+      // BoringSSL (Flutter, Android WebView, Chrome) rejects as an unparseable leaf certificate.
       extKeyUsage: const [ExtendedKeyUsage.SERVER_AUTH],
       cA: false,
       serialNumber: BigInt.parse(serialHex, radix: 16).toString(),
