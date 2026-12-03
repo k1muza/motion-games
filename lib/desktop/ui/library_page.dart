@@ -52,7 +52,9 @@ class LibraryPage extends StatelessWidget {
                             game: c.selected,
                             compact: narrow || h < 700,
                             // Phones still to join: their codes take the place of the instructions.
-                            replacement: _waitingForPhones(c) ? _JoinCard(c: c, compact: narrow || h < 700) : null,
+                            replacement: _waitingForPhones(c)
+                                ? _JoinCard(c: c, compact: narrow || h < 700)
+                                : null,
                           ),
                         ),
                         SizedBox(width: pad * .8),
@@ -173,7 +175,11 @@ class _GameIntro extends StatelessWidget {
   final DesktopGame game;
   final bool compact;
   final Widget? replacement;
-  const _GameIntro({required this.game, required this.compact, this.replacement});
+  const _GameIntro({
+    required this.game,
+    required this.compact,
+    this.replacement,
+  });
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
@@ -241,115 +247,117 @@ class _GameIntro extends StatelessWidget {
               ],
               SizedBox(height: roomy ? 18 : 10),
               Flexible(
-                child: replacement ?? ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 580),
-                  child: Panel(
-                    padding: EdgeInsets.fromLTRB(
-                      18,
-                      compact ? 12 : 16,
-                      18,
-                      compact ? 12 : 16,
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const SectionLabel('How to play'),
-                        Flexible(
-                          child: _ScrollArea(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                for (final hint in game.controls)
-                                  Padding(
-                                    padding: EdgeInsets.symmetric(
-                                      vertical: compact ? 4 : 6,
-                                    ),
-                                    child: Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Container(
-                                          width: 34,
-                                          height: 34,
-                                          decoration: BoxDecoration(
-                                            color: game.accent.withValues(
-                                              alpha: .18,
-                                            ),
-                                            borderRadius: BorderRadius.circular(
-                                              10,
-                                            ),
-                                          ),
-                                          child: Icon(
-                                            hint.icon,
-                                            color: game.accent,
-                                            size: 20,
-                                          ),
+                child:
+                    replacement ??
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 580),
+                      child: Panel(
+                        padding: EdgeInsets.fromLTRB(
+                          18,
+                          compact ? 12 : 16,
+                          18,
+                          compact ? 12 : 16,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const SectionLabel('How to play'),
+                            Flexible(
+                              child: _ScrollArea(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    for (final hint in game.controls)
+                                      Padding(
+                                        padding: EdgeInsets.symmetric(
+                                          vertical: compact ? 4 : 6,
                                         ),
-                                        const SizedBox(width: 14),
-                                        Expanded(
-                                          child: Padding(
-                                            padding: const EdgeInsets.only(
-                                              top: 6,
-                                            ),
-                                            child: Text.rich(
-                                              TextSpan(
-                                                children: [
-                                                  TextSpan(
-                                                    text: '${hint.action}  ',
-                                                    style: const TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.w900,
-                                                      fontSize: 16,
-                                                    ),
-                                                  ),
-                                                  TextSpan(
-                                                    text: hint.how,
-                                                    style: const TextStyle(
-                                                      color: Ui.soft,
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                      fontSize: 15,
-                                                      height: 1.3,
-                                                    ),
-                                                  ),
-                                                ],
+                                        child: Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Container(
+                                              width: 34,
+                                              height: 34,
+                                              decoration: BoxDecoration(
+                                                color: game.accent.withValues(
+                                                  alpha: .18,
+                                                ),
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
                                               ),
+                                              child: Icon(
+                                                hint.icon,
+                                                color: game.accent,
+                                                size: 20,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 14),
+                                            Expanded(
+                                              child: Padding(
+                                                padding: const EdgeInsets.only(
+                                                  top: 6,
+                                                ),
+                                                child: Text.rich(
+                                                  TextSpan(
+                                                    children: [
+                                                      TextSpan(
+                                                        text:
+                                                            '${hint.action}  ',
+                                                        style: const TextStyle(
+                                                          fontWeight:
+                                                              FontWeight.w900,
+                                                          fontSize: 16,
+                                                        ),
+                                                      ),
+                                                      TextSpan(
+                                                        text: hint.how,
+                                                        style: const TextStyle(
+                                                          color: Ui.soft,
+                                                          fontWeight:
+                                                              FontWeight.w600,
+                                                          fontSize: 15,
+                                                          height: 1.3,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    const SizedBox(height: 6),
+                                    Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.center_focus_strong_rounded,
+                                          size: 18,
+                                          color: Ui.muted,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            'Camera needs to see: ${game.framing}',
+                                            style: const TextStyle(
+                                              color: Ui.muted,
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 13.5,
                                             ),
                                           ),
                                         ),
                                       ],
                                     ),
-                                  ),
-                                const SizedBox(height: 6),
-                                Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.center_focus_strong_rounded,
-                                      size: 18,
-                                      color: Ui.muted,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        'Camera needs to see: ${game.framing}',
-                                        style: const TextStyle(
-                                          color: Ui.muted,
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 13.5,
-                                        ),
-                                      ),
-                                    ),
                                   ],
                                 ),
-                              ],
+                              ),
                             ),
-                          ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
-                  ),
-                ),
               ),
             ],
           ),
@@ -381,7 +389,10 @@ class SessionPanel extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('Game setup', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+            const Text(
+              'Game setup',
+              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900),
+            ),
             const SizedBox(height: 12),
             Flexible(
               child: _ScrollArea(
@@ -471,7 +482,9 @@ class SessionPanel extends StatelessWidget {
       ),
       Transform.translate(
         offset: const Offset(0, -8),
-        child: p1Phone ? _PhoneStatus(c: c, player: 0) : const _ControlHint('Play by moving in front of the webcam'),
+        child: p1Phone
+            ? _PhoneStatus(c: c, player: 0)
+            : const _ControlHint('Play by moving in front of the webcam'),
       ),
     ];
     Widget opponent(Map<String, String> labels) {
@@ -480,15 +493,24 @@ class SessionPanel extends StatelessWidget {
         children: [
           field(
             'Player 2',
-            choice(c.settings.opponent(g.id), labels, (v) => c.update((s) => s.setOpponent(g.id, v))),
+            choice(
+              c.settings.opponent(g.id),
+              labels,
+              (v) => c.update((s) => s.setOpponent(g.id, v)),
+            ),
           ),
           Transform.translate(
             offset: const Offset(0, -8),
             child: switch (c.settings.opponent(g.id)) {
               'phone' => _PhoneStatus(c: c, player: 1),
               // Key presses reach the game only in this window; a TV has no keyboard of its own.
-              'keyboard' when c.tvReady => const _ControlHint('The keyboard works only when the game is on this computer. Choose Phone to play on the TV.', warn: true),
-              'keyboard' => const _ControlHint('Arrow keys move · ↑ attacks · ↓ shields'),
+              'keyboard' when c.tvReady => const _ControlHint(
+                'The keyboard works only when the game is on this computer. Choose Phone to play on the TV.',
+                warn: true,
+              ),
+              'keyboard' => const _ControlHint(
+                'Arrow keys move · ↑ attacks · ↓ shields',
+              ),
               _ => const _ControlHint('The computer plays Player 2'),
             },
           ),
@@ -541,7 +563,11 @@ class SessionPanel extends StatelessWidget {
       default:
         return [
           ...controls,
-          opponent(const {'cpu': 'Computer', 'keyboard': 'Keyboard', 'phone': 'Phone'}),
+          opponent(const {
+            'cpu': 'Computer',
+            'keyboard': 'Keyboard',
+            'phone': 'Phone',
+          }),
           if (!p1Phone) hand,
         ];
     }
@@ -633,8 +659,7 @@ bool _waitingForPhones(DesktopController c) =>
 const _playerColors = [Color(0xffff9b80), Color(0xff7fe6a8)];
 
 /// Joining as a phone controller, in the wide area beside the setup panel: one large QR code per
-/// player that uses a phone, side by side, with live status. The phone needs only its browser, on the
-/// same Wi-Fi as this computer.
+/// player that uses a phone, side by side. Each QR works in a browser or Companion.
 class _JoinCard extends StatelessWidget {
   final DesktopController c;
   final bool compact;
@@ -642,46 +667,84 @@ class _JoinCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final players = [for (final i in [0, 1]) if (c.usesPhone(c.selected, i)) i];
-    const note = TextStyle(color: Ui.soft, fontWeight: FontWeight.w700, fontSize: 14, height: 1.3);
+    final players = [
+      for (final i in [0, 1])
+        if (c.usesPhone(c.selected, i)) i,
+    ];
+    const note = TextStyle(
+      color: Ui.soft,
+      fontWeight: FontWeight.w700,
+      fontSize: 14,
+      height: 1.3,
+    );
     final ready = c.phoneUrl(0) != null || c.phoneUrl(1) != null;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 640),
       child: Panel(
-        padding: EdgeInsets.fromLTRB(20, compact ? 12 : 16, 20, compact ? 10 : 14),
+        padding: EdgeInsets.fromLTRB(
+          20,
+          compact ? 12 : 16,
+          20,
+          compact ? 10 : 14,
+        ),
         child: LayoutBuilder(
           builder: (context, box) {
             // The codes take what the card can give them: two side by side, scannable from a sofa.
             // Height left for the codes after the parts shown: label, sentence (dropped when short), player
             // badge and status under each code, and the other-address link.
-            final tileW = (box.maxWidth - 16 * (players.length - 1)) / players.length;
+            final tileW =
+                (box.maxWidth - 16 * (players.length - 1)) / players.length;
             final tall = !box.maxHeight.isFinite || box.maxHeight > 330;
             final address = ready && c.phoneAddresses.length > 1;
-            final overhead = 26 + (tall ? 62 : 6) + 38 + 10 + 8 + 24 + (address ? 40 : 0) + 12;
-            final fromHeight = box.maxHeight.isFinite ? box.maxHeight - overhead : 220.0;
+            final overhead =
+                26 +
+                (tall ? 62 : 6) +
+                38 +
+                10 +
+                8 +
+                24 +
+                (address ? 40 : 0) +
+                12;
+            final fromHeight = box.maxHeight.isFinite
+                ? box.maxHeight - overhead
+                : 220.0;
             final qr = math.min(tileW - 24, fromHeight).clamp(72.0, 220.0);
             return Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const SectionLabel('Join with your phone'),
-                if (tall || !ready) Text(
-                  ready
-                      ? 'Scan with the phone camera. Same Wi-Fi as this computer; it opens in the browser, nothing to install.'
-                      : c.phoneError.isNotEmpty
-                      ? c.phoneError
-                      : c.phoneServerStarting
-                      ? 'Starting… If Windows asks, allow Motion Games on private networks.'
-                      : 'Connect this computer to Wi-Fi or a home network.',
-                  style: note.copyWith(color: c.phoneError.isNotEmpty ? Ui.bad : Ui.soft),
-                ),
+                if (tall || !ready)
+                  Text(
+                    ready
+                        ? 'Scan the same QR in a browser for touch controls or in Companion for native motion. Keep the phone on this Wi-Fi.'
+                        : c.phoneError.isNotEmpty
+                        ? c.phoneError
+                        : c.phonePairingTlsError != null
+                        ? c.phonePairingTlsError!
+                        : c.phonePairingTlsStarting
+                        ? 'Preparing the shared pairing QR…'
+                        : c.phoneServerStarting
+                        ? 'Starting… If Windows asks, allow Motion Games on private networks.'
+                        : 'Connect this computer to Wi-Fi or a home network.',
+                    style: note.copyWith(
+                      color: c.phoneError.isNotEmpty ? Ui.bad : Ui.soft,
+                    ),
+                  ),
                 SizedBox(height: tall ? 14 : 4),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     for (final (n, i) in players.indexed) ...[
                       if (n > 0) const SizedBox(width: 16),
-                      Expanded(child: _JoinTile(c: c, player: i, qr: qr)),
+                      Expanded(
+                        child: _JoinTile(
+                          key: ValueKey(i),
+                          c: c,
+                          player: i,
+                          qr: qr,
+                        ),
+                      ),
                     ],
                   ],
                 ),
@@ -691,9 +754,17 @@ class _JoinCard extends StatelessWidget {
                     child: TextButton.icon(
                       onPressed: c.tryNextPhoneAddress,
                       icon: const Icon(Icons.swap_horiz_rounded, size: 18),
-                      style: TextButton.styleFrom(foregroundColor: Ui.cyan, padding: const EdgeInsets.symmetric(horizontal: 4)),
-                      label: Text('Page not loading? Try another address (now ${c.phoneAddress})',
-                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                      style: TextButton.styleFrom(
+                        foregroundColor: Ui.cyan,
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                      ),
+                      label: Text(
+                        'Page not loading? Try another address (now ${c.phoneAddress})',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13,
+                        ),
+                      ),
                     ),
                   ),
               ],
@@ -709,11 +780,19 @@ class _JoinTile extends StatelessWidget {
   final DesktopController c;
   final int player;
   final double qr;
-  const _JoinTile({required this.c, required this.player, required this.qr});
+  const _JoinTile({
+    super.key,
+    required this.c,
+    required this.player,
+    required this.qr,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final url = c.phoneUrl(player), connected = c.phoneConnected(player), color = _playerColors[player];
+    final c = this.c;
+    final player = this.player;
+    final url = c.phoneUrl(player);
+    final connected = c.phoneConnected(player), color = _playerColors[player];
     return Column(
       children: [
         Row(
@@ -721,9 +800,19 @@ class _JoinTile extends StatelessWidget {
           children: [
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(99)),
-              child: Text('PLAYER ${player + 1}',
-                  style: const TextStyle(color: Color(0xff0b2233), fontWeight: FontWeight.w900, fontSize: 13, letterSpacing: 1)),
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(99),
+              ),
+              child: Text(
+                'PLAYER ${player + 1}',
+                style: const TextStyle(
+                  color: Color(0xff0b2233),
+                  fontWeight: FontWeight.w900,
+                  fontSize: 13,
+                  letterSpacing: 1,
+                ),
+              ),
             ),
             if (url != null && !connected)
               IconButton(
@@ -732,7 +821,9 @@ class _JoinTile extends StatelessWidget {
                 icon: const Icon(Icons.link_rounded, size: 20, color: Ui.muted),
                 onPressed: () {
                   Clipboard.setData(ClipboardData(text: url));
-                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('Player ${player + 1} link copied')));
+                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                    SnackBar(content: Text('Player ${player + 1} link copied')),
+                  );
                 },
               ),
           ],
@@ -748,19 +839,45 @@ class _JoinTile extends StatelessWidget {
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: Ui.good, width: 2),
                   ),
-                  child: const Center(child: Icon(Icons.smartphone_rounded, color: Ui.good, size: 48)),
+                  child: const Center(
+                    child: Icon(
+                      Icons.smartphone_rounded,
+                      color: Ui.good,
+                      size: 48,
+                    ),
+                  ),
                 )
               : url == null
               ? DecoratedBox(
-                  decoration: BoxDecoration(color: const Color(0x14ffffff), borderRadius: BorderRadius.circular(12)),
-                  child: const Center(child: SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 3))),
+                  decoration: BoxDecoration(
+                    color: const Color(0x14ffffff),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Center(
+                    child: SizedBox(
+                      width: 28,
+                      height: 28,
+                      child: CircularProgressIndicator(strokeWidth: 3),
+                    ),
+                  ),
                 )
               : QrView(data: url, size: qr),
         ),
         const SizedBox(height: 8),
         StatusLine(
-          color: connected ? Ui.good : Ui.warn,
-          label: connected ? 'Phone connected' : 'Waiting for phone',
+          color: connected
+              ? Ui.good
+              : c.phonePairingTlsError != null
+              ? Ui.bad
+              : Ui.warn,
+          label: connected
+              ? 'Phone connected'
+              : url == null
+              ? c.phonePairingTlsError ??
+                    (c.phonePairingTlsStarting
+                        ? 'Preparing shared pairing QR'
+                        : 'Secure pairing unavailable')
+              : 'Scan with browser or Companion',
         ),
       ],
     );
@@ -774,9 +891,16 @@ class _ControlHint extends StatelessWidget {
   const _ControlHint(this.text, {this.warn = false});
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(top: 6),
-        child: Text(text, style: TextStyle(color: warn ? Ui.warn : Ui.muted, fontWeight: FontWeight.w700, fontSize: 13)),
-      );
+    padding: const EdgeInsets.only(top: 6),
+    child: Text(
+      text,
+      style: TextStyle(
+        color: warn ? Ui.warn : Ui.muted,
+        fontWeight: FontWeight.w700,
+        fontSize: 13,
+      ),
+    ),
+  );
 }
 
 /// One line under a player's choice in the setup panel: where that player's phone stands.
@@ -803,35 +927,38 @@ class _TvRow extends StatelessWidget {
   const _TvRow({required this.c});
 
   void _open(BuildContext context) => showDialog<void>(
-        context: context,
-        builder: (context) => Dialog(
-          backgroundColor: Colors.transparent,
-          insetPadding: const EdgeInsets.all(40),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: Panel(
-              border: Ui.line,
-              child: ListenableBuilder(
-                listenable: c,
-                builder: (context, _) => SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      CastSection(c: c),
-                      const SizedBox(height: 12),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Done')),
-                      ),
-                    ],
+    context: context,
+    builder: (context) => Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.all(40),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: Panel(
+          border: Ui.line,
+          child: ListenableBuilder(
+            listenable: c,
+            builder: (context, _) => SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  CastSection(c: c),
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      child: const Text('Done'),
+                    ),
                   ),
-                ),
+                ],
               ),
             ),
           ),
         ),
-      );
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -844,16 +971,33 @@ class _TvRow extends StatelessWidget {
     }
     return Row(
       children: [
-        Icon(c.tvReady ? Icons.cast_connected_rounded : Icons.cast_rounded, size: 18, color: c.tvReady ? Ui.good : Ui.muted),
+        Icon(
+          c.tvReady ? Icons.cast_connected_rounded : Icons.cast_rounded,
+          size: 18,
+          color: c.tvReady ? Ui.good : Ui.muted,
+        ),
         const SizedBox(width: 8),
         Expanded(
-          child: Text(label, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Ui.muted, fontWeight: FontWeight.w700, fontSize: 13)),
+          child: Text(
+            label,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Ui.muted,
+              fontWeight: FontWeight.w700,
+              fontSize: 13,
+            ),
+          ),
         ),
         TextButton(
           onPressed: () => _open(context),
-          style: TextButton.styleFrom(foregroundColor: Ui.cyan, minimumSize: const Size(0, 32)),
-          child: Text(c.tvReady ? 'TV settings' : 'Cast to TV', style: const TextStyle(fontWeight: FontWeight.w800)),
+          style: TextButton.styleFrom(
+            foregroundColor: Ui.cyan,
+            minimumSize: const Size(0, 32),
+          ),
+          child: Text(
+            c.tvReady ? 'TV settings' : 'Cast to TV',
+            style: const TextStyle(fontWeight: FontWeight.w800),
+          ),
         ),
       ],
     );
@@ -898,7 +1042,10 @@ class _Readiness extends StatelessWidget {
         ],
         StatusLine(
           color: Ui.cyan,
-          label: c.tvReady && c.selected.id == 'tennis' && c.usesPhone(c.selected, 1)
+          label:
+              c.tvReady &&
+                  c.selected.id == 'tennis' &&
+                  c.usesPhone(c.selected, 1)
               ? 'Plays here · Player 2 view on ${c.tvName}'
               : c.tvReady
               ? 'Plays on ${c.tvName}'
@@ -1147,12 +1294,12 @@ class _ScrollAreaState extends State<_ScrollArea> {
 
   @override
   Widget build(BuildContext context) => Scrollbar(
-        controller: _controller,
-        thumbVisibility: true,
-        child: SingleChildScrollView(
-          controller: _controller,
-          padding: const EdgeInsets.only(right: 12),
-          child: widget.child,
-        ),
-      );
+    controller: _controller,
+    thumbVisibility: true,
+    child: SingleChildScrollView(
+      controller: _controller,
+      padding: const EdgeInsets.only(right: 12),
+      child: widget.child,
+    ),
+  );
 }

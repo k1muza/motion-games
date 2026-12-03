@@ -1,6 +1,7 @@
 # Architecture
 
 - lib/main.dart: app entry point and the only platform branch (Windows → desktop shell, otherwise the phone controller).
+- lib/companion/: additive universal controller shell with secure URL validation, restricted WebView navigation, a versioned JavaScript bridge, Android inertial sensor streaming, QR pairing entry and motion diagnostics. See [companion architecture](COMPANION.md).
 - lib/motion/: platform-neutral recognition shared by phone and desktop — per-game `MotionProfile`, `MotionInterpreter` (swing + guard + movement) and the opponent-relative `RelativeMovement` recognizer. Pure Dart; compiled to JavaScript for the desktop pose pipeline.
 - lib/desktop/ and windows/runner/: Windows desktop shell and native WebView2 game host — see [WINDOWS-DESKTOP.md](WINDOWS-DESKTOP.md).
 - desktop_web/: desktop game host page, pose pipeline (MediaPipe + Dart recognizers) and vendored MediaPipe runtime.
@@ -11,6 +12,7 @@
 - lib/pose_engine.dart and lib/guard_engine.dart: body movement, swing and defensive gesture interpretation.
 - lib/display_server.dart: local HTTP asset host and authenticated single-display WebSocket session; on Windows also the phone controller page (`/pad`) and its socket, handled by lib/pad_hub.dart.
 - android/app/src/main/kotlin/: native CameraX and asynchronous MediaPipe integration.
+- android/app/src/main/kotlin/MotionSensorBridge.kt: timestamped SensorManager stream for the universal controller WebView. Samples are batched to Flutter, queue-bounded, and stopped on lifecycle/page teardown.
 - assets/display/index.html and shell.js: shared TV connection, waiting screen and game switching. There is no pairing code; the socket only checks same-origin, so use a private Wi-Fi network.
 - assets/display/games/tennis/: Smash Tennis display, physics and game assets. assist.js holds the Family-play planner, swing timing and CPU model (see [Family and Advanced play](FAMILY-TENNIS.md)).
 - assets/display/games/fight/: Little Knights combat and game assets.
@@ -35,6 +37,10 @@ Two-person tracking regularly misses one player for a frame or two, most of all 
 `lib/pad_hub.dart` accepts browser phone controllers (`assets/display/pad.html`) on the display server's `/pad-stream`, one token per player slot; see [Windows desktop](WINDOWS-DESKTOP.md#desktop-experience). The desktop host page merges phone players into the ordinary motion packet (Player 1) and `p2` (Player 2), marked `pad: true`, so the games treat a phone like a tracked player. A `p2` in Smash Tennis packets starts a two-person match (`state.mode = 'versus'`, both players Family when on phones); `tools/tennis_versus_test.mjs` plays one in a browser.
 
 The game selection can carry a `view` (`p2`). Smash Tennis loaded with `view=p2` renders `mirror` snapshots of a match simulated elsewhere, from Player 2's end, and runs no rules itself. `display-core.js` adds the view to the game URL, delivers `mirror` packets to such a page, and passes a game's outgoing snapshots to its host (`onMirror`).
+
+## Universal companion (foundation)
+
+The companion path in `lib/companion/` consumes the same per-player `/pad` QR as a browser, opens that controller page in a restricted WebView, and exposes bridge version 1. The URL keeps the existing PadHub token and adds a certificate pin plus secure listener port; browsers ignore those transport values, while Companion resolves the same path/token to HTTPS before loading. Android uses `SensorManager` directly for native monotonic timestamps and batches events to Flutter. The shared page negotiates capabilities: browser clients retain touch input, while a Companion with a gyroscope can use the experimental Bowling swing controls, which send bounded aim estimates into the existing PadHub and authoritative Windows simulation. Gesture quality has not been validated on a physical phone. See [docs/COMPANION.md](COMPANION.md) for the API, limits, security boundary and remaining integrations.
 
 ## Play-again popup
 
