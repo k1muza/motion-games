@@ -33,6 +33,18 @@ function gyro(timestampNs, x, y = 0, z = 0, queueAgeUs = 0) {
   return {sensor: 'gyroscope', timestampNs, x, y, z, queueAgeUs};
 }
 
+const yawQuaternion = (angle) => ({x: 0, y: Math.sin(angle / 2), z: 0, w: Math.cos(angle / 2)});
+
+/// Turns the phone about its long axis to [angle] over 300 ms, with gyro readings, as a real turn does.
+function turn(recognizer, startNs, angle, from = 0, steps = 30) {
+  for (let i = 1; i <= steps; i++) {
+    const t = startNs + i * 10_000_000;
+    recognizer.addSample(gyro(t, .01, -.02 + (angle - from) / (steps * .01), .005));
+    recognizer.addSample({sensor: 'orientation', timestampNs: t, ...yawQuaternion(from + (angle - from) * i / steps)});
+  }
+  return startNs + steps * 10_000_000;
+}
+
 function swing(recognizer, startNs = 1_000_000_000, speed = 4) {
   assert.equal(recognizer.arm(), true);
   let result = null;
@@ -49,7 +61,7 @@ test('calibrates gyro bias and maps relative orientation to handed aim', () => {
   const recognizer = calibratedRecognizer();
   assert.equal(recognizer.calibrated, true);
   assert.ok(recognizer.noiseRms < .01);
-  recognizer.addSample({sensor: 'orientation', timestampNs: 400_000_000, x: 0, y: Math.sin(.15), z: 0, w: Math.cos(.15)});
+  turn(recognizer, 400_000_000, .3);
   const rightAim = recognizer.aim();
   assert.ok(rightAim.x > .15 && rightAim.x < .3);
   recognizer.setHandedness('left');
@@ -95,3 +107,58 @@ test('stale samples clear a candidate and cannot commit twice without re-arming'
   assert.equal(recognizer.armed, false);
 });
 
+
+test('heading drift while the phone is still does not move the aim', () => {
+  const recognizer = calibratedRecognizer();
+  let t = turn(recognizer, 400_000_000, .2);
+  const aimed = recognizer.aim().x;
+  assert.ok(aimed > .1);
+  // The game rotation vector has no compass: its heading creeps while the gyro reads still.
+  for (let i = 1; i <= 600; i++) {
+    t += 10_000_000;
+    recognizer.addSample(gyro(t, .01, -.02, .005));
+    recognizer.addSample({sensor: 'orientation', timestampNs: t, ...yawQuaternion(.2 + i * .0005)});
+  }
+  assert.ok(Math.abs(recognizer.aim().x - aimed) < .013, `aim drifted to ${recognizer.aim().x}`);
+  // Turning back by the aimed amount centres it: the absorbed drift moved the centre with the sensor.
+  turn(recognizer, t, .3, .5);
+  assert.ok(Math.abs(recognizer.aim().x) < .03, `aim ${recognizer.aim().x}`);
+});
+
+test('a throw keeps the aim from before the swing, not where the swing left the phone', () => {
+  const recognizer = calibratedRecognizer();
+  let t = turn(recognizer, 400_000_000, .15);
+  for (let i = 0; i < 40; i++) {
+    t += 10_000_000;
+    recognizer.addSample(gyro(t, .01, -.02, .005));
+  }
+  const aimed = recognizer.aim().x;
+  assert.equal(recognizer.arm(), true);
+  // The swing twists the phone well off the aim before the throw is recognised.
+  let action = null;
+  for (let i = 1; i <= 12; i++) {
+    t += 10_000_000;
+    recognizer.addSample({sensor: 'orientation', timestampNs: t, ...yawQuaternion(.15 + i * .05)});
+    action = recognizer.addSample(gyro(t, 4, 5, .2)) || action;
+  }
+  for (let i = 0; i < 5 && !action; i++) {
+    t += 10_000_000;
+    action = recognizer.addSample(gyro(t, .01, -.02, .005));
+  }
+  assert.ok(action);
+  assert.ok(Math.abs(action.position - aimed) < .002, `threw from ${action.position}, aimed ${aimed}`);
+  assert.ok(recognizer.aim().x > aimed + .1, 'live aim still follows the phone after the throw');
+});
+
+test('telemetry reports tilt, armed state and swing strength for the on-screen phone', () => {
+  const recognizer = calibratedRecognizer();
+  turn(recognizer, 400_000_000, .2);
+  const still = recognizer.telemetry();
+  assert.ok(Math.abs(still.yaw - .2) < .01);
+  assert.equal(still.armed, 0);
+  recognizer.arm();
+  recognizer.addSample(gyro(800_000_000, 3, 0, 0));
+  const swinging = recognizer.telemetry();
+  assert.equal(swinging.armed, 1);
+  assert.ok(swinging.energy > 1 && swinging.energy <= 3);
+});

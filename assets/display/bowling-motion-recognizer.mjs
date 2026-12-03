@@ -24,8 +24,15 @@ function multiply(a, b) {
   };
 }
 
+const wrap = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle));
+
+// Aim is held inside these bands, so hand tremor and sensor noise do not move a steady aim.
+const AIM_BAND_X = 0.012, AIM_BAND_ANGLE = 0.0015;
+// A throw uses the aim from this long before the swing began, not where the swing left the phone.
+const PRE_SWING_NS = 250e6;
+
 function relativeAngles(reference, current) {
-  if (!reference || !current) return {yaw: 0, pitch: 0};
+  if (!reference || !current) return {yaw: 0, pitch: 0, roll: 0};
   const relative = multiply(
     {x: -reference.x, y: -reference.y, z: -reference.z, w: reference.w},
     current,
@@ -34,6 +41,7 @@ function relativeAngles(reference, current) {
   return {
     yaw: Math.atan2(2 * (w * y + x * z), 1 - 2 * (y * y + z * z)),
     pitch: Math.asin(clamp(2 * (w * x - z * y), -1, 1)),
+    roll: Math.atan2(2 * (w * z + x * y), 1 - 2 * (x * x + z * z)),
   };
 }
 
@@ -54,6 +62,21 @@ export class BowlingMotionRecognizer {
     this._candidateStartNs = null;
     this._candidateSamples = 0;
     this._gesture = null;
+    this.lastSpeed = 0;
+    this._clearAim();
+  }
+
+  _clearAim() {
+    this._drift = {yaw: 0, pitch: 0, roll: 0};
+    this._previousOrientation = null;
+    this._shown = {x: 0, angle: 0};
+    this._aimHistory = [];
+  }
+
+  /// Below this gyro speed (rad/s) the phone counts as still. Orientation changes while still are
+  /// sensor drift: the game rotation vector has no compass, so its heading slowly wanders.
+  _stillSpeed() {
+    return Math.max(0.03, this.noiseRms * 4);
   }
 
   setHandedness(value) {
@@ -68,6 +91,7 @@ export class BowlingMotionRecognizer {
     this._candidateStartNs = null;
     this._candidateSamples = 0;
     this.referenceOrientation = null;
+    this._clearAim();
     this._calibration = {gyro: [], orientations: []};
   }
 
@@ -118,18 +142,45 @@ export class BowlingMotionRecognizer {
     this._candidateSamples = 0;
   }
 
-  aim() {
-    const {yaw, pitch} = relativeAngles(
-      this.referenceOrientation,
-      this.latestOrientation,
-    );
-    const handedness = this.handedness === 'left' ? -1 : 1;
+  /// Orientation relative to the calibrated hold, without the drift gathered while still.
+  tilt() {
+    const r = relativeAngles(this.referenceOrientation, this.latestOrientation);
+    const drift = this._drift;
     return {
-      x: clamp(yaw * handedness * (0.43 / 0.65), -0.43, 0.43),
-      angle: clamp(pitch * 0.11, -0.065, 0.065),
-      power: 0.72,
-      spin: 0,
+      yaw: wrap(r.yaw - drift.yaw),
+      pitch: wrap(r.pitch - drift.pitch),
+      roll: wrap(r.roll - drift.roll),
     };
+  }
+
+  aim() {
+    const {yaw, pitch} = this.tilt();
+    const handedness = this.handedness === 'left' ? -1 : 1;
+    const x = clamp(yaw * handedness * (0.43 / 0.65), -0.43, 0.43);
+    const angle = clamp(pitch * 0.11, -0.065, 0.065);
+    const shown = this._shown;
+    shown.x = clamp(shown.x, x - AIM_BAND_X, x + AIM_BAND_X);
+    shown.angle = clamp(shown.angle, angle - AIM_BAND_ANGLE, angle + AIM_BAND_ANGLE);
+    return {x: shown.x, angle: shown.angle, power: 0.72, spin: 0};
+  }
+
+  /// What the screen draws so players can see detection working: tilt (rad), armed, and swing
+  /// strength where 1 is the swing threshold.
+  telemetry() {
+    return {
+      ...this.tilt(),
+      armed: this.armed ? 1 : 0,
+      energy: this.calibrated ? clamp(this.lastSpeed / this.threshold, 0, 3) : 0,
+    };
+  }
+
+  _aimBefore(timestampNs) {
+    let pick = this._aimHistory[0];
+    for (const entry of this._aimHistory) {
+      if (entry.t > timestampNs) break;
+      pick = entry;
+    }
+    return pick ?? this.aim();
   }
 
   addSample(sample) {
@@ -137,6 +188,14 @@ export class BowlingMotionRecognizer {
     if (sample.sensor === 'orientation') {
       const orientation = normalizeQuaternion(sample);
       if (!orientation) return null;
+      if (this.calibrated && this._previousOrientation &&
+          this.lastSpeed < this._stillSpeed()) {
+        const step = relativeAngles(this._previousOrientation, orientation);
+        this._drift.yaw += step.yaw;
+        this._drift.pitch += step.pitch;
+        this._drift.roll += step.roll;
+      }
+      this._previousOrientation = orientation;
       this.latestOrientation = orientation;
       if (this._calibration) {
         this._calibration.orientations.push(orientation);
@@ -154,6 +213,21 @@ export class BowlingMotionRecognizer {
     if (this._calibration) {
       this._calibration.gyro.push({x: sample.x, y: sample.y, z: sample.z});
       return null;
+    }
+    if (this.calibrated) {
+      this.lastSpeed = Math.hypot(
+        sample.x - this.bias.x,
+        sample.y - this.bias.y,
+        sample.z - this.bias.z,
+      );
+      if (!this._gesture) {
+        const aim = this.aim();
+        this._aimHistory.push({t: sample.timestampNs, x: aim.x, angle: aim.angle});
+        while (this._aimHistory.length > 1 &&
+            this._aimHistory[0].t < sample.timestampNs - 1e9) {
+          this._aimHistory.shift();
+        }
+      }
     }
     if (!this.calibrated || !this.armed) return null;
 
@@ -224,15 +298,12 @@ export class BowlingMotionRecognizer {
       return null;
     }
 
-    const {yaw, pitch} = relativeAngles(
-      this.referenceOrientation,
-      this.latestOrientation,
-    );
     const handedness = this.handedness === 'left' ? -1 : 1;
+    const before = this._aimBefore(gesture.startNs - PRE_SWING_NS);
     const action = {
       direction: Math.sign(gesture.integralX || gesture.peakVector.x),
-      position: clamp(yaw * handedness * (0.43 / 0.65), -0.43, 0.43),
-      angle: clamp(pitch * 0.11, -0.065, 0.065),
+      position: before.x,
+      angle: before.angle,
       power: clamp(0.15 + (gesture.peakSpeed - this.threshold) / 5.5, 0.15, 1),
       spin: clamp(gesture.integralZ * handedness / 1.1, -1, 1),
       peakAngularSpeed: gesture.peakSpeed,

@@ -63,6 +63,9 @@ const keys=[
  {t:1.02,hip:[-.30,.63,.30],ch:[.02,.38,-.20],feet:[[-.40,.055,.12],[-.10,.09,.98]],ball:[.055,1.05,-.49],off:[-.63,.91,.43]},
  {t:1.42,hip:[-.32,.91,.46],ch:[0,.46,-.03],feet:[[-.42,.055,.23],[-.15,.055,.67]],ball:[.04,.89,.32],off:[-.55,.98,.42]}
 ];
+// Left-handed bowlers are the same rig mirrored across the bowler's own origin, which stays on the
+// ball's line, so the ball, release point and physics are unchanged.
+export const handedness={left:false};
 export function releasePath(time,height,input={}){
  const start=.54,end=.75,u=T.MathUtils.clamp((time-start)/(end-start),0,1),h=end-start;
  const speed=4+5*T.MathUtils.clamp(input.power??.65,0,1),angle=input.angle??0;
@@ -90,10 +93,10 @@ function createAthlete(scene,id){
  let height=c.scale,last='',lastBall,pose;
  function animate(x,time,player=0,mode='pose',clock=0,mood=0,input={}){
   const animated=mode!=='pose'&&mode!=='delivery';let t=clock;
-  let key=[x,time,mode,t,mood].join(':');if(key===last)return lastBall;last=key;
+  let key=[x,time,mode,t,mood,handedness.left].join(':');if(key===last)return lastBall;last=key;
   let a=keys[0],b=a;for(let j=1;j<keys.length;j++){b=keys[j];if(time<=b.t)break;a=b;}let u=a===b?0:T.MathUtils.smoothstep(time,a.t,b.t);
   const get=k=>V(...a[k]).lerp(V(...b[k]),u);
-  root.position.set(x,0,0);root.scale.setScalar(height);
+  root.position.set(x,0,0);root.scale.set(handedness.left?-height:height,height,height);
   let hip=get('hip'),ch=get('ch'),off=get('off'),ballPose=get('ball'),feet=[V(...a.feet[0]).lerp(V(...b.feet[0]),u),V(...a.feet[1]).lerp(V(...b.feet[1]),u)];
   let breathe=Math.sin(t*2.3),sway=Math.sin(t*1.45+(id==='jemima'?1:0)),turn=0,smile=.25,focus=0;
   if(mode==='idle'||mode==='preview'){
@@ -136,7 +139,7 @@ function createAthlete(scene,id){
   head.userData.expression?.(clock,smile,focus);
   // Both athletes reach the exact same world-space release point, despite different stature.
   let target=ballPose.clone().multiplyScalar(height);let w=(mode==='delivery'||mode==='pose')&&time>.75?1-T.MathUtils.smoothstep(time,.75,1.02):0;if(time>.75&&time<1.02&&(mode==='delivery'||mode==='pose')){let end=V(...keys[5].ball).multiplyScalar(height);target.copy(V(0,.109,-.22).lerp(end,1-w));}if(mode==='delivery'&&time>=.54&&time<=.75)target.copy(releasePath(time,height,input));let localBall=target.clone().divideScalar(height);
-  if(input.poseOnly){pose={hip:hip.clone(),ch:ch.clone(),feet:feet.map(f=>f.clone()),target:target.clone(),off:off.clone(),height};lastBall=target.applyAxisAngle(V(0,1,0),turn).add(root.position);return lastBall;}
+  if(input.poseOnly){pose={hip:hip.clone(),ch:ch.clone(),feet:feet.map(f=>f.clone()),target:target.clone(),off:off.clone(),height};lastBall=target.clone().setX(handedness.left?-target.x:target.x).applyAxisAngle(V(0,1,0),turn).add(root.position);return lastBall;}
   for(let j=0;j<2;j++){let side=j?1:-1,sh=top.clone().add(V(side*c.shoulder*.91,-.068,0)),hand=j?localBall.clone().add(sh.clone().sub(localBall).normalize().multiplyScalar((mode==='reaction'||mode==='watch')?.012:.102/height)):off,el=bend(sh,hand,V(side,0,.12),.29,.275),arm=arms[j],pts=chain(sh,el,hand);
    arm.shoulder.position.copy(sh.clone().lerp(el,.055));arm.shoulder.quaternion.setFromUnitVectors(V(0,1,0),el.clone().sub(sh).normalize());fitTube(arm.arm,pts,[.052,.061,.060,.052,.047,.045,.048,.045,.040,.034,.028],.94);
    let sleevePts=[sh.clone().lerp(el,-.08),sh.clone().lerp(el,.03),sh.clone().lerp(el,.20),sh.clone().lerp(el,.38),sh.clone().lerp(el,.48)];
@@ -146,7 +149,7 @@ function createAthlete(scene,id){
    fitTube(legs[j].leg,chain(h,k,ank),[.089,.095,.091,.083,.075,.068,.066,.061,.054,.046,.044],.92);
    legs[j].foot.position.copy(f);legs[j].foot.rotation.y=side*.09;
   }
-  pose={hip:hip.clone(),ch:ch.clone(),feet:feet.map(f=>f.clone()),target:target.clone(),off:off.clone(),height};lastBall=target.applyAxisAngle(V(0,1,0),turn).add(root.position);return lastBall;
+  pose={hip:hip.clone(),ch:ch.clone(),feet:feet.map(f=>f.clone()),target:target.clone(),off:off.clone(),height};lastBall=target.clone().setX(handedness.left?-target.x:target.x).applyAxisAngle(V(0,1,0),turn).add(root.position);return lastBall;
  }
  animate(0,0);root.updateMatrixWorld(true);let bounds=new T.Box3().setFromObject(root,true);height*=c.height/(bounds.max.y-bounds.min.y);last='';animate(0,0);return{root,animate,id,height:c.height,get pose(){return pose;},measuredHeight(){root.updateMatrixWorld(true);let b=new T.Box3().setFromObject(root,true);return b.max.y-b.min.y;}};
 }

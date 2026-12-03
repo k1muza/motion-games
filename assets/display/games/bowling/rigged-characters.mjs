@@ -1,7 +1,7 @@
 import * as T from '../../vendor/three/build/three.module.js';
 import {GLTFLoader} from '../../vendor/three/examples/jsm/loaders/GLTFLoader.js';
-import {createBowler as createDriver,CHARACTERS,releasePath} from './characters.mjs';
-export {CHARACTERS};
+import {createBowler as createDriver,CHARACTERS,releasePath,handedness} from './characters.mjs';
+export {CHARACTERS,handedness};
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),Q=()=>new T.Quaternion();
 const loader=new GLTFLoader();
 const models=await Promise.all(Object.keys(CHARACTERS).map(async id=>[id,(await loader.loadAsync('./assets/characters/'+id+'.glb')).scene]));
@@ -18,11 +18,14 @@ function rigAthlete(id,model,driver,scene){
  function two(a,mid,end,target,hint){let p=loc(a),delta=target.clone().sub(p),d0=delta.length(),l1=length(a,mid),l2=length(mid,end),limit=l1+l2-.018,zone=.065,reach=d0>limit-zone?limit-zone+zone*Math.tanh((d0-(limit-zone))/zone):d0,d=Math.max(Math.abs(l1-l2)+.006,reach),dir=delta.normalize();let goal=p.clone().addScaledVector(dir,d),u=hint.clone().addScaledVector(dir,-hint.dot(dir));if(u.lengthSq()<.0001)u=V(0,0,1);u.normalize();let along=(l1*l1-l2*l2+d*d)/(2*d),k=p.clone().addScaledVector(dir,along).addScaledVector(u,Math.sqrt(Math.max(0,l1*l1-along*along)));aim(a,mid,k.clone().sub(p));aim(mid,end,goal.clone().sub(loc(mid)));return loc(end);}
  let last='',lastBall,lastMode='',entryBall=null,entryBones=null,entryRoot=null;
  function animate(x,time,player=0,mode='pose',clock=0,mood=0,input={}){
-  const k=[x,time,mode,clock,mood].join(':');if(k===last)return lastBall;last=k;
+  const k=[x,time,mode,clock,mood,handedness.left].join(':');if(k===last)return lastBall;last=k;
   if(mode==='delivery'&&lastMode!=='delivery'&&time<.15&&lastBall){entryBall=lastBall.clone();entryBones=Object.fromEntries(Object.entries(bones).map(([n,b])=>[n,{p:b.position.clone(),q:b.quaternion.clone()}]));entryRoot=root.position.clone();}
   if(mode!=='delivery'){entryBall=null;entryBones=null;entryRoot=null;}lastMode=mode;
   const oldBall=driver.animate(x,time,player,mode,clock,mood,{...input,poseOnly:true});const p=driver.pose;
   root.position.copy(driver.root.position);root.quaternion.copy(driver.root.quaternion);
+  // The IK below works in world rotations, which a mirrored parent would distort: solve unmirrored,
+  // then mirror the finished pose for left-handers.
+  root.scale.set(1,1,1);
   for(let [n,b] of Object.entries(bones)){let r=rest[n];b.position.copy(r.pos);b.quaternion.copy(r.q);b.scale.copy(r.scale);}
   root.updateMatrixWorld(true);
   const m=CHARACTERS[id].height/1.70,hip=p.hip.clone().multiplyScalar(p.height);
@@ -66,7 +69,7 @@ function rigAthlete(id,model,driver,scene){
    setQ(n,qGrip.slerp(qRelax,fade));
   }
   if(bones.spine_006){let q=tilt.clone().multiply(rest.spine_006.wq);let yaw=mode==='preview'?-.24:mode==='reaction'?.07*Math.sin(clock*2):0;q.premultiply(Q().setFromAxisAngle(V(0,1,0),yaw));setQ('spine_006',q);}
-  root.updateMatrixWorld(true);lastBall=root.localToWorld(ball.clone());
+  root.scale.set(handedness.left?-1:1,1,1);root.updateMatrixWorld(true);lastBall=root.localToWorld(ball.clone());
   if(mode==='delivery'&&time>=.69&&time<=.75)lastBall.copy(oldBall);
   if(mode==='delivery'&&entryBones&&time<.15){let u=T.MathUtils.smoothstep(time,0,.15);for(let [n,b] of Object.entries(bones)){b.position.lerp(entryBones[n].p,1-u);b.quaternion.slerp(entryBones[n].q,1-u);}root.position.lerp(entryRoot,1-u);lastBall.lerp(entryBall,1-u);root.updateMatrixWorld(true);}
   return lastBall;

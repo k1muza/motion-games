@@ -49,6 +49,15 @@ button.key:disabled{opacity:.4}
 #feedback.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
 #feedback[data-kind=great]{color:#fff3a6}#feedback[data-kind=good]{color:#b6ffcf}#feedback[data-kind=early],#feedback[data-kind=late],#feedback[data-kind=miss]{color:#ffb4a6}
 @media (orientation:portrait){#pad.fight{flex-direction:column}}
+/* Touch bowling: the game's own position, aim, power and hook, and a big BOWL button. */
+#pad.bowling{flex-direction:column}
+.bowl-sliders{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.bowl-slider{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:10px 14px;display:flex;flex-direction:column;gap:6px;font-weight:850;font-size:15px}
+.bowl-slider span{display:flex;justify-content:space-between;gap:8px}
+.bowl-slider output{color:var(--accent);font-variant-numeric:tabular-nums}
+.bowl-slider input{width:100%;height:36px;margin:0;accent-color:var(--accent);touch-action:none}
+#bowl{font-size:clamp(30px,10vmin,64px)}
+@media (orientation:landscape){#pad.bowling{flex-direction:row}#pad.bowling .bowl-sliders{flex:1.4;align-content:center}}
 </style>
 </head>
 <body>
@@ -106,6 +115,36 @@ function actionKey(label,hint,action,cls=''){const b=key(label,hint,cls);tap(b,a
 function group(children,col=false){const g=document.createElement('div');g.className='group'+(col?' col':'');g.append(...children);return g}
 
 let layoutFor=null;
+// Touch bowling, for any phone not using motion sensors: the same values as the game's own sliders.
+const touchBowling={x:0,angle:-.009,power:.72,spin:0};let bowlingSendTimer=0,bowlingSentAt=0;
+function sendTouchBowling(){
+ clearTimeout(bowlingSendTimer);const wait=50-(performance.now()-bowlingSentAt);
+ if(wait>0){bowlingSendTimer=setTimeout(sendTouchBowling,wait);return}
+ bowlingSentAt=performance.now();send({type:'bowling',state:{...touchBowling,motion:0,yaw:0,pitch:0,roll:0,armed:0,energy:0}});
+}
+const side=(v,text)=>v===0?'Centre':(v>0?'R ':'L ')+text(Math.abs(v));
+function bowlingSlider(label,name,min,max,step,show){
+ const l=document.createElement('label'),top=document.createElement('span'),out=document.createElement('output'),input=document.createElement('input');
+ l.className='bowl-slider';top.append(label,out);
+ Object.assign(input,{type:'range',min,max,step,value:touchBowling[name]});input.dataset.bowling=name;
+ const update=()=>{touchBowling[name]=Number(input.value);out.textContent=show(touchBowling[name])};
+ input.addEventListener('input',()=>{update();sendTouchBowling()});update();
+ l.append(top,input);return l;
+}
+function bowlingTouch(){
+ const sliders=document.createElement('div');sliders.className='bowl-sliders';
+ sliders.append(
+  bowlingSlider('Position','x',-.43,.43,.01,v=>side(v,a=>Math.round(a*100)+' cm')),
+  bowlingSlider('Aim','angle',-.065,.065,.001,v=>(v*180/Math.PI).toFixed(1)+'°'),
+  bowlingSlider('Power','power',.12,1,.01,v=>Math.round(v*100)+'%'),
+  bowlingSlider('Hook','spin',-1,1,.05,v=>v===0?'None':side(v,a=>Math.round(a*100)+'%')));
+ const bowl=key('BOWL','tap to roll','primary');bowl.id='bowl';
+ bowl.addEventListener('pointerdown',e=>{e.preventDefault();bowl.classList.add('down');vibrate(18);clearTimeout(bowlingSendTimer);
+  send({type:'action',action:'swing',power:touchBowling.power,bowling:{...touchBowling}})});
+ const up=()=>bowl.classList.remove('down');bowl.addEventListener('pointerup',up);bowl.addEventListener('pointercancel',up);
+ sendTouchBowling();
+ return [sliders,bowl];
+}
 const slot=()=>(state.player||1)-1;
 const inUse=()=>!Array.isArray(state.inUse)||state.inUse[slot()]!==false;
 const nativeMotionAvailable=()=>capabilities.native===true&&!!capabilities.sensors?.gyroscope;
@@ -140,6 +179,10 @@ function layout(){
  if(game==='tennis'){
   const b=actionKey('SWING','Tap when the ring closes on the ball','swing','primary');b.id='swing';pad.append(b);return;
  }
+ // Bowling has its own controls. (Without this it fell through to the Little Knights buttons
+ // whenever motion sensors were not driving it: a browser phone, Touch mode, or before the
+ // Companion reported its sensors.)
+ if(game==='bowling'){pad.className='bowling';pad.append(...bowlingTouch());updateMotionControls();return}
  if(!game)return;
  // Player 1 starts on the left facing right, Player 2 on the right facing left, so the arrows match the screen.
  const p1=player===1;
@@ -157,7 +200,8 @@ function layout(){
 function sendBowlingAim(now=performance.now()){
  if(!motionActive||!canUseMotion()||now-lastAimAt<48)return;
  lastAimAt=now;const aim=bowlingMotion.aim();
- send({type:'bowling',state:aim});
+ // Tilt, armed state and swing strength let the game draw the phone, so players can see detection.
+ send({type:'bowling',state:{...aim,...bowlingMotion.telemetry(),motion:bowlingMotion.calibrated?1:0}});
 }
 function onMotionSample(sample){
  if(!motionActive)return;
@@ -209,7 +253,7 @@ async function startMotion(){
 }
 async function stopMotion(message='Motion controls stopped.'){
  motionGeneration++;clearTimeout(calibrationTimer);calibrating=false;motionStarting=false;motionActive=false;bowlingMotion.disarm();
- send({type:'bowling',state:{x:0,angle:0,power:.72,spin:0}});
+ send({type:'bowling',state:{x:0,angle:0,power:.72,spin:0,motion:0,yaw:0,pitch:0,roll:0,armed:0,energy:0}});
  await Promise.allSettled([Controller.motion.stop(),Controller.screen.setKeepAwake(false)]);
  setMotionStatus(message);updateMotionControls();
 }
@@ -272,7 +316,7 @@ const root=document.documentElement;
 if(!(root.requestFullscreen||root.webkitRequestFullscreen))$('full').hidden=true;
 $('full').onclick=()=>{const full=document.fullscreenElement||document.webkitFullscreenElement;if(full)(document.exitFullscreen||document.webkitExitFullscreen).call(document);else{const r=(root.requestFullscreen||root.webkitRequestFullscreen).call(root);r?.then?.(()=>screen.orientation?.lock?.(state.game==='tennis'?'portrait':'landscape').catch(()=>{})).catch?.(()=>{})}};
 Controller.getCapabilities().then(value=>{capabilities=value||{native:false,sensors:{}};if(capabilities.native&&capabilities.sensors?.gyroscope)motionView=true;render()}).catch(()=>{capabilities={native:false,sensors:{}};render()});
-function cleanup(){clearTimeout(retry);clearTimeout(calibrationTimer);motionGeneration++;bowlingMotion.disarm();removeMotionSamples();send({type:'bowling',state:{x:0,angle:0,power:.72,spin:0}});if(capabilities.native){void Controller.motion.stop().catch(()=>{});void Controller.screen.setKeepAwake(false).catch(()=>{})}try{socket?.close()}catch{}}
+function cleanup(){clearTimeout(retry);clearTimeout(calibrationTimer);motionGeneration++;bowlingMotion.disarm();removeMotionSamples();send({type:'bowling',state:{x:0,angle:0,power:.72,spin:0,motion:0,yaw:0,pitch:0,roll:0,armed:0,energy:0}});if(capabilities.native){void Controller.motion.stop().catch(()=>{});void Controller.screen.setKeepAwake(false).catch(()=>{})}try{socket?.close()}catch{}}
 addEventListener('pagehide',cleanup,{once:true});addEventListener('beforeunload',cleanup,{once:true});
 if(!token){$('note').textContent='This link is missing its player code. Scan the QR code on the computer again.'}else{render();connect()}
 </script>

@@ -141,7 +141,7 @@ let gameHasDepth = false;
 // player is "tracked" while their phone is connected; Player 2's presence (`p2`) replaces the CPU.
 let pose1 = {tracked: false, calibrated: false, x: 0};
 let padPlayers = [false, false];
-const defaultBowling = () => ({x: 0, angle: 0, power: .72, spin: 0});
+const defaultBowling = () => ({x: 0, angle: 0, power: .72, spin: 0, motion: 0, yaw: 0, pitch: 0, roll: 0, armed: 0, energy: 0});
 const padState = [0, 1].map(() => ({connected: false, move: 'neutral', guard: false, bowling: defaultBowling()}));
 function padPacket(i, shot) {
   const s = padState[i];
@@ -168,6 +168,13 @@ function onPad(m) {
       angle: clamp(m.bowling.angle, -.065, .065, s.bowling.angle),
       power: clamp(m.bowling.power, .12, 1, s.bowling.power),
       spin: clamp(m.bowling.spin, -1, 1, s.bowling.spin),
+      // What the phone's motion sensors read, drawn by the game as a small phone.
+      motion: clamp(m.bowling.motion, 0, 1, s.bowling.motion),
+      yaw: clamp(m.bowling.yaw, -Math.PI, Math.PI, s.bowling.yaw),
+      pitch: clamp(m.bowling.pitch, -Math.PI, Math.PI, s.bowling.pitch),
+      roll: clamp(m.bowling.roll, -Math.PI, Math.PI, s.bowling.roll),
+      armed: clamp(m.bowling.armed, 0, 1, s.bowling.armed),
+      energy: clamp(m.bowling.energy, 0, 3, s.bowling.energy),
     };
   }
   if (!game || view !== 'play' || !padPlayers[i]) return;

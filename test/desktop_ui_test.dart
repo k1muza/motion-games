@@ -118,7 +118,8 @@ void main() {
       ..bowlingPlayers = 3
       ..bowlingMode = 'pro'
       ..bowlingFrames = 10
-      ..bowlingCharacter = 'jemima');
+      ..bowlingCharacter = 'jemima'
+      ..rightHand = false);
     await tester.pump();
     expect(tester.takeException(), isNull);
     await tester.tap(find.text('Play'));
@@ -131,6 +132,7 @@ void main() {
       'frames': 10,
       'modes': ['pro', 'pro', 'pro'],
       'characters': ['jemima', 'muku', 'jemima'],
+      'hand': 'left',
     });
     expect((play['settings'] as Map)['game'], 'bowling');
     expect(platform.posted.any((m) => m['type'] == 'camera' && m['action'] == 'start'), true);

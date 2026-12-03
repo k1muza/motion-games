@@ -502,6 +502,8 @@ class DesktopController extends ChangeNotifier {
         for (var i = 0; i < settings.bowlingPlayers; i++)
           DesktopSettings.bowlingCharacters[(DesktopSettings.bowlingCharacters.indexOf(settings.bowlingCharacter) + i) % 2],
       ],
+      // The bowlers on screen throw with the same hand the camera watches.
+      'hand': settings.rightHand ? 'right' : 'left',
     },
     _ => const {},
   };
