@@ -105,7 +105,7 @@ void main() {
     c.dispose();
   });
 
-  for (final game in ['tennis', 'fight', 'brawl']) {
+  for (final game in ['tennis', 'fight', 'bowling']) {
     testWidgets('touch controller lays out in landscape and sends actions ($game)', (tester) async {
       tester.view.physicalSize = const Size(2340, 1080);
       tester.view.devicePixelRatio = 3;
@@ -115,17 +115,18 @@ void main() {
       c.enterTouch();
       await tester.pumpWidget(MaterialApp(home: TouchPage(c: c)));
       await tester.pump();
-      final label = game == 'tennis' ? 'SWING' : game == 'brawl' ? 'PUNCH' : 'ATTACK';
+      final label = game == 'tennis' ? 'SWING' : game == 'bowling' ? 'BOWL' : 'ATTACK';
       await tester.tap(find.text(label));
       await tester.pump();
       expect(c.swings, 1);
-      if (game == 'brawl') {
-        for (final action in ['UPPER','KICK','DODGE']) {
-          await tester.tap(find.text(action));
-          await tester.pump();
-        }
-        expect(c.swings, 4);
+      if (game == 'bowling') {
+        expect(find.text('Aim'), findsOneWidget);
+        expect(find.text('Hook'), findsOneWidget);
         expect(tester.takeException(), isNull);
+        c.leaveTouch();
+        await tester.pumpWidget(const SizedBox());
+        c.dispose();
+        return;
       }
       if (game == 'tennis') {
         // Family play (default) moves the player automatically, so there is no movement pad.

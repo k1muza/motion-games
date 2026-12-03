@@ -1,7 +1,7 @@
 import {createGameAudio} from './audio.js';
 import {createScreenWakeLock} from './wake-lock.js';
 const $=id=>document.getElementById(id),frame=$('game');
-const routes={tennis:'/games/tennis/index.html',fight:'/games/fight/index.html',brawl:'/games/brawl/index.html'},names={tennis:'Smash Tennis',fight:'Little Knights',brawl:'KayKit Brawl'};
+const routes={tennis:'/games/tennis/index.html',fight:'/games/fight/index.html',bowling:'/games/bowling/index.html'},names={tennis:'Smash Tennis',fight:'Little Knights',bowling:'Sunset Strike'};
 const idle=()=>({type:'motion',tracked:false,calibrated:false,x:0,guard:false});
 let socket=null,selected=null,ready=false,revision=-1,latest=idle(),last=0,retry=0,toast=0,rtt=null,hostSession=null,linked=false;
 const castTransport=window.motionTransport;

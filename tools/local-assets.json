@@ -319,5 +319,19 @@
     "sha256": "3a51ec2c83735907acecb15824b898c45ded552db0f25ef74db067a3ff85db3d",
     "distribution": "local game runtime; see KayKit licence and audio credits",
     "source_path": "kaykit-brawl/assets/portraits/Rogue_Hooded.jpg"
+  },
+  {
+    "path": "assets/display/games/bowling/assets/characters/muku.glb",
+    "legacy_path": "assets/display/games/bowling/assets/characters/muku.glb",
+    "sha256": "484931d454614b046f943ed8d815639056076ea8d5d95285826eea6ef94e9210",
+    "distribution": "restricted development; confirm original Body Mechanics Rigs asset licence before public redistribution",
+    "source_path": "arcade-bowling/web/assets/characters/muku.glb"
+  },
+  {
+    "path": "assets/display/games/bowling/assets/characters/jemima.glb",
+    "legacy_path": "assets/display/games/bowling/assets/characters/jemima.glb",
+    "sha256": "c8a8d0bc82db1a0387a1a088eb570f155848019e8c2a579538387b16a31c0700",
+    "distribution": "restricted development; confirm original Body Mechanics Rigs asset licence before public redistribution",
+    "source_path": "arcade-bowling/web/assets/characters/jemima.glb"
   }
 ]
