@@ -48,10 +48,10 @@ function turn(recognizer, startNs, angle, from = 0, steps = 30) {
 function swing(recognizer, startNs = 1_000_000_000, speed = 4) {
   assert.equal(recognizer.arm(), true);
   let result = null;
-  for (let i = 0; i < 11; i++) {
+  for (let i = 0; i < 30; i++) {
     result = recognizer.addSample(gyro(startNs + i * 10_000_000, speed, .3, .2)) || result;
   }
-  for (let i = 11; i < 15; i++) {
+  for (let i = 30; i < 55; i++) {
     result = recognizer.addSample(gyro(startNs + i * 10_000_000, .01, -.02, .005)) || result;
   }
   return result;
@@ -125,6 +125,125 @@ test('heading drift while the phone is still does not move the aim', () => {
   assert.ok(Math.abs(recognizer.aim().x) < .03, `aim ${recognizer.aim().x}`);
 });
 
+test('locking freezes position and direction; the swing only sets power', () => {
+  const recognizer = calibratedRecognizer();
+  let t = turn(recognizer, 400_000_000, .15);
+  for (let i = 0; i < 40; i++) {
+    t += 10_000_000;
+    recognizer.addSample(gyro(t, .01, -.02, .005));
+  }
+  const aimed = recognizer.aim();
+  assert.equal(recognizer.arm(), true);
+  assert.deepEqual(recognizer.locked, {x: aimed.x, angle: aimed.angle});
+  // Turning the phone after locking (getting ready to swing) does not move the aim.
+  t = turn(recognizer, t, .5, .15);
+  assert.equal(recognizer.aim().x, aimed.x);
+  // The swing twists the phone further; the throw still leaves from the locked aim.
+  let action = null;
+  for (let i = 1; i <= 20; i++) {
+    t += 10_000_000;
+    recognizer.addSample({sensor: 'orientation', timestampNs: t, ...yawQuaternion(.5 + i * .05)});
+    action = recognizer.addSample(gyro(t, 4, 5, .2)) || action;
+  }
+  for (let i = 0; i < 25 && !action; i++) {
+    t += 10_000_000;
+    action = recognizer.addSample(gyro(t, .01, -.02, .005));
+  }
+  assert.ok(action);
+  assert.equal(action.position, aimed.x);
+  assert.equal(action.angle, aimed.angle);
+  assert.ok(action.power > .15);
+  assert.equal(recognizer.lastDisarmReason, 'thrown');
+  assert.equal(recognizer.locked, null);
+  assert.ok(recognizer.aim().x > aimed.x + .1, 'aim is live again after the throw');
+});
+
+test('the jolt of tapping Lock is not part of the locked aim', () => {
+  const recognizer = calibratedRecognizer();
+  let t = turn(recognizer, 400_000_000, .1);
+  for (let i = 0; i < 40; i++) {
+    t += 10_000_000;
+    recognizer.addSample(gyro(t, .01, -.02, .005));
+  }
+  const steady = recognizer.aim().x;
+  // A thumb tap knocks the phone sideways in the last 50 ms before the lock.
+  turn(recognizer, t, .3, .1, 5);
+  assert.ok(recognizer.aim().x > steady + .05);
+  recognizer.arm();
+  assert.equal(recognizer.locked.x, steady);
+});
+
+test('only a throw or a tap unlocks the aim: not waiting, not moving about', () => {
+  const recognizer = calibratedRecognizer();
+  let t = turn(recognizer, 400_000_000, .1);
+  recognizer.arm();
+  recognizer.disarm('cancel');
+  assert.equal(recognizer.lastDisarmReason, 'cancel');
+  assert.equal(recognizer.locked, null);
+
+  recognizer.arm();
+  const locked = recognizer.locked;
+  // A long wait while locked.
+  for (let i = 0; i < 3000; i++) {
+    t += 10_000_000;
+    assert.equal(recognizer.addSample(gyro(t, .01, -.02, .005)), null);
+  }
+  // Walking about with the phone for over 2.5 s: not a swing, and still locked.
+  for (let i = 0; i < 300; i++) {
+    t += 10_000_000;
+    assert.equal(recognizer.addSample(gyro(t, 3 * Math.sin(i / 9), 1.5, 0)), null);
+  }
+  assert.equal(recognizer.armed, true);
+  assert.equal(recognizer.lastRejection, 'long');
+  assert.deepEqual(recognizer.locked, locked);
+});
+
+function play(recognizer, t, samples) {
+  let action = null;
+  for (const [x, y = 0, z = 0] of samples) {
+    t += 10_000_000;
+    action = recognizer.addSample(gyro(t, x, y, z)) || action;
+  }
+  return {action, t};
+}
+const repeat = (n, sample) => Array.from({length: n}, () => sample);
+const settle = repeat(25, [.01, -.02, .005]);
+
+test('small movements are not throws: a wrist twitch, a jiggle, a slow turn', () => {
+  const recognizer = calibratedRecognizer();
+  assert.equal(recognizer.arm(), true);
+  // A quick 17 degree wrist twitch at 3 rad/s.
+  let r = play(recognizer, 1e9, [...repeat(10, [3, 0, 0]), ...settle]);
+  assert.equal(r.action, null);
+  assert.equal(recognizer.lastRejection, 'small');
+  // Jiggling back and forth fast for a second: lots of movement, almost no net arc.
+  const jiggle = [];
+  for (let i = 0; i < 100; i++) jiggle.push([Math.floor(i / 6) % 2 ? -3.5 : 3.5, 0, 0]);
+  r = play(recognizer, r.t, [...jiggle, ...settle]);
+  assert.equal(r.action, null);
+  assert.equal(recognizer.lastRejection, 'small');
+  // A slow, wide turn (1.5 rad over a second): a big arc, but not swing speed.
+  r = play(recognizer, r.t, [...repeat(100, [1.5, 0, 0]), ...settle]);
+  assert.equal(r.action, null);
+  assert.equal(recognizer.lastRejection, 'gentle');
+  assert.equal(recognizer.armed, true);
+  assert.equal(recognizer.rejections, 3);
+});
+
+test('a pendulum swing with a pause at the top of the backswing is one throw', () => {
+  const recognizer = calibratedRecognizer();
+  assert.equal(recognizer.arm(), true);
+  const backswing = repeat(25, [3.5, 0, 0]);      // ~0.9 rad back
+  const pause = repeat(8, [.01, -.02, .005]);     // 80 ms at the top
+  const forward = repeat(40, [-5, 0, 0]);         // ~2 rad forward
+  const {action, t} = play(recognizer, 1e9, [...backswing, ...pause, ...forward, ...settle]);
+  assert.ok(action, 'the swing threw');
+  assert.ok(action.power > .5, `power ${action.power}`);
+  assert.equal(recognizer.armed, false);
+  // Settling afterwards does not throw again.
+  assert.equal(play(recognizer, t, settle).action, null);
+});
+
 test('a throw keeps the aim from before the swing, not where the swing left the phone', () => {
   const recognizer = calibratedRecognizer();
   let t = turn(recognizer, 400_000_000, .15);
@@ -136,12 +255,12 @@ test('a throw keeps the aim from before the swing, not where the swing left the 
   assert.equal(recognizer.arm(), true);
   // The swing twists the phone well off the aim before the throw is recognised.
   let action = null;
-  for (let i = 1; i <= 12; i++) {
+  for (let i = 1; i <= 20; i++) {
     t += 10_000_000;
     recognizer.addSample({sensor: 'orientation', timestampNs: t, ...yawQuaternion(.15 + i * .05)});
     action = recognizer.addSample(gyro(t, 4, 5, .2)) || action;
   }
-  for (let i = 0; i < 5 && !action; i++) {
+  for (let i = 0; i < 25 && !action; i++) {
     t += 10_000_000;
     action = recognizer.addSample(gyro(t, .01, -.02, .005));
   }

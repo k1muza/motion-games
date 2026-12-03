@@ -69,11 +69,11 @@ button.key:disabled{opacity:.4}
 </header>
 <div id="note">Connecting to the computer…</div>
 <section id="motionPanel" hidden>
-  <div class="motion-card">Hold the phone securely in your bowling hand. Calibrate while still, then arm one throw at a time.<div class="motion-safe">Keep hold of the phone. Never release or throw it.</div></div>
+  <div class="motion-card">Hold the phone securely in your bowling hand. Calibrate while still. Turn and tilt to aim, then lock your aim: the swing only sets the power.<div class="motion-safe">Keep hold of the phone. Never release or throw it.</div></div>
   <div class="motion-controls">
     <button id="motionStart" class="primary" type="button">Start motion controls</button>
     <button id="motionCalibrate" type="button" disabled>Calibrate still hold</button>
-    <button id="motionArm" type="button" disabled>Arm next throw</button>
+    <button id="motionArm" type="button" disabled>Lock aim</button>
     <button id="motionHand" type="button">Right hand</button>
     <div id="motionStatus" aria-live="polite">Motion is available in the Companion app.</div>
   </div>
@@ -87,6 +87,11 @@ const $=id=>document.getElementById(id);
 const token=new URLSearchParams(location.search).get('k')||'';
 let socket=null,retry=0,linked=false,state={},rtt=null;
 let capabilities={native:false,sensors:{}},motionView=false,motionActive=false,motionStarting=false,calibrating=false,calibrationTimer=0,motionGeneration=0,gyroSamples=0,lastAimAt=0;
+// The last throw's outcome stays on screen until the next lock (refreshing the controls would hide it).
+let motionNote='';
+// Why the last movement while locked was not a throw (shown until the next lock).
+let swingHint='',rejectionsSeen=0;
+const SWING_HINTS={small:'Too small for a throw. Swing your whole arm.',gentle:'A little faster! Swing your whole arm.',long:'Keep it to one smooth swing.'};
 const bowlingMotion=new BowlingMotionRecognizer();
 const held={move:new Map(),guard:new Set()};
 function send(m){if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify(m))}
@@ -158,13 +163,14 @@ function updateMotionControls(){
  $('motionStart').textContent=motionActive||motionStarting?'Stop motion controls':'Start motion controls';
  $('motionStart').disabled=motionStarting?!linked:!motionActive&&!linked;
  $('motionCalibrate').disabled=!motionActive||calibrating;
- $('motionArm').disabled=!motionActive||!state.playing||!bowlingMotion.calibrated||bowlingMotion.armed||!linked;
+ $('motionArm').disabled=!motionActive||!state.playing||!bowlingMotion.calibrated||!linked;
+ $('motionArm').textContent=bowlingMotion.armed?'Unlock aim':'Lock aim';
  $('motionHand').textContent=bowlingMotion.handedness==='right'?'Right hand':'Left hand';
  if(!linked)setMotionStatus('Reconnecting. Motion input is paused.');
  else if(!motionActive&&!bowlingMotion.calibrated)setMotionStatus('Start motion controls, then hold still to calibrate.');
  else if(calibrating)setMotionStatus('Hold the phone still in your bowling hand…');
- else if(motionActive&&bowlingMotion.armed)setMotionStatus('ARMED · make one smooth swing and keep hold of the phone.');
- else if(motionActive&&bowlingMotion.calibrated)setMotionStatus('Calibrated · arm one throw when ready.');
+ else if(motionActive&&bowlingMotion.armed)setMotionStatus('AIM LOCKED · '+(swingHint||'make one smooth swing and keep hold of the phone.'));
+ else if(motionActive&&bowlingMotion.calibrated)setMotionStatus(motionNote||'Turn and tilt to aim, then lock your aim.');
 }
 function setMotionStatus(message){$('motionStatus').textContent=message}
 function layout(){
@@ -209,27 +215,28 @@ function onMotionSample(sample){
  const wasArmed=bowlingMotion.armed,action=bowlingMotion.addSample(sample);
  if(calibrating)return;
  sendBowlingAim();
+ if(bowlingMotion.rejections!==rejectionsSeen){rejectionsSeen=bowlingMotion.rejections;if(bowlingMotion.armed){swingHint=SWING_HINTS[bowlingMotion.lastRejection]||'';updateMotionControls()}}
  if(action){
   const bowling={x:action.position,angle:action.angle,power:action.power,spin:action.spin};
   send({type:'action',action:'swing',power:action.power,bowling});
-  setMotionStatus('Throw sent · power '+Math.round(action.power*100)+'%. Arm again when ready.');
+  motionNote='Throw sent · power '+Math.round(action.power*100)+'%. Aim and lock again when ready.';
   void Controller.haptics.trigger('success').catch(()=>{});
   updateMotionControls();
  }else if(wasArmed&&!bowlingMotion.armed){
-  setMotionStatus('No clear swing detected. Arm again and try one smooth motion.');
+  motionNote='Aim unlocked. Aim again, then lock.';
   updateMotionControls();
  }
 }
 const removeMotionSamples=Controller.motion.onSample(onMotionSample);
 function finishMotionCalibration(){
  clearTimeout(calibrationTimer);calibrating=false;
- if(bowlingMotion.finishCalibration())setMotionStatus('Calibration complete. Arm one throw when ready.');
+ if(bowlingMotion.finishCalibration())setMotionStatus('Calibration complete. Turn and tilt to aim, then lock your aim.');
  else setMotionStatus('Calibration was too noisy. Hold still and try again.');
  updateMotionControls();
 }
 function calibrateMotion(){
  if(!motionActive)return;
- bowlingMotion.beginCalibration();calibrating=true;gyroSamples=0;
+ bowlingMotion.beginCalibration();calibrating=true;gyroSamples=0;motionNote='';
  setMotionStatus('Hold the phone still in your bowling hand…');updateMotionControls();
  clearTimeout(calibrationTimer);calibrationTimer=setTimeout(()=>{
   if(gyroSamples<20){bowlingMotion.finishCalibration();calibrating=false;setMotionStatus('Not enough gyro samples arrived. Restart motion and try again.');updateMotionControls();return;}
@@ -265,7 +272,12 @@ function toggleMotionMode(){
 $('motionMode').addEventListener('click',toggleMotionMode);
 $('motionStart').addEventListener('click',()=>motionActive||motionStarting?void stopMotion():void startMotion());
 $('motionCalibrate').addEventListener('click',calibrateMotion);
-$('motionArm').addEventListener('click',()=>{if(bowlingMotion.arm()){setMotionStatus('Armed for one throw. Keep hold of the phone.');void Controller.haptics.trigger('light').catch(()=>{});updateMotionControls();}});
+// Locking freezes position and direction (from just before the tap); a second tap unlocks to re-aim.
+$('motionArm').addEventListener('click',()=>{
+ if(bowlingMotion.armed){bowlingMotion.disarm('cancel');motionNote='Aim unlocked. Aim again, then lock.';}
+ else if(bowlingMotion.arm()){motionNote='';swingHint='';void Controller.haptics.trigger('light').catch(()=>{});}
+ lastAimAt=0;sendBowlingAim();updateMotionControls();
+});
 $('motionHand').addEventListener('click',()=>{bowlingMotion.setHandedness(bowlingMotion.handedness==='right'?'left':'right');updateMotionControls()});
 
 // ------------------------------------------------------------ status
