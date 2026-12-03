@@ -61,7 +61,7 @@ class _TouchPageState extends State<TouchPage> {
                   ),
                   const SizedBox(height: 14),
                   Expanded(
-                    child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    child: game.id == 'bowling' ? _BowlingControls(c:c) : Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       // Family play moves the player automatically, so the pad would only distract.
                       if (!c.assisted) ...[
                         Expanded(flex: 3, child: _MovePad(key: ValueKey(game.id), game: game, onMove: c.setTouchPosition)),
@@ -237,14 +237,6 @@ class _Actions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (context, cons) {
-      if (game.id == 'brawl') {
-        final size = (cons.maxHeight * .34).clamp(58.0, 100.0).toDouble();
-        return Center(child: Wrap(alignment:WrapAlignment.center,spacing:10,runSpacing:8,children:[
-          for(final move in const [('PUNCH','punchA'),('UPPER','punchB'),('KICK','kick'),('DODGE','dodge')])
-            _ActionButton(size:size,label:move.$1,icon:Icons.flash_on,colors:game.colors,onDown:()=>c.touchAction(stroke:move.$2)),
-          _ActionButton(size:size,label:'GUARD',icon:Icons.shield_rounded,colors:const [Color(0xff60a5fa),Color(0xff1e40af)],onDown:()=>c.setTouchGuard(true),onUp:()=>c.setTouchGuard(false)),
-        ]));
-      }
       if (!game.hasGuard) {
         final size = (cons.maxHeight * .8).clamp(120.0, 230.0).toDouble();
         return Center(
@@ -321,5 +313,20 @@ class _ActionButtonState extends State<_ActionButton> {
         ),
       ),
     );
+  }
+}
+
+class _BowlingControls extends StatelessWidget {
+  final AppController c;
+  const _BowlingControls({required this.c});
+  @override
+  Widget build(BuildContext context) {
+    Widget slider(String label,double v,double min,double max,ValueChanged<double> change) => Row(children:[SizedBox(width:84,child:Text(label)),Expanded(child:Slider(value:v.clamp(min,max).toDouble(),min:min,max:max,onChanged:change)),SizedBox(width:50,child:Text(label=='Aim'?'${(v*57.2958).toStringAsFixed(1)}°':'${(v*100).round()}'))]);
+    return Row(children:[Expanded(flex:3,child:SingleChildScrollView(child:Column(children:[
+      slider('Position',c.touchX,-.43,.43,(v)=>c.setTouchPosition(v,0)),
+      slider('Aim',c.bowlingAim,-.065,.065,(v)=>c.setBowlingAim(angle:v)),
+      slider('Power',c.bowlingPower,0,1,(v)=>c.setBowlingAim(power:v)),
+      slider('Hook',c.bowlingHook,-1,1,(v)=>c.setBowlingAim(hook:v)),
+    ]))),const SizedBox(width:16),Expanded(flex:2,child:Center(child:_ActionButton(size:145,label:'BOWL',icon:Icons.sports_baseball,colors:c.game.colors,onDown:c.touchAction)))]);
   }
 }

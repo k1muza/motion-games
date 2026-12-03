@@ -1,9 +1,9 @@
 // Original offline soundtrack and event-driven audio. One context per display.
 import {createTennisDirector,TENNIS_DIRECTIONS} from './tennis-audio.js';
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),hz=n=>440*2**((n-69)/12);
-const durations={'tennis.hit':.14,'tennis.bounce':.12,'tennis.net':.18,'tennis.whoosh':.18,'tennis.miss':.23,'tennis.point':.48,'tennis.great':.4,'tennis.win':1.45,'fight.swing':.26,'fight.hit':.3,'fight.block':.55,'fight.dodge':.24,'fight.count':.15,'fight.go':.48,'fight.round':.85,'fight.win':1.6,'fight.draw':.55,'ui.select':.13,'music.hat':.06};
+const durations={'tennis.hit':.14,'tennis.bounce':.12,'tennis.net':.18,'tennis.whoosh':.18,'tennis.miss':.23,'tennis.point':.48,'tennis.great':.4,'tennis.win':1.45,'fight.swing':.26,'fight.hit':.3,'fight.block':.55,'fight.dodge':.24,'fight.count':.15,'fight.go':.48,'fight.round':.85,'fight.win':1.6,'fight.draw':.55,'bowling.pin':.22,'bowling.gutter':.35,'bowling.strike':1.1,'bowling.spare':.7,'bowling.turkey':1.4,'bowling.normal':.32,'ui.select':.13,'music.hat':.06};
 export const effectNames=Object.freeze(Object.keys(durations));
-const tunes={'tennis.miss':[57,52],'tennis.point':[72,76,79],'tennis.great':[76,81,84],'tennis.win':[67,72,76,79,84,79,84],'fight.go':[55,67,74],'fight.round':[60,67,72,76],'fight.win':[55,60,64,67,72,76,79,84],'fight.draw':[62,65,60],'ui.select':[76]};
+const tunes={'tennis.miss':[57,52],'tennis.point':[72,76,79],'tennis.great':[76,81,84],'tennis.win':[67,72,76,79,84,79,84],'fight.go':[55,67,74],'fight.round':[60,67,72,76],'fight.win':[55,60,64,67,72,76,79,84],'fight.draw':[62,65,60],'bowling.gutter':[48,43],'bowling.strike':[60,64,67,72,76],'bowling.spare':[64,67,72],'bowling.turkey':[60,64,67,72,76,79,84],'bowling.normal':[67,72],'ui.select':[76]};
 // Layer short noise transients, damped resonances and pitched cues, not just beeps.
 export function renderEffect(name,rate=24000,variant=0){
  const d=durations[name];if(!d||!effectNames.includes(name))return null;
@@ -27,6 +27,7 @@ export function renderEffect(name,rate=24000,variant=0){
    case 'tennis.whoosh':
     phase+=2*Math.PI*(850*(1-x)+120*x)/rate;
     v=(.52*high+.55*low+.09*Math.sin(phase))*Math.sin(Math.PI*x)**1.7;break;
+   case 'bowling.pin':v=.45*ring(330,.035)+.25*ring(630,.04)+.5*edge*Math.exp(-t/.033);break;
    // Mid-range crunch and knock rather than sub-bass only, which TV speakers barely reproduce.
    case 'fight.hit':v=.30*ring(118,.07)+.24*ring(236,.045)+.16*ring(610,.03)+.30*band(1500-900*Math.min(1,t/.06),.6)*Math.exp(-t/.035)+.24*edge*Math.exp(-t/.008);break;
    case 'music.hat':v=.42*high*Math.exp(-t/.011);break;
@@ -40,6 +41,7 @@ export function renderEffect(name,rate=24000,variant=0){
 }
 // Original musical phrases, not adaptations of existing songs.
 const songs={
+ bowling:{bpm:116,roots:[48,53,45,55],chords:[[60,64,67],[60,65,69],[57,60,64],[59,62,67]],lead:[[72,0,76,79,0,76,74,0],[77,0,81,79,77,0,76,0],[69,72,0,76,79,76,0,72],[74,79,0,83,81,79,74,0]]},
  home:{bpm:104,roots:[48,45,41,43],chords:[[60,64,67],[57,60,64],[57,60,65],[59,62,67]],lead:[[72,76,79,76,74,76,79,0],[69,72,76,72,71,72,76,0],[69,72,77,76,72,69,72,0],[71,74,79,74,72,71,67,0]]},
  tennis:{bpm:118,roots:[48,50,45,43,48,50,41,43],chords:[[60,64,67],[62,65,69],[57,60,64],[59,62,67],[60,64,67],[62,65,69],[57,60,65],[59,62,67]],lead:[[76,79,81,0,79,76,74,76],[77,81,84,81,79,77,74,0],[76,72,69,72,76,79,76,0],[74,79,83,79,74,72,71,0],[76,79,84,83,81,79,76,0],[77,81,86,84,81,79,77,0],[77,76,72,69,72,76,77,0],[79,74,71,74,79,76,74,0]]},
  fight:{bpm:126,roots:[45,41,48,43,45,41,43,40],chords:[[57,60,64],[57,60,65],[60,64,67],[55,59,62],[57,60,64],[57,60,65],[55,59,62],[56,59,64]],lead:[[69,0,72,74,76,0,74,72],[69,72,77,0,76,74,72,0],[72,0,76,79,76,0,74,72],[71,74,79,0,77,74,71,0],[69,72,76,81,79,76,74,72],[77,0,76,74,72,0,69,72],[71,74,79,77,74,71,67,0],[68,71,76,0,74,71,68,0]]}

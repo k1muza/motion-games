@@ -72,11 +72,12 @@ const games = <GameInfo>[
     hasGuard: true,
   ),
   GameInfo(
-    id: 'brawl', title: 'KayKit Brawl', tagline: 'Unarmed arena battles',
-    motionHint: 'Side-step to move. Make a small arm swing to punch; raise your free hand near your chest to guard.',
-    touchHint: 'Slide to move · punch, uppercut, kick, dodge or hold GUARD',
-    actionLabel: 'PUNCH', icon: Icons.sports_mma, actionIcon: Icons.flash_on,
-    colors: [Color(0xffeab15e), Color(0xff0e7490)], minX: -.5, maxX: 1.15, hasGuard: true,
+    id: 'bowling', title: 'Sunset Strike', tagline: 'Family arcade bowling',
+    motionHint: 'Side-step to position your bowler. Swing your arm gently to bowl. Camera swing detection is experimental.',
+    touchHint: 'Choose position, aim, power and hook, then tap BOWL.',
+    actionLabel: 'BOWL', icon: Icons.sports_baseball, actionIcon: Icons.sports_baseball,
+    colors: [Color(0xffffc66d), Color(0xff246268)], minX: -.43, maxX: .43,
+
   ),
 ];
 
