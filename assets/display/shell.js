@@ -1,4 +1,4 @@
-import {createDisplay,names} from './display-core.js';
+import {createDisplay,names} from './display-core.js?v=bowling-tv-1';
 import {createScreenWakeLock} from './wake-lock.js';
 const $=id=>document.getElementById(id),frame=$('game');
 let socket=null,retry=0,toast=0;
