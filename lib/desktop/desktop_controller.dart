@@ -383,6 +383,8 @@ class DesktopController extends ChangeNotifier {
         // Resuming without the TV that showed Player 2's view is the explicit choice to carry on here.
         if (!paused && mirrorPlaying && !tvReady) _leaveMirror();
         if (mirrorPlaying) _tv?.pause(paused);
+      case 'resetSession':
+        unawaited(resetSession());
       case 'exit':
         unawaited(exitGame());
       case 'toggleFullscreen':
@@ -766,6 +768,18 @@ class DesktopController extends ChangeNotifier {
   }
 
   void restartMatch() => _post({'type': 'restart'});
+
+  /// Recover the console without restarting the app or changing saved settings.
+  Future<void> resetSession() async {
+    _pads.resetPairing();
+    _localBowlingReady = false;
+    _localBowlingPhase = 'idle';
+    _localBowlingEpoch = _localBowlingMatchEpoch = _localBowlingTurnEpoch = -1;
+    _localBowlingPlayer = 0;
+    await exitGame();
+    _syncPhones();
+    notifyListeners();
+  }
 
   Future<void> toggleFullscreen() async {
     if (playingOn != null) return;
