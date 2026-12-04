@@ -102,6 +102,11 @@ class _TopBar extends StatelessWidget {
             semanticLabel: 'Motion Games',
           ),
           const Spacer(),
+          if (c.phonesWanted || c.phoneConnected(0) || c.phoneConnected(1)) ...[
+            TextButton.icon(onPressed: c.resetSession, icon: const Icon(Icons.restart_alt_rounded), label: const Text('RESET'),
+              style: TextButton.styleFrom(foregroundColor: Ui.cyan)),
+            const SizedBox(width: 12),
+          ],
           _CameraBadge(c: c, onTap: onSetupCamera),
         ],
       ),
