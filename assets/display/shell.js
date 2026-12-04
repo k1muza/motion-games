@@ -14,7 +14,7 @@ function showAgain(text){$('againWinner').textContent=text;again.hidden=false;ag
 function hideAgain(){again.hidden=true}
 function playAgain(){if(again.hidden||!display.ready)return;hideAgain();gameAudio.effect('ui','select',.45);display.deliver({type:'restart'})}
 $('againBtn').onclick=playAgain;
-const display=createDisplay({frame,send,audioEnabled:!audioTest,query:audioTest?'test=1':'',onWait:wait,
+const display=createDisplay({frame,send,audioEnabled:!audioTest,query:game=>[audioTest?'test=1':'',game==='bowling'&&new URLSearchParams(location.search).get('quality')!=='full'?'quality=tv':''].filter(Boolean).join('&'),onWait:wait,
  onMatch:(kind,winner)=>{if(kind==='over')showAgain(winner||'');else hideAgain()},
  // A new swing while the popup shows restarts the match. The short delay ignores a swing already on its way
  // when the popup opened; the swing itself is not passed on (it would serve in tennis).
