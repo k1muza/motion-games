@@ -227,7 +227,7 @@ function updateTvQuality(now,raw){
  if(tvWindowStart===null){tvWindowStart=now;return;}
  if(raw>0)tvSamples.push(raw*1000);
  if(now-tvWindowStart>=1800){
-  if(tvSamples.length>=8){
+  if(tvSamples.length>=3){
    tvSamples.sort((a,b)=>a-b);
    const mean=tvSamples.reduce((sum,v)=>sum+v,0)/tvSamples.length;
    const p95=tvSamples[Math.ceil(tvSamples.length*.95)-1];
