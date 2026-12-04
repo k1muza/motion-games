@@ -106,5 +106,9 @@ export function buildVenue(scene,{lane,ballMesh,ballMats,sign}){
  }
  box(8.35,.025,1.30,carpet,0,-.014,-5.45);
  root.userData.drawCallsSaved=batchStaticMeshes(root);
+ // Venue transforms never change after construction; themes only edit material colours.
+ // Avoid recomposing these matrices on every WebGL render, without changing any geometry.
+ root.updateMatrixWorld(true);
+ root.traverse(o=>{o.matrixAutoUpdate=false;o.matrixWorldAutoUpdate=false;});
  root.userData.applyTheme=name=>{let palettes={Sunset:[0xe6d8bd,0xc1c9b6,0x49665a,0x987052],Cosmic:[0xb9b5cc,0x9993bc,0x51456c,0x766a8a],Resort:[0xf0e5cf,0xc5cbb3,0x58765b,0xa18460]};let colors=palettes[name]||palettes.Sunset;[plaster,fabric,moss,leather].forEach((m,i)=>m.color.setHex(colors[i]));};return root;
 }
