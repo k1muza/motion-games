@@ -12,7 +12,7 @@
 <div class="controls" style="margin-top:10px"><label>Rate <select id="rate"><option value="100">100 Hz</option><option value="50">50 Hz</option></select></label><label class="capture-only">Axis <select id="axis"><option value="auto">Auto (energy)</option><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select></label></div>
 <div class="meta capture-only"><span id="counts">0 samples</span><span id="drops">0 reported drops</span><span id="hz">Gyro: — Hz</span><span id="sensorStatus">Sensors: checking</span></div>
 <p class="note" id="detail">Hold securely. Short buzz: swing once. Double buzz: captured; return to your starting stance. Never throw the phone.</p></section>
-<section id="simPanel" hidden><h2>Live lane simulator</h2><p class="note">Hold the phone edge-up: volume buttons up, charging port towards you, phone top towards the pins. Roll clockwise to move right; point right to aim right.</p><svg id="laneSim" viewBox="0 0 320 370" role="img" aria-label="Live bowler position and ball direction"><rect x="60" y="14" width="200" height="322" rx="9" fill="#263b4d"/><rect x="72" y="14" width="176" height="282" rx="4" fill="#caab79"/><path d="M84 14V296 M100 14V296 M116 14V296 M132 14V296 M148 14V296 M164 14V296 M180 14V296 M196 14V296 M212 14V296 M228 14V296 M244 14V296" stroke="#93764b" opacity=".35"/><path d="M72 282H248" stroke="#f9e3bd" stroke-width="3"/><path d="M160 55V282" stroke="#80633f" stroke-dasharray="4 5" opacity=".5"/><g fill="#fff" stroke="#a6b8c2"><circle cx="160" cy="67" r="5"/><circle cx="153" cy="55" r="5"/><circle cx="167" cy="55" r="5"/><circle cx="146" cy="43" r="5"/><circle cx="160" cy="43" r="5"/><circle cx="174" cy="43" r="5"/><circle cx="139" cy="31" r="5"/><circle cx="153" cy="31" r="5"/><circle cx="167" cy="31" r="5"/><circle cx="181" cy="31" r="5"/></g><g id="simTrajectory"><line id="simArrow" x1="160" y1="278" x2="160" y2="64" stroke="#093e36" stroke-width="3.5" stroke-linecap="round"/><path id="simArrowHead" d="M153 78 L160 64 L167 78" fill="none" stroke="#093e36" stroke-width="3.5" stroke-linejoin="round"/><circle id="simBall" cx="160" cy="278" r="6" fill="#345c80" stroke="#f4f9ff" stroke-width="1.5"/></g><g id="simBowler" transform="translate(160 310)"><ellipse cx="0" cy="0" rx="13" ry="9" fill="#60e8c0" stroke="#0e4b3e" stroke-width="2"/><circle cx="0" cy="-5" r="6" fill="#eac19b" stroke="#6e4b34"/><path d="M-5 8v8 M5 8v8" stroke="#a8c6d9" stroke-width="4" stroke-linecap="round"/></g><text x="160" y="356" text-anchor="middle" fill="#9aafc3" font-size="12">PLAYER / FOUL LINE</text></svg><div class="controls"><button class="primary" id="simCalibrate" disabled>Calibrate / recentre</button></div><p id="simState" class="sim-note">Start the simulator to connect the sensors.</p><div class="numbers"><div>Roll<strong id="simRoll">—</strong></div><div>Yaw<strong id="simYaw">—</strong></div><div>Lane position<strong id="simPosition">—</strong></div><div>Ball direction<strong id="simAim">—</strong></div></div><div class="controls"><label>Position range <select id="simRollRange"><option value="15">15°</option><option value="25" selected>25°</option><option value="40">40°</option></select></label><label>Aim range <select id="simYawRange"><option value="15">15°</option><option value="25" selected>25°</option><option value="40">40°</option></select></label></div><section style="margin-top:12px"><h2>Automatic swing initiation</h2><div class="numbers"><div>Linear acceleration<strong id="simAccel">—</strong></div><div>Lock count<strong id="simLocks">0</strong></div></div><progress id="simAccelBar" max="2.5" value="0" style="width:100%;accent-color:var(--mint)"></progress><p id="simLockState" class="sim-note">Calibrate to enable swing locking.</p><div class="controls"><label>Test <select id="simTest"><option value="slow_roll">Slow roll</option><option value="slow_aim">Slow aim</option><option value="fast_aim">Fast aim</option><option value="grip_adjustment">Grip adjustment</option><option value="gentle_swing">Gentle swing</option><option value="normal_swing" selected>Normal swing</option><option value="powerful_swing">Powerful swing</option><option value="paused_backswing">Paused backswing</option><option value="free_test">Free test</option></select></label><label><input type="checkbox" id="simLockEnabled" checked> Auto lock</label></div><div class="controls"><label>Threshold <select id="simThreshold"><option value="1">1.0 m/s²</option><option value="1.5">1.5 m/s²</option><option value="2">2.0 m/s²</option><option value="2.5" selected>2.5 m/s²</option><option value="3">3.0 m/s²</option><option value="4">4.0 m/s²</option><option value="5">5.0 m/s²</option><option value="6">6.0 m/s²</option></select></label><label>Confirm <select id="simConfirm"><option value="0">0 ms</option><option value="20">20 ms</option><option value="40" selected>40 ms</option><option value="60">60 ms</option><option value="80">80 ms</option><option value="100">100 ms</option></select></label><label>Lookback <select id="simLookback"><option value="0">0 ms</option><option value="50">50 ms</option><option value="100" selected>100 ms</option><option value="150">150 ms</option><option value="200">200 ms</option></select></label></div><div class="controls"><button id="simExport" disabled>Export transition test</button><button id="simDefaults">Restore defaults</button></div><p id="simRecordInfo" class="note">Select a test before starting. Stop and export each test (up to 45 seconds).</p></section><p class="note">Green arrow: live aim. Orange arrow: locked. A short vibration confirms the lock, not ball release. Wait for green before repeating. The path is a compressed straight-line preview, not ball physics. Release detection is not active here.</p></section><div class="split capture-panel"><section><h2>Relative phone orientation</h2><div class="stage"><div class="phone" id="phone"><div class="back"></div></div></div><p class="small" id="orientationText">Waiting for a fused quaternion. First orientation in each trial is neutral.</p></section>
+<section id="simPanel" hidden><h2>Live lane simulator</h2><p class="note">Hold the phone edge-up: volume buttons up, charging port towards you, phone top towards the pins. Roll clockwise to move right; point right to aim right.</p><svg id="laneSim" viewBox="0 0 320 370" role="img" aria-label="Live bowler position and ball direction"><rect x="60" y="14" width="200" height="322" rx="9" fill="#263b4d"/><rect x="72" y="14" width="176" height="282" rx="4" fill="#caab79"/><path d="M84 14V296 M100 14V296 M116 14V296 M132 14V296 M148 14V296 M164 14V296 M180 14V296 M196 14V296 M212 14V296 M228 14V296 M244 14V296" stroke="#93764b" opacity=".35"/><path d="M72 282H248" stroke="#f9e3bd" stroke-width="3"/><path d="M160 55V282" stroke="#80633f" stroke-dasharray="4 5" opacity=".5"/><g fill="#fff" stroke="#a6b8c2"><circle cx="160" cy="67" r="5"/><circle cx="153" cy="55" r="5"/><circle cx="167" cy="55" r="5"/><circle cx="146" cy="43" r="5"/><circle cx="160" cy="43" r="5"/><circle cx="174" cy="43" r="5"/><circle cx="139" cy="31" r="5"/><circle cx="153" cy="31" r="5"/><circle cx="167" cy="31" r="5"/><circle cx="181" cy="31" r="5"/></g><g id="simTrajectory"><line id="simArrow" x1="160" y1="278" x2="160" y2="64" stroke="#093e36" stroke-width="3.5" stroke-linecap="round"/><path id="simArrowHead" d="M153 78 L160 64 L167 78" fill="none" stroke="#093e36" stroke-width="3.5" stroke-linejoin="round"/><circle id="simBall" cx="160" cy="278" r="6" fill="#345c80" stroke="#f4f9ff" stroke-width="1.5"/></g><g id="simBowler" transform="translate(160 310)"><ellipse cx="0" cy="0" rx="13" ry="9" fill="#60e8c0" stroke="#0e4b3e" stroke-width="2"/><circle cx="0" cy="-5" r="6" fill="#eac19b" stroke="#6e4b34"/><path d="M-5 8v8 M5 8v8" stroke="#a8c6d9" stroke-width="4" stroke-linecap="round"/></g><text x="160" y="356" text-anchor="middle" fill="#9aafc3" font-size="12">PLAYER / FOUL LINE</text></svg><div class="controls"><button class="primary" id="simCalibrate" disabled>Calibrate / recentre</button></div><p id="simState" class="sim-note">Start the simulator to connect the sensors.</p><div class="numbers"><div>Roll<strong id="simRoll">—</strong></div><div>Yaw<strong id="simYaw">—</strong></div><div>Lane position<strong id="simPosition">—</strong></div><div>Ball direction<strong id="simAim">—</strong></div></div><div class="controls"><label>Position range <select id="simRollRange"><option value="15">15°</option><option value="25" selected>25°</option><option value="40">40°</option></select></label><label>Aim range <select id="simYawRange"><option value="15">15°</option><option value="25" selected>25°</option><option value="40">40°</option></select></label></div><section style="margin-top:12px"><h2>Automatic swing initiation</h2><div class="numbers"><div>Linear acceleration<strong id="simAccel">—</strong></div><div>Lock count<strong id="simLocks">0</strong></div><div>Release count<strong id="simReleases">0</strong></div><div>Last release peak<strong id="simPeak">—</strong></div></div><progress id="simAccelBar" max="2.5" value="0" style="width:100%;accent-color:var(--mint)"></progress><p id="simLockState" class="sim-note">Calibrate to enable swing locking.</p><div class="controls"><label>Test <select id="simTest"><option value="slow_roll">Slow roll</option><option value="slow_aim">Slow aim</option><option value="fast_aim">Fast aim</option><option value="grip_adjustment">Grip adjustment</option><option value="gentle_swing">Gentle swing</option><option value="normal_swing" selected>Normal swing</option><option value="powerful_swing">Powerful swing</option><option value="paused_backswing">Paused backswing</option><option value="free_test">Free test</option></select></label><label><input type="checkbox" id="simLockEnabled" checked> Auto lock</label><label><input type="checkbox" id="simReleaseEnabled" checked> Detect release</label></div><div class="controls"><label>Threshold <select id="simThreshold"><option value="1">1.0 m/s²</option><option value="1.5">1.5 m/s²</option><option value="2">2.0 m/s²</option><option value="2.5" selected>2.5 m/s²</option><option value="3">3.0 m/s²</option><option value="4">4.0 m/s²</option><option value="5">5.0 m/s²</option><option value="6">6.0 m/s²</option></select></label><label>Confirm <select id="simConfirm"><option value="0">0 ms</option><option value="20">20 ms</option><option value="40" selected>40 ms</option><option value="60">60 ms</option><option value="80">80 ms</option><option value="100">100 ms</option></select></label><label>Lookback <select id="simLookback"><option value="0">0 ms</option><option value="50">50 ms</option><option value="100" selected>100 ms</option><option value="150">150 ms</option><option value="200">200 ms</option></select></label></div><div class="controls"><button id="simExport" disabled>Export transition test</button><button id="simDefaults">Restore defaults</button></div><p id="simRecordInfo" class="note">Select a test before starting. Stop and export each test (up to 45 seconds).</p></section><p class="note">Green arrow: live aim. Orange: locked (short 35 ms buzz). Blue: ball released (longer 140 ms buzz). Return to your starting stance and hold still; wait for green before repeating. Disable Detect release for the lock-only experiment. This is a straight-line preview, not ball physics. Never throw the phone.</p></section><div class="split capture-panel"><section><h2>Relative phone orientation</h2><div class="stage"><div class="phone" id="phone"><div class="back"></div></div></div><p class="small" id="orientationText">Waiting for a fused quaternion. First orientation in each trial is neutral.</p></section>
 <section><h2>Raw gyroscope · rad/s</h2><div class="numbers"><div class="x">X<strong id="gx">—</strong></div><div class="y">Y<strong id="gy">—</strong></div><div class="z">Z<strong id="gz">—</strong></div></div><p class="small" id="magnitude">Angular speed: —</p><p class="small" id="linear">Linear acceleration: —</p><p class="note">Device axes, not screen or world axes. A sign reversal requires a consistent axis.</p></section></div>
 <section class="capture-panel"><h2>Gyroscope traces · signed</h2><div class="legend"><span class="x">● X</span><span class="y">● Y</span><span class="z">● Z</span><span>Dashed markers = experimental candidates</span></div><canvas id="gyroPlot" aria-label="Raw gyroscope over time"></canvas><input id="scrub" type="range" min="0" max="1" step=".001" value="0" disabled aria-label="Replay time"></section>
 <section class="capture-panel"><h2>Acceleration · m/s²</h2><div class="legend"><span class="x">● X</span><span class="y">● Y</span><span class="z">● Z</span></div><label>Trace <select id="accelType"><option value="linearAcceleration">Linear (gravity removed)</option><option value="accelerometer">Raw accelerometer</option></select></label><canvas id="accelPlot" aria-label="Acceleration over time"></canvas></section>
@@ -160,14 +160,14 @@ function createSwingLock(config={}){
    history.push({t,value:{...value}});
    while(history.length&&t-history[0].t>700)history.shift();
   },
-  step(t,accel,gyro){
+  step(t,accel,gyro,canRecover=true){
    if(!Number.isFinite(t)||!Number.isFinite(accel)||accel<0||last!==null&&t<=last)return null;
    if(last!==null&&t-last>settings.maxGapMs){candidate=null;stillSince=null;}
    last=t;
    if(locked){
     if(accel<settings.stillAccel&&Number.isFinite(gyro)&&gyro<settings.stillGyro){
      if(stillSince===null)stillSince=t;
-     if(t-locked.t>=settings.minLockMs&&t-stillSince>=settings.stillMs){
+     if(canRecover&&t-locked.t>=settings.minLockMs&&t-stillSince>=settings.stillMs){
       const event={type:'unlock',t,lockTime:locked.t,reason:'stillness'};
       locked=null;candidate=null;stillSince=null;history=[];return event;
      }
@@ -191,6 +191,43 @@ function createSwingLock(config={}){
  };
 }
 // END SWING LOCK MODEL
+// BEGIN FULL BOWLING CYCLE
+function createFullCycle(){
+ const detector=new BowlingPeakDetector({guardSeconds:0});
+ let pre=[],active=false,release=null,lockTime=null;
+ const ms=s=>Number(BigInt(s.timestampNs))/1e6;
+ return {
+  get release(){return release;},get active(){return active;},
+  config:detector.config,
+  reset(){pre=[];active=false;release=null;lockTime=null;detector.arm(null);},
+  diagnostics(){return detector.diagnostics();},
+  push(s){
+   if(s.sensor!=='orientation'&&s.sensor!=='gyroscope')return null;
+   if(!active){
+    pre.push(s);const t=ms(s);pre=pre.filter(p=>t-ms(p)<=450).slice(-240);return null;
+   }
+   if(release)return null;
+   const event=detector.push(s);
+   if(event)release={...event,lockTime};
+   return release;
+  },
+  lock(event){
+   if(active)return null;
+   active=true;release=null;lockTime=event.t;
+   const start=event.onset-120;
+   detector.arm(String(BigInt(Math.round(start*1e6))));
+   const buffered=pre.filter(s=>ms(s)>=start).sort((a,b)=>ms(a)-ms(b));
+   // Keep the earliest preceding orientation when available to seed gyro projection.
+   const preceding=pre.filter(s=>s.sensor==='orientation'&&ms(s)<start).sort((a,b)=>ms(b)-ms(a))[0];
+   if(preceding)buffered.unshift(preceding);
+   pre=[];
+   for(const s of buffered){const found=this.push(s);if(found)return found;}
+   return null;
+  },
+  canRecover(t){return !active||!!release||t-lockTime>=4000;}
+ };
+}
+// END FULL BOWLING CYCLE
 function analyze(gyro,axis='auto',threshold=.35) {
   const axes=['x','y','z'];
   if(axis==='auto') axis=axes.reduce((a,b)=>gyro.reduce((n,s)=>n+s[b]*s[b]-s[a]*s[a],0)>0?b:a,'x');
@@ -258,28 +295,49 @@ let samples=[],series={},zero=null,capabilities={},started={},status='idle',nati
 let sessionMode='capture',peakDetector=null;
 let simActive=false,simSensors=[],simLatest=null,simReceivedAt=0,simStamp=null,simFiltered=null,simCalibrated=false;
 const simModel=createPositionAim();
-let simGate=null,simLog=null,simExporting=false,simGyro=null,simAccel=null,simCuePending=null,simStopRequested=false,simCueTimer=null;
+let simGate=null,simCycle=null,simLog=null,simExporting=false,simGyro=null,simAccel=null,simCuePending=null,simStopRequested=false,simCueTimer=null,simCueQueue=[];
 const simSettings=()=>({threshold:Number($('simThreshold').value),confirmMs:Number($('simConfirm').value),lookbackMs:Number($('simLookback').value)});
 const simMs=ns=>Number(BigInt(ns))/1e6;
 function simEvent(event){if(simLog)simLog.events.push(event);}
 function simFinishStop(){if(status!=='recording'||!simActive)return;status='stopping';clearTimeout(timeout);label('Stopping…','Retaining the transition recording.');setControls();send('stop');}
-function simLockCue(event){const token=++cueToken;simCuePending={token,event};send('cue',{kind:'lock',token});clearTimeout(simCueTimer);simCueTimer=setTimeout(()=>{if(simCuePending?.token!==token)return;event.haptic={available:null,reason:'no acknowledgement'};simCuePending=null;if(simStopRequested)simFinishStop();},500);}
+function simCue(event,kind){
+ simCueQueue.push({event,kind});simPumpCue();
+}
+function simPumpCue(){
+ if(simCuePending||!simActive||status!=='recording')return;
+ const next=simCueQueue.shift();
+ if(!next){if(simStopRequested)simFinishStop();return;}
+ const token=++cueToken;simCuePending={token,...next};
+ send('cue',{kind:next.kind,token});clearTimeout(simCueTimer);
+ simCueTimer=setTimeout(()=>{
+  if(simCuePending?.token!==token)return;
+  next.event.haptic={available:null,reason:'no acknowledgement'};simCuePending=null;simPumpCue();
+ },500);
+}
+function simRelease(event){
+ if(!event||!simGate?.locked)return;
+ const entry={...event,t:simMs(event.timestampNs),aim:{...simGate.locked.aim}};
+ simEvent(entry);$('simLockState').textContent='RELEASED · return to starting stance';
+ simCue(entry,'release');
+}
 function simRecord(s){if(!simLog||simLog.samples.length>=15000)return;simLog.samples.push(s);}
 function simProcess(s){
  if(!simLog)return;simRecord(s);
  const t=simMs(s.timestampNs);
+ if(simCycle&&simCalibrated&&!simStopRequested){const release=simCycle.push(s);if(release)simRelease(release);}
  if(s.sensor==='orientation')simUpdate(s);
  if(s.sensor==='gyroscope'){if(!simGyro||t>simGyro.t)simGyro={t,value:Math.hypot(s.x,s.y,s.z)};}
  if(s.sensor!=='linearAcceleration')return;
  if(simAccel&&t<=simAccel.t)return;
  const value=Math.hypot(s.x,s.y,s.z);simAccel={t,value,arrival:performance.now()};
- if(!simCalibrated||!simLog.autoLock)return;
+ if(!simCalibrated||!simLog.autoLock||simStopRequested)return;
  const gyro=simGyro&&Math.abs(t-simGyro.t)<=100?simGyro.value:NaN;
- const event=simGate.step(t,value,gyro);
+ const validAim=simLatest&&Math.abs(t-simMs(simLatest.stamp))<=100&&simModel.measure(simLatest.q);
+ const event=simGate.step(t,value,gyro,simCycle?(simCycle.canRecover(t)&&!!validAim):true);
  if(event){
   const entry={...event,timestampNs:s.timestampNs};simEvent(entry);
-  if(event.type==='lock'){ $('simLockState').textContent='LOCKED · swing in progress';simLockCue(entry); }
-  else {simStamp=null;simFiltered=null;$('simLockState').textContent='Recovered · position and aim live';}
+  if(event.type==='lock'){ $('simLockState').textContent='LOCKED · swing in progress';simCue(entry,'lock');if(simCycle)simRelease(simCycle.lock(entry)); }
+  else {if(simCycle){entry.releaseDetected=!!simCycle.release;entry.detectorDiagnostics=simCycle.diagnostics();if(!simCycle.release)simEvent({type:'missed_release',timestampNs:s.timestampNs,lockTime:event.lockTime,detectorDiagnostics:entry.detectorDiagnostics});simCycle.reset();}simStamp=null;simFiltered=null;$('simLockState').textContent='Recovered · position and aim live';}
  }
 }
 $('simDefaults').onclick=()=>{$('simThreshold').value='2.5';$('simConfirm').value='40';$('simLookback').value='100';};
@@ -288,7 +346,7 @@ let takes=[],draft=null,sessionZero=null,gate=null,pre=[],lastLinear=null,cueTok
 const send=(command,extra={})=>{if(window.MotionLabNative)window.MotionLabNative.postMessage(JSON.stringify({command,...extra}));else $('status').textContent='Native Android shell required';};
 function simView(){
  const selected=$('mode').value==='position';document.querySelector('main').classList.toggle('position-mode',selected);$('simPanel').hidden=!selected;
- document.querySelector('header p').textContent=selected?'Live positioning, aiming and automatic swing-lock experiment.':'Ten hands-free trials. Hold still, wait for the short buzz, swing once, then hold still.';
+ document.querySelector('header p').textContent=selected?'Live positioning, aiming, swing lock and ball-release experiment.':'Ten hands-free trials. Hold still, wait for the short buzz, swing once, then hold still.';
  return selected;
 }
 function simRender(m){
@@ -301,7 +359,7 @@ function simRender(m){
  const wing=(side)=>[tx-uy*6*side-ux*11,ty+ux*6*side-uy*11];
  $('simArrowHead').setAttribute('d','M'+wing(-1).join(' ')+' L'+tx+' '+ty+' L'+wing(1).join(' '));
  $('simTrajectory').style.opacity=m?'1':'.35';
- const color=simGate?.locked?'#c46b07':'#087347';$('simArrow').setAttribute('stroke',color);$('simArrowHead').setAttribute('stroke',color);
+ const color=simCycle?.release?'#155ed0':simGate?.locked?'#c46b07':'#087347';$('simArrow').setAttribute('stroke',color);$('simArrowHead').setAttribute('stroke',color);
  $('simRoll').textContent=m?m.roll.toFixed(1)+'°':'—';$('simYaw').textContent=m?m.yaw.toFixed(1)+'°':'—';
  $('simPosition').textContent=m?Math.round(Math.abs(m.position)*100)+'% '+(Math.abs(m.position)<.005?'centre':m.position>0?'right':'left'):'—';
  $('simAim').textContent=m?Math.abs(m.aimDeg).toFixed(2)+'° '+(Math.abs(m.aimDeg)<.005?'straight':m.aimDeg>0?'right':'left'):'—';
@@ -323,12 +381,13 @@ function simUpdate(s){
 $('simCalibrate').onclick=()=>{
  if(!simActive||status!=='recording'||!simLatest||simGate?.locked||performance.now()-simReceivedAt>250)return;
  if(!simModel.calibrate(simLatest.q)){$('simState').textContent='Hold the phone roughly horizontal and try again.';return;}
- simCalibrated=true;simStamp=simLatest.stamp;simFiltered={roll:0,yaw:0,position:0,aimDeg:0};simGate.reset();simGate.aim(simMs(simStamp),simFiltered);simEvent({type:'calibration',timestampNs:String(simStamp),quaternion:simLatest.q.slice()});$('simLockState').textContent=simLog.autoLock?'AIMING · controls live':'Auto lock disabled';$('simState').textContent='Calibrated · move the phone';simRender(simFiltered);
+ simCalibrated=true;simStamp=simLatest.stamp;simFiltered={roll:0,yaw:0,position:0,aimDeg:0};simGate.reset();simCycle?.reset();simGate.aim(simMs(simStamp),simFiltered);simEvent({type:'calibration',timestampNs:String(simStamp),quaternion:simLatest.q.slice()});$('simLockState').textContent=simLog.autoLock?'AIMING · controls live':'Auto lock disabled';$('simState').textContent='Calibrated · move the phone';simRender(simFiltered);
 };
 function setControls(){
  const sim=simView();
  const busy=['starting','recording','stopping','exporting'].includes(status);
- for(const id of ['simTest','simLockEnabled','simThreshold','simConfirm','simLookback','simDefaults','simRollRange','simYawRange'])$(id).disabled=busy;
+ for(const id of ['simTest','simLockEnabled','simReleaseEnabled','simThreshold','simConfirm','simLookback','simDefaults','simRollRange','simYawRange'])$(id).disabled=busy;
+ $('simReleaseEnabled').disabled=busy||!$('simLockEnabled').checked;
  $('simExport').disabled=busy||!simLog?.samples.length;
  $('mode').disabled=busy;$('record').disabled=busy||(sim?(!capabilities.orientation||($('simLockEnabled').checked&&!available)):!available||($('mode').value==='detection'&&!capabilities.orientation));$('record').textContent=sim?'Start simulator':takes.length?'New session (clears takes)':'Start 10 swings';$('stop').disabled=status!=='recording';$('replay').disabled=busy||!samples.length;$('export').disabled=busy||!takes.length;$('rate').disabled=busy;$('scrub').disabled=busy||!samples.length;$('take').disabled=busy||!takes.length;
  $('replay').textContent=playing?'Pause':'Replay';
@@ -359,14 +418,14 @@ function cue(kind){pendingCue={kind,token:++cueToken};send('cue',pendingCue);}
 function label(text,detail){$('status').textContent=text;$('detail').textContent=detail;dirty=true;}
 function stop(){
  if(status!=='recording')return;
- if(simActive){if(simCuePending){simStopRequested=true;return;}simFinishStop();return;}
+ if(simActive){if(simCuePending||simCueQueue.length){simStopRequested=true;return;}simFinishStop();return;}
  if(draft&&draft.onsetNs){saveTake(false,'Session stopped');}
  draft=null;pendingCue=null;status='stopping';clearTimeout(timeout);clearTimeout(finishTimer);
  label('Stopping…','Retaining completed trials.');setControls();send('stop');
 }
 $('record').onclick=()=>{
  if($('mode').value==='position'){
-  playing=false;simActive=true;simGate=createSwingLock(simSettings());simGyro=simAccel=simCuePending=null;simStopRequested=false;clearTimeout(simCueTimer);simLog={schema:'motion-games/bowling-transition/v1',createdAt:new Date().toISOString(),label:$('simTest').value,autoLock:$('simLockEnabled').checked,settings:simGate.settings,orientationMapping:{rollFull:Number($('simRollRange').value),yawFull:Number($('simYawRange').value)},capabilities,samples:[],aim:[],events:[],timestampUnit:'Android monotonic ns (string); event t/onset/aimTime in ms'};$('simAccel').textContent='—';$('simLocks').textContent='0';$('simLockState').textContent='Calibrate to enable swing locking.';simSensors=[];simLatest=null;simReceivedAt=0;simStamp=null;simFiltered=null;simCalibrated=false;simModel.reset();simRender(null);status='starting';label('Starting sensors…','Hold the phone edge-up and point it forwards.');$('simState').textContent='Waiting for orientation samples.';setControls();send('start',{rate:Number($('rate').value),mode:'position'});return;
+  playing=false;simActive=true;simGate=createSwingLock(simSettings());simCycle=$('simLockEnabled').checked&&$('simReleaseEnabled').checked?createFullCycle():null;simCueQueue=[];simGyro=simAccel=simCuePending=null;simStopRequested=false;clearTimeout(simCueTimer);simLog={schema:'motion-games/bowling-transition/v1',createdAt:new Date().toISOString(),label:$('simTest').value,autoLock:$('simLockEnabled').checked,fullCycle:!!simCycle,peakDetector:simCycle?.config??null,settings:simGate.settings,orientationMapping:{rollFull:Number($('simRollRange').value),yawFull:Number($('simYawRange').value)},capabilities,samples:[],aim:[],events:[],timestampUnit:'Android monotonic ns (string); event t/onset/aimTime in ms'};$('simAccel').textContent='—';$('simLocks').textContent='0';$('simReleases').textContent='0';$('simPeak').textContent='—';$('simLockState').textContent='Calibrate to enable swing locking.';simSensors=[];simLatest=null;simReceivedAt=0;simStamp=null;simFiltered=null;simCalibrated=false;simModel.reset();simRender(null);status='starting';label('Starting sensors…','Hold the phone edge-up and point it forwards.');$('simState').textContent='Waiting for orientation samples.';setControls();send('start',{rate:Number($('rate').value),mode:'position'});return;
  }
  newSession();status='starting';label('Starting sensors…','Get into your starting stance and hold still.');setControls();send('start',{rate:Number($('rate').value),mode:sessionMode});
 };
@@ -420,7 +479,7 @@ window.motionLab={
  capabilities(value){capabilities=value;available=Boolean(value.gyroscope&&value.linearAcceleration);$('sensorStatus').textContent='Sensors: '+['gyroscope','accelerometer','linearAcceleration','orientation'].filter(k=>value[k]).length+'/4';label(available?'Ready to start':'Gyroscope or linear acceleration unavailable','The guided lab uses both sensors to detect stillness.');setControls();},
  started(value){if(simActive){simSensors=value.activeSensors||[];simLog.started=value;return;}started=value;$('sensorStatus').textContent='Active: '+(value.activeSensors||[]).length+'/4';},
  cue(value){
-   if(simCuePending&&value.token===simCuePending.token){clearTimeout(simCueTimer);simCuePending.event.haptic=value;simCuePending=null;if(simStopRequested)setTimeout(simFinishStop,0);return;}
+   if(simCuePending&&value.token===simCuePending.token){clearTimeout(simCueTimer);simCuePending.event.haptic=value;simCuePending=null;setTimeout(simPumpCue,0);return;}
    if(!pendingCue||value.token!==pendingCue.token||status!=='recording')return;
    const kind=pendingCue.kind;pendingCue=null;
    if(!value.timestampNs){label('Vibration unavailable','Stop and retry the session.');stop();return}
@@ -441,7 +500,7 @@ window.motionLab={
  },
  status(value){
    if(simExporting){simExporting=false;status=value.state;label(status==='error'?'Export failed':'Simulator stopped',value.detail||'Transition recording ready.');setControls();return;}
-   if(simActive){status=value.state;clearTimeout(timeout);if(status==='recording'){if(!simSensors.includes('orientation')||simLog.autoLock&&(!simSensors.includes('gyroscope')||!simSensors.includes('linearAcceleration'))){label('Required sensors unavailable','Stopping simulator.');setTimeout(stop,100);}else{label('Simulator running','Calibrate your neutral grip.');$('simState').textContent='Hold the phone steady and tap Calibrate / recentre.';timeout=setTimeout(stop,45000);}}else{simLog.nativeDrops=value.nativeDrops;simLog.bridgeDrops=value.bridgeDrops;simLog.endReason=value.detail||value.state;simLog.endedAt=new Date().toISOString();if(simGate?.locked)simEvent({type:'session_ended_locked',timestampNs:simLog.samples.at(-1)?.timestampNs??null});clearTimeout(simCueTimer);if(simCuePending){simCuePending.event.haptic={available:null,reason:'session ended before acknowledgement'};simCuePending=null;}simActive=false;simCalibrated=false;simLatest=null;simFiltered=null;simGate.reset();simRender(null);$('simState').textContent=value.detail||'Simulator stopped.';$('simLockState').textContent='Stopped · export your test';label(status==='error'?'Error':'Simulator stopped','Export the transition recording before starting another test. Previous swing captures are retained.');}setControls();return;}
+   if(simActive){status=value.state;clearTimeout(timeout);if(status==='recording'){if(!simSensors.includes('orientation')||simLog.autoLock&&(!simSensors.includes('gyroscope')||!simSensors.includes('linearAcceleration'))){label('Required sensors unavailable','Stopping simulator.');setTimeout(stop,100);}else{label('Simulator running','Calibrate your neutral grip.');$('simState').textContent='Hold the phone steady and tap Calibrate / recentre.';timeout=setTimeout(stop,45000);}}else{simLog.nativeDrops=value.nativeDrops;simLog.bridgeDrops=value.bridgeDrops;simLog.endReason=value.detail||value.state;simLog.endedAt=new Date().toISOString();if(simGate?.locked)simEvent({type:'session_ended_locked',timestampNs:simLog.samples.at(-1)?.timestampNs??null,releaseDetected:!!simCycle?.release,detectorDiagnostics:simCycle?.diagnostics()??null});clearTimeout(simCueTimer);if(simCuePending){simCuePending.event.haptic={available:null,reason:'session ended before acknowledgement'};simCuePending=null;}for(const next of simCueQueue)next.event.haptic={available:null,reason:'session ended before cue'};simCueQueue=[];simActive=false;simCalibrated=false;simLatest=null;simFiltered=null;simGate.reset();simCycle?.reset();simRender(null);$('simState').textContent=value.detail||'Simulator stopped.';$('simLockState').textContent='Stopped · export your test';label(status==='error'?'Error':'Simulator stopped','Export the transition recording before starting another test. Previous swing captures are retained.');}setControls();return;}
    nativeDrops=value.nativeDrops;bridgeDrops=value.bridgeDrops;status=value.state;clearTimeout(timeout);
    if(status==='recording'){
      if(!(started.activeSensors||[]).includes('gyroscope')||!(started.activeSensors||[]).includes('linearAcceleration')||(sessionMode==='detection'&&!(started.activeSensors||[]).includes('orientation'))){
@@ -519,10 +578,11 @@ let last=0;function frame(now){if($('mode').value==='position'){
  const fresh=simActive&&status==='recording'&&simLatest&&now-simReceivedAt<=250;
  $('simCalibrate').disabled=!fresh||!!simGate?.locked;if(simActive&&status==='recording'&&!fresh&&simLatest&&!simGate?.locked){$('simState').textContent='Waiting for fresh orientation data…';simFiltered=null;simStamp=null;}
  const locked=simGate?.locked;simRender(locked?locked.aim:fresh?simFiltered:null);
- if(simActive&&status==='recording'&&simCalibrated){$('simLockState').textContent=locked?'LOCKED · wait for stillness':!simLog.autoLock?'Auto lock disabled':simGate.pending?'Confirming motion…':'AIMING · controls live';}
+ if(simActive&&status==='recording'&&simCalibrated){$('simLockState').textContent=locked?(simCycle?.release?'RELEASED · return to stance':simCycle?'LOCKED · '+(simCycle.diagnostics().state==='FORWARD'?'forward swing':simCycle.diagnostics().state==='BACK'?'backswing detected':simCycle.diagnostics().state==='INVALID'?'no release · wait for recovery':'swinging'):'LOCKED · wait for stillness'):!simLog.autoLock?'Auto lock disabled':simGate.pending?'Confirming motion…':'AIMING · controls live';}
  const freshAccel=simActive&&simAccel&&now-simAccel.arrival<=250;
  $('simAccel').textContent=freshAccel?simAccel.value.toFixed(2)+' m/s²':'—';$('simAccelBar').max=Number($('simThreshold').value);$('simAccelBar').value=freshAccel?Math.min(simAccel.value,$('simAccelBar').max):0;
  $('simLocks').textContent=simLog?.events.filter(e=>e.type==='lock').length??0;
+ const releases=simLog?.events.filter(e=>e.type==='release')??[];$('simReleases').textContent=releases.length;$('simPeak').textContent=releases.length?releases.at(-1).peakRadS.toFixed(2)+' rad/s':'—';
  $('simRecordInfo').textContent=simLog?simLog.label+' · '+simLog.samples.length+' samples · '+(simActive?'recording (45 s / 15,000 samples max)':'export available'):'Select a test before starting. Stop and export each test.';
  requestAnimationFrame(frame);return;
  }if(playing){cursor=Math.min(duration,replayOffset+(now-replayStart)/1000);if(cursor>=duration){playing=false;setControls()}dirty=true}if(dirty&&now-last>=90){dirty=false;last=now;render()}requestAnimationFrame(frame)}
