@@ -776,7 +776,32 @@ class DesktopController extends ChangeNotifier {
     _localBowlingPhase = 'idle';
     _localBowlingEpoch = _localBowlingMatchEpoch = _localBowlingTurnEpoch = -1;
     _localBowlingPlayer = 0;
-    await exitGame();
+    if (playing != null) {
+      await exitGame();
+    } else {
+      // Recover even when the shell thinks it is already home.
+      _post({'type': 'exitGame'});
+      _padBeat?.cancel();
+      _padBeat = null;
+      paused = false;
+      gameReady = false;
+      castPlaying = false;
+      mirrorPlaying = false;
+      _tvLost = false;
+      _setAudioOnTv(false);
+      stopCamera();
+      if (playingOn != null) {
+        playingOn = null;
+        await platform.closeGameWindow();
+      }
+      if (_fullscreenForGame) {
+        _fullscreenForGame = false;
+        await platform.setFullscreen(false);
+      }
+      _setPlacement(ViewPlacement.hidden, view: 'idle');
+    }
+    if (_tv?.gameSelected == true) _tv?.clearGame();
+    counts.clear();
     _syncPhones();
     notifyListeners();
   }
