@@ -8,15 +8,40 @@ function rounded(w,h,d,r){let k=[w,h,d,r].join(':');if(roundedCache.has(k))retur
 function archShape(w,h){let s=new T.Shape(),r=w/2; s.moveTo(-r,0);s.lineTo(r,0);s.lineTo(r,h-r);s.absarc(0,h-r,r,0,Math.PI,false);s.lineTo(-r,0);return s;}
 function archGeo(w,h,d){let g=new T.ExtrudeGeometry(archShape(w,h),{depth:d,bevelEnabled:false,curveSegments:24});g.translate(0,-h/2,-d/2);return g;}
 function archFrame(w,h,d,t){let s=archShape(w,h),r=w/2-t,cy=h-w/2,inner=new T.Path();inner.moveTo(-r,t);inner.lineTo(-r,cy);inner.absarc(0,cy,r,Math.PI,0,true);inner.lineTo(r,t);inner.lineTo(-r,t);s.holes.push(inner);let g=new T.ExtrudeGeometry(s,{depth:d,bevelEnabled:true,bevelSize:.012,bevelThickness:.012,bevelSegments:2,curveSegments:24});g.translate(0,-h/2,-d/2);return g;}
+// Batch only immutable meshes with identical geometry, material and shadow flags.
+// Spatial buckets keep culling reasonably granular; no transforms or detail are changed.
+export function batchStaticMeshes(root){
+ const buckets=new Map();
+ for(const o of root.children){
+  if(!o.isMesh||o.isInstancedMesh||o.isSkinnedMesh||!o.visible||Array.isArray(o.material)||o.material.transparent||o.children.length)continue;
+  const key=[o.geometry.uuid,o.material.uuid,o.castShadow,o.receiveShadow,o.renderOrder,o.layers.mask,Math.sign(o.position.x),Math.floor(o.position.z/8)].join(':');
+  if(!buckets.has(key))buckets.set(key,[]);
+  buckets.get(key).push(o);
+ }
+ let removed=0;
+ for(const group of buckets.values()){
+  if(group.length<2)continue;
+  const first=group[0],batch=new T.InstancedMesh(first.geometry,first.material,group.length);
+  batch.name='Static '+(first.material.name||first.geometry.type)+' ('+group.length+')';
+  batch.castShadow=first.castShadow;batch.receiveShadow=first.receiveShadow;
+  batch.renderOrder=first.renderOrder;batch.layers.mask=first.layers.mask;
+  group.forEach((o,i)=>{o.updateMatrix();batch.setMatrixAt(i,o.matrix);root.remove(o);});
+  batch.instanceMatrix.needsUpdate=true;batch.computeBoundingBox();batch.computeBoundingSphere();root.add(batch);
+  removed+=group.length-1;
+ }
+ return removed;
+}
 export function buildVenue(scene,{lane,ballMesh,ballMats,sign}){
  const root=new T.Group();root.name='Sunset lounge architecture';scene.add(root);
  const plaster=new T.MeshStandardMaterial({color:0xe6d8bd,map:texture('plaster'),roughness:.87}),walnut=new T.MeshStandardMaterial({color:0xd3bfa9,map:texture('walnut'),roughness:.52}),fabric=new T.MeshStandardMaterial({color:0xc1c9b6,map:texture('fabric'),roughness:.95}),carpet=new T.MeshStandardMaterial({map:texture('carpet'),roughness:1});
  const ceiling=material(0x716b62,.88),charcoal=material(0x39383b,.77),bronze=material(0x97734f,.38,.53),moss=material(0x49665a,.65),leather=material(0x987052,.55),cream=material(0xd9c9af,.64),dark=material(0x292727,.58),black=material(0x24282a,.57),light=new T.MeshStandardMaterial({color:0xffe9c6,emissive:0xffc37b,emissiveIntensity:1.0,roughness:.4});
  function add(g,m,x,y,z,ry=0,shadow=false){let o=new T.Mesh(g,m);o.position.set(x,y,-z);o.rotation.y=ry;o.castShadow=shadow;o.receiveShadow=true;root.add(o);return o;}
- function box(w,h,d,m,x,y,z,ry=0,shadow=false){return add(new T.BoxGeometry(w,h,d),m,x,y,z,ry,shadow);}
+ const geometryCache=new Map();
+ function cached(key,create){if(!geometryCache.has(key))geometryCache.set(key,create());return geometryCache.get(key);}
+ function box(w,h,d,m,x,y,z,ry=0,shadow=false){return add(cached('box:'+ [w,h,d].join(':'),()=>new T.BoxGeometry(w,h,d)),m,x,y,z,ry,shadow);}
  function panel(w,h,d,r,m,x,y,z,ry=0,shadow=false){return add(rounded(w,h,d,r),m,x,y,z,ry,shadow);}
  function tube(points,r,m,shadow=false){let curve=new T.CatmullRomCurve3(points.map(a=>V(a[0],a[1],-a[2])));return add(new T.TubeGeometry(curve,Math.max(12,points.length*6),r,8,false),m,0,0,0,0,shadow);}
- function cylinder(r,h,m,x,y,z,shadow=false){return add(new T.CylinderGeometry(r,r,h,20),m,x,y,z,0,shadow);}
+ function cylinder(r,h,m,x,y,z,shadow=false){return add(cached('cylinder:'+r+':'+h,()=>new T.CylinderGeometry(r,r,h,20)),m,x,y,z,0,shadow);}
  // Side walls: cream plaster upper wall, warm timber dado, acoustic arch bays.
  for(let side of [-1,1]){
   let ry=-side*Math.PI/2;
@@ -26,9 +51,9 @@ export function buildVenue(scene,{lane,ballMesh,ballMats,sign}){
   box(.10,.12,27,charcoal,side*4.075,.065,7.5);
   for(let z=-3;z<20;z+=3.8){
    // Broad arch with genuine recessed layered surround and woven acoustic backing.
-   add(archGeo(2.88,2.72,.075),fabric,side*4.13,2.42,z,ry);
-   add(archFrame(3.02,2.86,.125,.105),walnut,side*4.055,2.43,z,ry);
-   add(archFrame(2.79,2.63,.05,.026),bronze,side*3.985,2.43,z,ry);
+   add(cached('fabric-arch',()=>archGeo(2.88,2.72,.075)),fabric,side*4.13,2.42,z,ry);
+   add(cached('wood-arch',()=>archFrame(3.02,2.86,.125,.105)),walnut,side*4.055,2.43,z,ry);
+   add(cached('bronze-arch',()=>archFrame(2.79,2.63,.05,.026)),bronze,side*3.985,2.43,z,ry);
    for(let j=-5;j<=5;j++){let q=j*.207,top=1.13+Math.sqrt(Math.max(0,1.25**2-q*q));let ht=top-.38;panel(.041,ht,.04,.015,walnut,side*4.015,1.30+ht/2,z+q,ry);}
    // Fluted pilaster and rounded brass sconce in the intervening bay.
    let zz=z+1.87;
@@ -80,5 +105,6 @@ export function buildVenue(scene,{lane,ballMesh,ballMats,sign}){
   sign(String(li+3).padStart(2,'0'),x,1.13,19.267,.34,.14);
  }
  box(8.35,.025,1.30,carpet,0,-.014,-5.45);
+ root.userData.drawCallsSaved=batchStaticMeshes(root);
  root.userData.applyTheme=name=>{let palettes={Sunset:[0xe6d8bd,0xc1c9b6,0x49665a,0x987052],Cosmic:[0xb9b5cc,0x9993bc,0x51456c,0x766a8a],Resort:[0xf0e5cf,0xc5cbb3,0x58765b,0xa18460]};let colors=palettes[name]||palettes.Sunset;[plaster,fabric,moss,leather].forEach((m,i)=>m.color.setHex(colors[i]));};return root;
 }
