@@ -98,7 +98,7 @@ const forwardSwingTrace=(startNs,baseYaw)=>{
  return samples;
 };
 const calibratePhone=async page=>{
- await page.locator('#motionCalibrate').click();
+ await page.waitForFunction(()=>document.getElementById('motionStatus').textContent==='Hold still');
  const samples=steadyCalibration();
  for(let batch=0;batch<10;batch++){
   await deliverSensors(page,samples.slice(batch*12*4,(batch+1)*12*4));
@@ -212,10 +212,15 @@ try{
   const common={game:'bowling',title:'Sunset Strike',playing:true,inUse:[true,false],bowlingControllerMode:'shared',bowlingControllerSlot:0,bowlingPlayer:0,bowlingMode:'family',bowlingPhase:'aim',bowlingReady:true,bowlingEpoch:6101,bowlingMatchEpoch:6,bowlingTurnEpoch:1};
   const p=await phone(1,common,{nativeMotion:true});
   await p.page.locator('#motionStart').click();
-  await p.page.waitForFunction(()=>document.getElementById('motionStart').textContent.includes('Stop motion controls'));
+
   await calibratePhone(p.page);
-  await p.page.waitForFunction(()=>document.getElementById('motionStatus').textContent.includes('Roll to position'));
+  await p.page.waitForFunction(()=>document.getElementById('motionStatus').textContent==='Aim & swing!');
   assert.equal(await p.page.locator('#motionArm').isHidden(),true);
+  assert.equal(await p.page.locator('#motionCalibrate').isHidden(),true);
+  assert.equal(await p.page.locator('#motionAimControls').isHidden(),true);
+  assert.equal(await p.page.locator('#motionStart').textContent(),'Ready');
+  assert.equal(await p.page.locator('#motionStart').isDisabled(),true);
+  assert.equal(await p.page.locator('#motionPanel button:visible').count(),1);
   assert.equal(await p.page.locator('#motionPosition').isDisabled(),true);
   p.got.length=0;
   await deliverSensors(p.page,bowlingCycleSamples(2_190_000_000,{swing:false,roll:.25,yaw:-.2}));
@@ -235,9 +240,10 @@ try{
   await deliverSensors(p.page,bowlingCycleSamples(4_600_000_000));
   assert.equal(p.got.filter(m=>m.type==='action'&&m.action==='swing').length,1,'spent turn cannot deliver again');
   p.send({type:'state',player:1,...common,bowlingEpoch:6102,bowlingTurnEpoch:2});
-  await p.page.waitForFunction(()=>document.getElementById('motionStatus').textContent.includes('Roll to position'));
+  await p.page.waitForFunction(()=>document.getElementById('motionStatus').textContent==='Aim & swing!');
   await deliverSensors(p.page,bowlingCycleSamples(5_800_000_000));
   await until(()=>p.last('action')?.turnEpoch===2);
+  assert.equal(await p.page.evaluate(()=>window.__nativeRequests.filter(m=>m==='motion.start').length),1,'no second calibration or sensor start');
   assert.deepEqual(p.errors,[]);
   await p.ctx.close();
  });
@@ -248,14 +254,14 @@ try{
   for(const p of [p1,p2]){
    await p.page.locator('#motionStart').click();
    await p.page.waitForFunction(()=>window.__nativeRequests.filter(m=>m==='motion.start').length===1);
-   await p.page.waitForFunction(()=>document.getElementById('motionStart').textContent.includes('Stop motion controls'));
+
    await calibratePhone(p.page);
   }
-  await p2.page.waitForFunction(()=>document.getElementById('motionStatus').textContent.includes('Calibration is kept'),null,{timeout:5000});
+  await p2.page.waitForFunction(()=>document.getElementById('motionStatus').textContent==='Wait your turn',null,{timeout:5000});
   const stateFor=(activePlayer,turnEpoch)=>({...common,bowlingPlayer:activePlayer,bowlingTurnEpoch:turnEpoch,bowlingEpoch:8000+turnEpoch});
   p1.send({type:'state',player:1,...stateFor(1,2)});p2.send({type:'state',player:2,...stateFor(1,2)});
   await new Promise(r=>setTimeout(r,150));
-  await p1.page.waitForFunction(()=>document.getElementById('motionStatus').textContent.includes('Calibration is kept'),null,{timeout:5000});
+  await p1.page.waitForFunction(()=>document.getElementById('motionStatus').textContent==='Wait your turn',null,{timeout:5000});
   p1.got.length=0;p2.got.length=0;
   await deliverSensors(p1.page,steadyFrame(2_200_000_000));
   await deliverSensors(p2.page,steadyFrame(2_200_000_000));
@@ -265,7 +271,7 @@ try{
   assert.equal(p1.last('action'),undefined,'inactive phone cannot send a shot');
 
   p1.send({type:'state',player:1,...stateFor(0,3)});p2.send({type:'state',player:2,...stateFor(0,3)});
-  await p2.page.waitForFunction(()=>document.getElementById('motionStatus').textContent.includes('Calibration is kept'));
+  await p2.page.waitForFunction(()=>document.getElementById('motionStatus').textContent==='Wait your turn');
   p1.got.length=0;p2.got.length=0;
   await deliverSensors(p1.page,steadyFrame(2_210_000_000));
   await deliverSensors(p2.page,steadyFrame(2_210_000_000));
@@ -273,6 +279,7 @@ try{
   await new Promise(r=>setTimeout(r,80));
   assert.equal(p2.last('bowling'),undefined,'the other inactive phone stays out of gameplay');
   p1.got.length=0;
+  await p1.page.locator('#controllerSettings summary').click();
   await p1.page.locator('#motionLab').click();
   await p1.page.waitForFunction(()=>!document.getElementById('motionLabPanel').hidden);
   await deliverSensors(p1.page,steadyFrame(2_220_000_000));
