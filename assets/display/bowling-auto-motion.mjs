@@ -319,6 +319,7 @@ export class AutoBowlingMotionRecognizer extends BowlingMotionRecognizer {
     if(!this.armed||!this.locked||!this.gameReady||
        (this.gameEpoch!=null&&this.spentEpoch===this.gameEpoch))return null;
     const controls={...this.locked};
+    this.autoAim=controls;
     // Initial arcade power mapping, not a measured ball-speed calibration.
     const power=clampAuto(this.profile.powerFloor+(1-this.profile.powerFloor)*
       clampAuto((event.peakRadS-3)/9,0,1),.18,1);
