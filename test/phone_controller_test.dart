@@ -296,6 +296,55 @@ void main() {
       },
     );
 
+    test('leaving releases the slot immediately and allows the same QR to reconnect', () async {
+      final (ws, r) = await join(0);
+      await next(r);
+      ws.add(jsonEncode({'type': 'input', 'move': 'advance', 'guard': true}));
+      await until(() => hub.slots[0].guard);
+      ws.add(jsonEncode({'type': 'leave'}));
+      await until(() => !hub.slots[0].connected);
+      expect(hub.slots[0].move, 'neutral');
+      expect(hub.slots[0].guard, false);
+      final (fresh, reader) = await join(0);
+      await next(reader);
+      expect(hub.slots[0].connected, true);
+      await ws.close();
+      await fresh.close();
+    });
+
+    test('silent neutral phone expires even with an open transport', () async {
+      final (ws, r) = await join(0);
+      await next(r);
+      expect(hub.slots[0].connected, true);
+      await Future.doWhile(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        return hub.slots[0].connected;
+      }).timeout(const Duration(seconds: 6));
+      expect(hub.slots[0].move, 'neutral');
+      await ws.close();
+    });
+
+    test('reset invalidates old codes and disconnects both players', () async {
+      final (ws, r) = await join(0);
+      final (other, r2) = await join(1);
+      await next(r); await next(r2);
+      final old = hub.slots.map((s) => s.token).toList();
+      hub.resetPairing();
+      expect(hub.slots.every((s) => !s.connected), true);
+      expect(await next(r), {'type': 'reset'});
+      expect(await next(r2), {'type': 'reset'});
+      for (var i = 0; i < 2; i++) {
+        expect(hub.slots[i].token, isNot(old[i]));
+        await expectLater(WebSocket.connect(
+          "${base.replaceFirst('http', 'ws')}/pad-stream?k=${old[i]}",
+          headers: {'Origin': base}), throwsA(anything));
+      }
+      final (fresh, reader) = await join(0);
+      await next(reader);
+      expect(hub.slots[0].connected, true);
+      await ws.close(); await other.close(); await fresh.close();
+    });
+
     test(
       'a silent phone releases held movement; a reconnect replaces the old connection',
       () async {
