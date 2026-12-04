@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_controller.dart';
-import '../games.dart';
+import '../games.dart' hide games;
+import '../games.dart' as game_catalog show games;
+
 import '../companion/companion_page.dart';
 import '../companion/wake_lock.dart';
 import 'menu_button.dart';
@@ -10,6 +12,9 @@ import 'motion_page.dart';
 import 'restart_button.dart';
 import 'theme.dart';
 import 'touch_page.dart';
+
+// The desktop + companion flow is the supported golf setup.
+final games = game_catalog.games.where((g) => g.id != 'golf').toList(growable: false);
 
 /// Artwork for the home screen, keyed by game id.
 const _cardArt = {

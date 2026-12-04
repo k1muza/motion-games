@@ -73,6 +73,10 @@ flutter:
     - assets/display/games/fight/assets/arenas/
     - assets/display/games/fight/assets/characters/
     - assets/display/games/tennis/
+    - assets/display/games/golf/
+    - assets/display/games/golf/holes/
+    - assets/display/games/golf/vendor/
+    - assets/display/games/golf/utils/
     - assets/display/games/bowling/
     - assets/display/games/bowling/assets/characters/
     - assets/display/games/bowling/vendor/rapier/

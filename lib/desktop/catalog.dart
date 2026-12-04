@@ -50,9 +50,21 @@ final desktopGames = <DesktopGame>[
     framing: 'Head, shoulders and both hands',
     tags: const ['Upper body', '1–2 players', 'Sit or stand'],
     controls: const [
-      ControlHint(Icons.flash_on_rounded, 'Attack', 'Swing your sword hand in any direction.'),
-      ControlHint(Icons.shield_rounded, 'Shield', 'Raise your other hand in front of your chest and hold.'),
-      ControlHint(Icons.swap_horiz_rounded, 'Advance / retreat', 'Lean or step toward the screen to advance, back to retreat. Return to your start spot to stop.'),
+      ControlHint(
+        Icons.flash_on_rounded,
+        'Attack',
+        'Swing your sword hand in any direction.',
+      ),
+      ControlHint(
+        Icons.shield_rounded,
+        'Shield',
+        'Raise your other hand in front of your chest and hold.',
+      ),
+      ControlHint(
+        Icons.swap_horiz_rounded,
+        'Advance / retreat',
+        'Lean or step toward the screen to advance, back to retreat. Return to your start spot to stop.',
+      ),
     ],
     keyboardPlayer2: '← → move · ↑ attack · ↓ shield · / dodge',
   ),
@@ -65,8 +77,16 @@ final desktopGames = <DesktopGame>[
     framing: 'Head, shoulders and swinging arm',
     tags: const ['Upper body', 'Family or Advanced', '3 CPU levels'],
     controls: const [
-      ControlHint(Icons.sports_tennis_rounded, 'Swing', 'Swing your arm when the ring closes on the ball. Your player runs for you.'),
-      ControlHint(Icons.directions_walk_rounded, 'Advanced play', 'Side-step to move and step toward the camera to approach the net (full body in view).'),
+      ControlHint(
+        Icons.sports_tennis_rounded,
+        'Swing',
+        'Swing your arm when the ring closes on the ball. Your player runs for you.',
+      ),
+      ControlHint(
+        Icons.directions_walk_rounded,
+        'Advanced play',
+        'Side-step to move and step toward the camera to approach the net (full body in view).',
+      ),
     ],
   ),
   DesktopGame(
@@ -78,11 +98,52 @@ final desktopGames = <DesktopGame>[
     framing: 'Shoulders, hips and swinging arm',
     tags: const ['Take turns', '1–4 bowlers', 'Bumpers for little ones'],
     controls: const [
-      ControlHint(Icons.swap_horiz_rounded, 'Line up', 'Side-step to move your bowler across the lane.'),
-      ControlHint(Icons.sports_baseball, 'Bowl', 'Swing your arm forward gently. A bigger swing rolls the ball harder. Camera swing detection is experimental.'),
-      ControlHint(Icons.smartphone_rounded, 'Or use a phone', 'Choose Phone for Player 1 to aim, set power and hook, then tap BOWL.'),
+      ControlHint(
+        Icons.swap_horiz_rounded,
+        'Line up',
+        'Side-step to move your bowler across the lane.',
+      ),
+      ControlHint(
+        Icons.sports_baseball,
+        'Bowl',
+        'Swing your arm forward gently. A bigger swing rolls the ball harder. Camera swing detection is experimental.',
+      ),
+      ControlHint(
+        Icons.smartphone_rounded,
+        'Or use a phone',
+        'Choose Phone for Player 1 to aim, set power and hook, then tap BOWL.',
+      ),
+    ],
+  ),
+  DesktopGame(
+    info: gameById('golf'),
+    banner: 'assets/images/banner_golf.jpg',
+    card: 'assets/images/card_golf.jpg',
+    genre: 'Adventure miniature golf',
+    accent: const Color(0xff6dd59a),
+    framing: 'Phone controller · no camera required',
+    tags: const ['26 holes', 'Motion or touch', 'Precision putting'],
+    controls: const [
+      ControlHint(
+        Icons.explore,
+        'Aim',
+        'Point the top of the phone downward, screen facing the TV. Turn left or right.',
+      ),
+      ControlHint(
+        Icons.sports_golf,
+        'Putt',
+        'Move the phone gently back and then forward through the starting position.',
+      ),
+      ControlHint(
+        Icons.touch_app,
+        'Touch',
+        'Use the phone sliders to aim and set power.',
+      ),
     ],
   ),
 ];
 
-DesktopGame desktopGameById(String id) => desktopGames.firstWhere((g) => g.id == id, orElse: () => desktopGames.first);
+DesktopGame desktopGameById(String id) => desktopGames.firstWhere(
+  (g) => g.id == id,
+  orElse: () => desktopGames.first,
+);

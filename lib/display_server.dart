@@ -38,6 +38,7 @@ class DisplayServer extends ChangeNotifier {
     displaySecure = null;
     wakeLockStatus = 'inactive';
     displayAudio = null;
+    golfState = const {};
     bowlingReady = false;
     bowlingMode = 'family';
     bowlingPhase = 'idle';
@@ -50,6 +51,7 @@ class DisplayServer extends ChangeNotifier {
   /// The TV page's audio state (`running`, `locked`, `unsupported`, `disabled`), or null before it reports.
   /// A host can let the TV be the only audio renderer while this is `running`.
   String? displayAudio;
+  Map<String, dynamic> golfState = const {};
   bool bowlingReady = false;
   String bowlingMode = 'family';
   String bowlingPhase = 'idle';
@@ -182,6 +184,7 @@ class DisplayServer extends ChangeNotifier {
 
   WebSocket? _display;
   final Map<String, ByteData> _assets = {};
+  final Map<String, String> _streamedGolfAssets = {};
 
   /// Browser phone controllers (`/pad`), when the host app offers them (Windows desktop).
   PadHub? pads;
@@ -454,6 +457,14 @@ class DisplayServer extends ChangeNotifier {
         notifyListeners();
       }
     }
+    if (b['type'] == 'golf-state' &&
+        game == 'golf' &&
+        b['game'] == 'golf' &&
+        b['revision'] == revision &&
+        b['state'] is Map) {
+      golfState = Map<String, dynamic>.from(b['state'] as Map);
+      notifyListeners();
+    }
     if (b['type'] == 'bowling-state' &&
         b['game'] == 'bowling' &&
         b['revision'] == revision &&
@@ -547,8 +558,12 @@ class DisplayServer extends ChangeNotifier {
     for (final path in manifest.listAssets().where(
       (v) => v.startsWith('assets/display/'),
     )) {
-      _assets['/' + path.substring('assets/display/'.length)] = await rootBundle
-          .load(path);
+      final route = '/${path.substring('assets/display/'.length)}';
+      if (route.startsWith('/games/golf/holes/') && route.endsWith('.glb')) {
+        _streamedGolfAssets[route] = path;
+      } else {
+        _assets[route] = await rootBundle.load(path);
+      }
     }
     // Home-screen artwork shared with the phone UI, used by the TV waiting screen.
     for (final path in manifest.listAssets().where(
@@ -695,7 +710,10 @@ class DisplayServer extends ChangeNotifier {
           : r.uri.path == '/pad' && pads != null
           ? '/pad.html'
           : r.uri.path;
-      final bytes = _assets[path];
+      final golfAsset = _streamedGolfAssets[path];
+      final bytes =
+          _assets[path] ??
+          (golfAsset == null ? null : await rootBundle.load(golfAsset));
       if (bytes == null) {
         r.response.statusCode = 404;
         await r.response.close();
@@ -848,6 +866,7 @@ class DisplayServer extends ChangeNotifier {
       'p2': ?second,
       'game': game,
       'revision': revision,
+      if (game == 'golf' && p['golf'] is Map) 'golf': p['golf'],
       if (game == 'bowling') ...{
         if (p['controllerMode'] is String)
           'controllerMode': p['controllerMode'],
@@ -948,9 +967,10 @@ class DisplayServer extends ChangeNotifier {
   }
 
   void selectGame(String id, {String? view}) {
-    if (!['tennis', 'fight', 'bowling'].contains(id) ||
+    if (!['tennis', 'fight', 'bowling', 'golf'].contains(id) ||
         (gameSelected && id == game && view == this.view))
       return;
+    golfState = const {};
     game = id;
     gameSelected = true;
     revision++;

@@ -355,6 +355,12 @@ class DesktopController extends ChangeNotifier {
       case 'telemetry':
         _onTelemetry(m['data']);
         return;
+      case 'golfState':
+        if (playing?.id == 'golf' && m['state'] is Map) {
+          _localGolfState = Map<String, dynamic>.from(m['state'] as Map);
+          _pushPadState();
+        }
+        return;
       case 'bowlingState':
         final raw = m['state'];
         if (raw is Map && playing?.id == 'bowling') {
@@ -656,6 +662,7 @@ class DesktopController extends ChangeNotifier {
   }
 
   Future<void> play([DesktopGame? game]) async {
+    _localGolfState = const {};
     final g = game ?? selected;
     selected = g;
     playing = g;
@@ -1021,6 +1028,7 @@ class DesktopController extends ChangeNotifier {
   final PadHub _pads = PadHub();
   String phoneError = '';
   int _padShot = 0;
+  Map<String, dynamic> _localGolfState = const {};
   bool _localBowlingReady = false;
   String _localBowlingMode = 'family', _localBowlingPhase = 'idle';
   int _localBowlingEpoch = -1;
@@ -1033,7 +1041,7 @@ class DesktopController extends ChangeNotifier {
 
   /// True when [player] (0 or 1) plays [g] from a phone.
   bool usesPhone(DesktopGame g, int player) => player == 0
-      ? settings.p1Control == 'phone'
+      ? (g.id == 'golf' || settings.p1Control == 'phone')
       : settings.opponent(g.id) == 'phone';
 
   /// Player 1 plays the current (or selected) game with the webcam.
@@ -1142,6 +1150,9 @@ class DesktopController extends ChangeNotifier {
       'playing': playing != null,
       'inUse': [usesPhone(g, 0), usesPhone(g, 1)],
       'screens': [screen(0), screen(1)],
+      'golf': g.id == 'golf' && playing?.id == 'golf' && !paused
+          ? (castPlaying ? _tv?.golfState ?? const {} : _localGolfState)
+          : const {},
       'bowlingReady': ready,
       'bowlingMode': mode,
       'bowlingPhase': phase,
@@ -1167,6 +1178,7 @@ class DesktopController extends ChangeNotifier {
       'connected': s.connected,
       'move': s.move,
       'guard': s.guard,
+      'golf': s.golf,
       'bowling': s.bowling,
       'shot': ?shot,
       'advance': ?advance,
@@ -1177,6 +1189,31 @@ class DesktopController extends ChangeNotifier {
   void _onPadAction(PadAction a) {
     final g = playing;
     if (g == null || paused || !usesPhone(g, a.player)) return;
+    if (g.id != 'golf' && a.action.startsWith('golf')) return;
+    if (g.id == 'golf') {
+      final state = castPlaying ? _tv?.golfState ?? const {} : _localGolfState;
+      final controls = _pads.slots[a.player].golf;
+      final expected = switch (state['phase']) {
+        'preview' => 'golfStart',
+        'aim' => 'golfPutt',
+        'complete' => 'golfNext',
+        _ => '',
+      };
+      if (a.player != 0 ||
+          expected != a.action ||
+          controls['epoch'] != state['epoch'])
+        return;
+      _sendPad(
+        a.player,
+        shot: {
+          'id': ++_padShot,
+          'stroke': a.action,
+          'power': controls['power'],
+          'golfEpoch': controls['epoch'],
+        },
+      );
+      return;
+    }
     if (g.id == 'bowling') {
       final remoteBowlingState =
           _tv?.gameSelected == true && _tv?.game == 'bowling';

@@ -11,14 +11,17 @@ import 'wake_lock.dart';
 
 /// Offline, bundled HTML lab. No pairing or browser motion permissions.
 class MotionLabPage extends StatefulWidget {
-  const MotionLabPage({super.key});
+  const MotionLabPage({super.key, this.golf = false});
+  final bool golf;
 
   @override
   State<MotionLabPage> createState() => _MotionLabPageState();
 }
 
 class _MotionLabPageState extends State<MotionLabPage> {
-  static const _asset = 'assets/motion_lab/index.html';
+  String get _asset => widget.golf
+      ? 'assets/motion_lab/golf.html'
+      : 'assets/motion_lab/index.html';
   static const _files = MethodChannel('companion/files');
   static const _haptics = MethodChannel('companion/lab_haptics');
   late final WebViewController _web;
@@ -35,13 +38,15 @@ class _MotionLabPageState extends State<MotionLabPage> {
   void initState() {
     super.initState();
     if (!Platform.isAndroid) return;
-    _motion = MotionCapabilityService(onLifecycleEvent: (event) {
-      if (event == 'suspended' && _accept) {
-        _interrupted = true;
-        _accept = false;
-        if (!_busy) unawaited(_interrupt());
-      }
-    });
+    _motion = MotionCapabilityService(
+      onLifecycleEvent: (event) {
+        if (event == 'suspended' && _accept) {
+          _interrupted = true;
+          _accept = false;
+          if (!_busy) unawaited(_interrupt());
+        }
+      },
+    );
     _web = WebViewController();
     _subscription = _motion.batches.listen(_receive);
     _timer = Timer.periodic(const Duration(milliseconds: 50), (_) {
@@ -54,20 +59,24 @@ class _MotionLabPageState extends State<MotionLabPage> {
     try {
       await _web.setJavaScriptMode(JavaScriptMode.unrestricted);
       await _web.setBackgroundColor(const Color(0xff08131f));
-      await _web.addJavaScriptChannel('MotionLabNative',
-          onMessageReceived: (message) => unawaited(_command(message.message)));
-      await _web.setNavigationDelegate(NavigationDelegate(
-        onNavigationRequest: (request) =>
-            request.isMainFrame &&
-                    request.url == 'file:///android_asset/flutter_assets/$_asset'
-                ? NavigationDecision.navigate
-                : NavigationDecision.prevent,
-        onWebResourceError: (error) {
-          if (error.isForMainFrame != false && mounted) {
-            setState(() => _error = error.description);
-          }
-        },
-      ));
+      await _web.addJavaScriptChannel(
+        'MotionLabNative',
+        onMessageReceived: (message) => unawaited(_command(message.message)),
+      );
+      await _web.setNavigationDelegate(
+        NavigationDelegate(
+          onNavigationRequest: (request) =>
+              request.isMainFrame &&
+                  request.url == 'file:///android_asset/flutter_assets/$_asset'
+              ? NavigationDecision.navigate
+              : NavigationDecision.prevent,
+          onWebResourceError: (error) {
+            if (error.isForMainFrame != false && mounted) {
+              setState(() => _error = error.description);
+            }
+          },
+        ),
+      );
       await _web.loadFlutterAsset(_asset);
       if (mounted) setState(() => _ready = true);
     } catch (error) {
@@ -152,13 +161,16 @@ class _MotionLabPageState extends State<MotionLabPage> {
           _pending.clear();
           _nativeDrops = _bridgeDrops = 0;
           _interrupted = false;
-          _detectionMode = data['mode'] == 'detection' || data['mode'] == 'position';
+          _detectionMode =
+              data['mode'] == 'detection' || data['mode'] == 'position';
           _accept = true;
-          final result = await _motion.start(MotionRequest(
-            sampleRateHz: data['rate'] == 50 ? 50 : 100,
-            linearAcceleration: true,
-            orientation: true,
-          ));
+          final result = await _motion.start(
+            MotionRequest(
+              sampleRateHz: data['rate'] == 50 ? 50 : 100,
+              linearAcceleration: true,
+              orientation: true,
+            ),
+          );
           if (!mounted) return;
           if (_interrupted || !_motion.active) {
             await _finish('Interrupted while starting');
@@ -176,10 +188,15 @@ class _MotionLabPageState extends State<MotionLabPage> {
           if (!_accept || !_motion.active) return;
           final kind = data['kind'];
           final token = data['token'];
-          if ((kind != 'ready' && kind != 'captured' && kind != 'release' && kind != 'lock') || token is! int) return;
-          final cue = await _haptics.invokeMapMethod<String, Object?>(
-            'cue', {'kind': kind},
-          );
+          if ((kind != 'ready' &&
+                  kind != 'captured' &&
+                  kind != 'release' &&
+                  kind != 'lock') ||
+              token is! int)
+            return;
+          final cue = await _haptics.invokeMapMethod<String, Object?>('cue', {
+            'kind': kind,
+          });
           await _send('cue', {'token': token, ...?cue});
           break;
         case 'stop':
@@ -193,7 +210,7 @@ class _MotionLabPageState extends State<MotionLabPage> {
           }
           final stamp = DateTime.now().millisecondsSinceEpoch;
           await _files.invokeMethod<void>('shareJson', {
-            'name': 'bowling-motion-$stamp.json',
+            'name': '${widget.golf ? 'golf' : 'bowling'}-motion-$stamp.json',
             'contents': contents,
           });
           await _status('stopped', 'Android share sheet opened');
@@ -233,15 +250,17 @@ class _MotionLabPageState extends State<MotionLabPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: const Color(0xff08131f),
-    appBar: AppBar(title: const Text('Motion Lab')),
+    appBar: AppBar(
+      title: Text(widget.golf ? 'Golf Motion Playground' : 'Motion Lab'),
+    ),
     body: SafeArea(
       child: !Platform.isAndroid
           ? const Center(child: Text('Native motion lab requires Android.'))
           : _error != null
-              ? Center(child: Text(_error!))
-              : _ready
-                  ? WebViewWidget(controller: _web)
-                  : const Center(child: CircularProgressIndicator()),
+          ? Center(child: Text(_error!))
+          : _ready
+          ? WebViewWidget(controller: _web)
+          : const Center(child: CircularProgressIndicator()),
     ),
   );
 }

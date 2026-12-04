@@ -70,6 +70,7 @@ class PadSlot {
     'progress': 0,
   };
   Map<String, double> bowling = Map.of(idleBowling);
+  Map<String, double> golf = const {'angle': 0, 'power': 0, 'epoch': -1};
   int? rtt;
   DateTime _lastHeard = DateTime.now();
   final _actions = <DateTime>[];
@@ -78,6 +79,7 @@ class PadSlot {
   void _reset() {
     move = 'neutral';
     guard = false;
+    golf = const {'angle': 0, 'power': 0, 'epoch': -1};
     bowling = Map.of(PadSlot.idleBowling);
     _bowlingUpdateTimesUs.clear();
     _actions.clear();
@@ -197,12 +199,19 @@ class PadHub extends ChangeNotifier {
         if (_allowBowlingUpdate(slot) && _applyBowlingState(slot, m['state'])) {
           onInput?.call(slot.player);
         }
+      case 'golf':
+        if (_allowBowlingUpdate(slot) && _applyGolfState(slot, m['state'])) {
+          onInput?.call(slot.player);
+        }
       case 'action':
         final action = m['action'];
         if (action is! String ||
             !const [
               'swing',
               'bowlAdvance',
+              'golfStart',
+              'golfPutt',
+              'golfNext',
               'attack',
               'punchA',
               'punchB',
@@ -221,6 +230,9 @@ class PadHub extends ChangeNotifier {
             _allowBowlingUpdate(slot) &&
             _applyBowlingState(slot, m['bowling'])) {
           onInput?.call(slot.player);
+        }
+        if (action.startsWith('golf')) {
+          if (!_applyGolfState(slot, m['golf'])) return;
         }
         final power = (m['power'] is num ? (m['power'] as num).toDouble() : .7)
             .clamp(.15, 1.0);
@@ -247,6 +259,29 @@ class PadHub extends ChangeNotifier {
           ),
         );
     }
+  }
+
+  bool _applyGolfState(PadSlot slot, Object? value) {
+    if (value is! Map) return false;
+    final angle = value['angle'],
+        power = value['power'],
+        epoch = value['epoch'];
+    if (angle is! num ||
+        !angle.isFinite ||
+        power is! num ||
+        !power.isFinite ||
+        epoch is! num ||
+        !epoch.isFinite ||
+        epoch < 0 ||
+        epoch > 9007199254740991 ||
+        epoch != epoch.round())
+      return false;
+    slot.golf = {
+      'angle': angle.toDouble().clamp(-pi, pi),
+      'power': power.toDouble().clamp(0, 1),
+      'epoch': epoch.toDouble(),
+    };
+    return true;
   }
 
   bool _allowBowlingUpdate(PadSlot slot) {
@@ -322,7 +357,10 @@ class PadHub extends ChangeNotifier {
         (entry) => (entry.value - PadSlot.idleBowling[entry.key]!).abs() > .002,
       );
       if (s.connected &&
-          (s.move != 'neutral' || s.guard || bowlingMoved) &&
+          (s.move != 'neutral' ||
+              s.guard ||
+              bowlingMoved ||
+              s.golf['epoch']! >= 0) &&
           now.difference(s._lastHeard) > staleAfter) {
         s._reset();
         onInput?.call(s.player);

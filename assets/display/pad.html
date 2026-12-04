@@ -132,6 +132,7 @@ import {BowlingMotionRecognizer} from '/bowling-motion-recognizer.mjs';
 import {AutoBowlingMotionRecognizer} from '/bowling-auto-motion.mjs';
 import {BowlingMotionLab} from '/bowling-motion-lab.mjs';
 import {SwingPlayground} from '/bowling-swing-playground.mjs';
+import {GolfMotion} from '/golf-motion.mjs';
 const $=id=>document.getElementById(id);
 const token=new URLSearchParams(location.search).get('k')||'';
 let socket=null,retry=0,linked=false,state={},rtt=null;
@@ -508,8 +509,82 @@ function feedback(kind){
  el.dataset.kind=kind;el.classList.add('show');clearTimeout(fbTimer);fbTimer=setTimeout(()=>el.classList.remove('show'),900);
  vibrate(kind==='great'?[30,40,30]:kind==='good'?25:[60]);
 }
+// Golf controller: owns native sensors only while its own page is active.
+const golfMotion=new GolfMotion();
+let golfActive=false,golfStarting=false,golfGeneration=0,golfEpochSeen=-1,golfSentAt=0,golfTouch=false,golfShotSent=false;
+let golfAim=0,golfPower=.35;
+const golfRoot=document.createElement('section');golfRoot.id='golfPanel';golfRoot.hidden=true;
+golfRoot.style.cssText='flex:1;min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:12px';
+golfRoot.innerHTML='<strong id="golfStatus" style="font-size:26px;text-align:center"></strong><p id="golfHint" style="text-align:center"></p><button class="key primary" id="golfPrimary" style="min-height:100px;font-size:32px">READY</button><div id="golfTouchControls" hidden><label>Aim <input id="golfAim" type="range" min="-3.14159" max="3.14159" step=".005"></label><label>Power <input id="golfPower" type="range" min=".005" max="1" step=".005"></label></div><div id="golfMeter" style="font-size:18px;text-align:center"></div><button id="golfSwitch" style="min-height:44px">Use touch</button>';
+$('pad').after(golfRoot);
+const golfSupported=()=>capabilities.native===true&&!!capabilities.sensors?.orientation&&!!capabilities.sensors?.gyroscope;
+const golfAssigned=()=>state.game==='golf'&&slot()===0&&inUse();
+const golfLive=()=>golfAssigned()&&linked&&state.playing===true;
+function golfContext(){
+ const g=state.golf||{};
+ if(g.epoch!==golfEpochSeen){golfEpochSeen=g.epoch;golfShotSent=false;golfAim=Number.isFinite(g.angle)?g.angle:0;golfPower=.35;golfMotion.reset(golfAim);$('golfAim').value=golfAim;$('golfPower').value=golfPower}
+ return g;
+}
+function golfSend(action=null){
+ const g=state.golf||{};if(!golfLive()||!Number.isSafeInteger(g.epoch)||golfShotSent)return;
+ const controls={angle:golfAim,power:golfPower,epoch:g.epoch};
+ if(action){golfShotSent=true;send({type:'action',action,golf:controls,power:golfPower});golfRender();setTimeout(()=>{if(golfShotSent&&state.golf?.epoch===controls.epoch){golfShotSent=false;golfMotion.reset(golfAim);golfRender()}},1600)}
+ else if(g.phase==='aim'&&performance.now()-golfSentAt>=45){golfSentAt=performance.now();send({type:'golf',state:controls})}
+}
+function golfRender(){
+ const assigned=golfAssigned();golfRoot.hidden=!assigned;golfRoot.style.display=assigned?'flex':'none';
+ if(!assigned){if(golfActive||golfStarting)void golfStop();return}
+ $('pad').hidden=true;$('motionPanel').hidden=true;$('motionMode').hidden=true;
+ const g=golfContext(),touch=golfTouch||!golfSupported(),phase=g.phase;
+ const p=$('golfPrimary'), status=$('golfStatus'),hint=$('golfHint');
+ $('golfSwitch').hidden=!golfSupported();$('golfSwitch').textContent=touch?'Use motion':'Use touch';
+ $('golfTouchControls').hidden=!touch||phase!=='aim';
+ $('golfMeter').textContent=phase==='aim'?(touch?'Power '+Math.round(golfPower*100)+'%':golfMotion.phase==='settling'?'':Math.round(golfMotion.power*100)+'% power'):'';
+ p.disabled=!golfLive()||golfStarting||golfShotSent;
+ if(!golfLive()){status.textContent='Waiting for game';hint.textContent='Start Adventure Golf on the computer.';p.textContent='WAIT';p.disabled=true;return}
+ if(phase==='preview'){status.textContent='Hole '+g.hole;hint.textContent='Look at the course on the TV.';p.textContent='START';return}
+ if(phase==='complete'){status.textContent='Hole complete!';hint.textContent='Well played.';p.textContent='NEXT HOLE';return}
+ if(phase!=='aim'){status.textContent='Watch the TV';hint.textContent='';p.textContent='WAIT';p.disabled=true;return}
+ if(touch){status.textContent='Aim & putt';hint.textContent='Set the direction and power.';p.textContent='PUTT';return}
+ if(!golfActive){status.textContent='Ready to putt?';hint.textContent='Hold with both hands, top down, screen facing the TV.';p.textContent='READY';return}
+ const phaseText={settling:'Hold still',aim:'Aim & swing',back:'Backswing',forward:'Swing forward',spent:'Watch the TV'};
+ status.textContent=phaseText[golfMotion.phase]||'Hold still';hint.textContent=golfMotion.phase==='aim'?'Turn left or right. Swing gently.':'';
+ p.textContent=golfMotion.phase==='settling'?'HOLD STILL':golfMotion.phase==='spent'?'WAIT':'PUTT';p.disabled=true;
+}
+async function golfStart(){
+ if(golfStarting||golfActive||!golfLive())return;golfStarting=true;const gen=++golfGeneration;golfRender();
+ try{const r=await Controller.motion.start({gyroscope:true,orientation:true,accelerometer:true,linearAcceleration:true,sampleRate:100});
+ if(gen!==golfGeneration)return;
+ if(!r.activeSensors?.includes('orientation')||!r.activeSensors?.includes('gyroscope'))throw Error('Motion sensors unavailable');
+ golfActive=true;golfMotion.reset(golfAim);await Controller.screen.setKeepAwake(true).catch(()=>{});
+ }catch(e){if(gen===golfGeneration){await Controller.motion.stop().catch(()=>{});golfTouch=true}}
+ finally{if(gen===golfGeneration){golfStarting=false;golfRender()}}
+}
+async function golfStop(){
+ if(!golfActive&&!golfStarting)return;
+ ++golfGeneration;golfActive=golfStarting=false;golfMotion.reset(golfAim);
+ await Controller.motion.stop().catch(()=>{});await Controller.screen.setKeepAwake(false).catch(()=>{});golfRender();
+}
+$('golfPrimary').onclick=()=>{
+ const phase=golfContext().phase;
+ if(phase==='preview')golfSend('golfStart');
+ else if(phase==='complete')golfSend('golfNext');
+ else if(phase==='aim'){if(golfTouch||!golfSupported())golfSend('golfPutt');else void golfStart()}
+};
+$('golfSwitch').onclick=async()=>{if(golfActive||golfStarting)await golfStop();golfTouch=!golfTouch;golfMotion.reset(golfAim);golfRender()};
+$('golfAim').oninput=()=>{golfAim=Number($('golfAim').value);golfSend();golfRender()};
+$('golfPower').oninput=()=>{golfPower=Number($('golfPower').value);golfSend();golfRender()};
+Controller.motion.onSample(s=>{
+ if(!golfActive||!golfLive()||golfContext().phase!=='aim'||golfShotSent)return;
+ const event=golfMotion.sample(s);golfAim=golfMotion.angle;golfPower=golfMotion.power;
+ if(event?.type==='ready'||event?.type==='lock')void Controller.haptics.trigger('light').catch(()=>{});
+ if(event?.type==='putt'){golfAim=event.angle;golfPower=event.power;golfSend('golfPutt');void Controller.haptics.trigger('medium').catch(()=>{})}
+ else golfSend();
+ if(s.sensor==='orientation')golfRender();
+});
+
 function render(){
- $('swingPlaygroundButton').hidden=!capabilities.native;
+ $('swingPlaygroundButton').hidden=!capabilities.native||state.game==='golf';
  syncMotionGameContext();
  const player=state.player||'';
  document.documentElement.dataset.player=String(player);
@@ -525,8 +600,8 @@ function render(){
   :state.game==='bowling'&&capabilities.native&&!nativeMotionAvailable()?'This phone is missing a required gyroscope, orientation or acceleration sensor. Touch controls remain available.'
   :!state.playing?'Ready. The match starts when Play is pressed on the computer.':'';
  note.textContent=text;note.hidden=!text||(motionSessionAvailable()&&motionView);
- layout();
- for(const b of document.querySelectorAll('button.key'))b.disabled=!linked;
+ if(golfAssigned()) {golfRender();} else {golfRender();layout();}
+ for(const b of document.querySelectorAll('button.key'))if(b.id!=='golfPrimary')b.disabled=!linked;
 }
 
 // ------------------------------------------------------------ connection
@@ -534,19 +609,20 @@ function connect(){
  clearTimeout(retry);
  if(suspended||pairingInvalid||document.hidden||!token||socket)return;
  const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/pad-stream?k='+encodeURIComponent(token));socket=ws;
- ws.onopen=()=>{if(socket!==ws)return;linked=true;send({type:'ping',t:performance.now()});sendInput();render()};
+ ws.onopen=()=>{if(socket!==ws)return;linked=true;golfEpochSeen=-1;golfShotSent=false;send({type:'ping',t:performance.now()});sendInput();render()};
  ws.onmessage=e=>{if(socket!==ws)return;let m;try{m=JSON.parse(e.data)}catch{return}
   if(m.type==='state'){state=m;render();if((motionActive||motionStarting)&&!motionSessionAvailable())void stopMotion('Bowling is no longer assigned to this player. Motion sensors stopped.')}
   else if(m.type==='pong'&&Number.isFinite(m.t)){rtt=Math.round(performance.now()-m.t);send({type:'rtt',ms:rtt})}
   else if(m.type==='feedback')feedback(m.verdict)
-  else if(m.type==='replaced'||m.type==='reset'){pairingInvalid=true;clearTimeout(retry);socket=null;linked=false;ws.close();void stopMotion('Controller pairing ended.');$('note').hidden=false;$('note').textContent=m.type==='reset'?'Console reset. Scan the new QR code to reconnect.':'This player is now controlled from another phone. Reload to take over.';$('dot').classList.remove('on');for(const b of document.querySelectorAll('button.key'))b.disabled=true}};
- ws.onclose=()=>{if(socket!==ws)return;socket=null;linked=false;void stopMotion('Console connection lost. Motion sensors stopped; reconnecting…');render();if(!suspended&&!pairingInvalid&&!document.hidden)retry=setTimeout(connect,1500)};
+  else if(m.type==='replaced'||m.type==='reset'){pairingInvalid=true;clearTimeout(retry);socket=null;linked=false;ws.close();void golfStop();if(state.game!=='golf')void stopMotion('Controller pairing ended.');$('note').hidden=false;$('note').textContent=m.type==='reset'?'Console reset. Scan the new QR code to reconnect.':'This player is now controlled from another phone. Reload to take over.';$('dot').classList.remove('on');for(const b of document.querySelectorAll('button.key'))b.disabled=true}};
+ ws.onclose=()=>{if(socket!==ws)return;socket=null;linked=false;void golfStop();if(state.game!=='golf')void stopMotion('Console connection lost. Motion sensors stopped; reconnecting…');render();if(!suspended&&!pairingInvalid&&!document.hidden)retry=setTimeout(connect,1500)};
 }
 // Heartbeat: keeps held buttons alive on the computer and measures the network delay for swing timing.
 setInterval(()=>{if(linked){send({type:'ping',t:performance.now()});sendInput()}},500);
 // Closing or hiding the controller explicitly releases its slot. Socket identity
 // prevents an old close callback from disconnecting a newly resumed session.
 function suspendConnection(){
+ void golfStop();
  suspended=true;clearTimeout(retry);held.move.clear();held.guard.clear();
  document.querySelectorAll('.down').forEach(b=>b.classList.remove('down'));
  if(playground.isOpen)void playground.stop();
@@ -564,7 +640,7 @@ const root=document.documentElement;
 if(!(root.requestFullscreen||root.webkitRequestFullscreen))$('full').hidden=true;
 $('full').onclick=()=>{const full=document.fullscreenElement||document.webkitFullscreenElement;if(full)(document.exitFullscreen||document.webkitExitFullscreen).call(document);else{const r=(root.requestFullscreen||root.webkitRequestFullscreen).call(root);r?.then?.(()=>screen.orientation?.lock?.(state.game==='tennis'?'portrait':'landscape').catch(()=>{})).catch?.(()=>{})}};
 Controller.getCapabilities().then(value=>{capabilities=value||{native:false,sensors:{}};if(capabilities.native&&capabilities.sensors?.gyroscope)motionView=true;render()}).catch(()=>{capabilities={native:false,sensors:{}};render()});
-function cleanup(){if(playground.isOpen)void playground.stop();playground.unsubscribe?.();clearTimeout(retry);clearTimeout(calibrationTimer);motionGeneration++;bowlingMotion.disarm();labMotion.disarm();removeMotionSamples();if(!motionLabOpen)send({type:'bowling',state:{x:0,angle:0,power:.72,spin:0,motion:0,yaw:0,pitch:0,roll:0,armed:0,energy:0}});if(capabilities.native){void Controller.motion.stop().catch(()=>{});void Controller.screen.setKeepAwake(false).catch(()=>{})}send({type:'leave'});const ws=socket;socket=null;linked=false;suspended=true;try{ws?.close()}catch{}}
+function cleanup(){void golfStop();if(playground.isOpen)void playground.stop();playground.unsubscribe?.();clearTimeout(retry);clearTimeout(calibrationTimer);motionGeneration++;bowlingMotion.disarm();labMotion.disarm();removeMotionSamples();if(!motionLabOpen)send({type:'bowling',state:{x:0,angle:0,power:.72,spin:0,motion:0,yaw:0,pitch:0,roll:0,armed:0,energy:0}});if(capabilities.native){void Controller.motion.stop().catch(()=>{});void Controller.screen.setKeepAwake(false).catch(()=>{})}send({type:'leave'});const ws=socket;socket=null;linked=false;suspended=true;try{ws?.close()}catch{}}
 addEventListener('pagehide',e=>{if(e.persisted)suspendConnection();else cleanup()});addEventListener('pageshow',e=>{if(e.persisted)resumeConnection()});addEventListener('beforeunload',cleanup);
 if(!token){$('note').textContent='This link is missing its player code. Scan the QR code on the computer again.'}else{render();connect()}
 </script>

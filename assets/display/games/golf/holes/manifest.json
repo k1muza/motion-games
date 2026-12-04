@@ -1,0 +1,188 @@
+{
+  "source": "course-nine.glb",
+  "sourceSha256": "596a3dcb5fea3a8b489a2c5fad6a0f25e6e576e05cdaf3ae0961cdf2e94fcc2b",
+  "holes": [
+    {
+      "hole": 1,
+      "file": "hole-01.glb",
+      "bytes": 2341900,
+      "nodes": 23,
+      "sha256": "990973bdf0cb4ea0f46c13f2afd6ad513659212451210f930fb873ad4520c9e6"
+    },
+    {
+      "hole": 2,
+      "file": "hole-02.glb",
+      "bytes": 2918752,
+      "nodes": 29,
+      "sha256": "83e09d28540864217a390dff012005a5c4fe9cf09a415c4b57df4abf4c853ca9"
+    },
+    {
+      "hole": 3,
+      "file": "hole-03.glb",
+      "bytes": 2712200,
+      "nodes": 27,
+      "sha256": "2797dcec4c792d0fff6eda65ccc0120e10076e5755f329aeaab93a27790cbb0b"
+    },
+    {
+      "hole": 4,
+      "file": "hole-04.glb",
+      "bytes": 2660884,
+      "nodes": 24,
+      "sha256": "2124a18cae258f0f7d2c4e1cea73ab24010ad6a7f6756f82905ce07bac232c59"
+    },
+    {
+      "hole": 5,
+      "file": "hole-05.glb",
+      "bytes": 3130404,
+      "nodes": 23,
+      "sha256": "772ea09ba7504c02cf60e52d1341211bfeaacf30f8914187ada467e733d925eb"
+    },
+    {
+      "hole": 6,
+      "file": "hole-06.glb",
+      "bytes": 4189308,
+      "nodes": 44,
+      "sha256": "ffd1fdca488b13c12fdab5f94c3b3279cdc72782485a699e5835d7248dcc268d"
+    },
+    {
+      "hole": 7,
+      "file": "hole-07.glb",
+      "bytes": 3781684,
+      "nodes": 27,
+      "sha256": "aed0c4b69a43954b6f22a35bd14ab58bc9308023537115aba63c1e5394ef7a08"
+    },
+    {
+      "hole": 8,
+      "file": "hole-08.glb",
+      "bytes": 4196772,
+      "nodes": 26,
+      "sha256": "e74bc66f9c47650f9f077aa7d63458b0e7c95faf6431dfd1f1b34a67418d68fc"
+    },
+    {
+      "hole": 9,
+      "file": "hole-09.glb",
+      "bytes": 4047588,
+      "nodes": 26,
+      "sha256": "dbaef39e87899158abc2124157297d35bfe6186a3b145471131302aa95815c3b"
+    },
+    {
+      "hole": 10,
+      "file": "hole-10.glb",
+      "bytes": 4274996,
+      "nodes": 24,
+      "sha256": "b7088fbfe995736b2cd13e8e70a8a0717b45bf9847f89e21ee7875ac1ec7198b"
+    },
+    {
+      "hole": 11,
+      "file": "hole-11.glb",
+      "bytes": 4154620,
+      "nodes": 26,
+      "sha256": "a259f42d28d2a40324f261822f73a6ab51e6550666cb35dffca20925454c2fa3"
+    },
+    {
+      "hole": 12,
+      "file": "hole-12.glb",
+      "bytes": 5119244,
+      "nodes": 26,
+      "sha256": "3acd70e65cf2b26fdde13bc4a81837d57fe2bb027a2505779d188e8cbab7bf86"
+    },
+    {
+      "hole": 13,
+      "file": "hole-13.glb",
+      "bytes": 3581944,
+      "nodes": 27,
+      "sha256": "b65535fc823bb85bd07ec290cf81adfd3e85e6556864d1125ff1997fac3cfc93"
+    },
+    {
+      "hole": 14,
+      "file": "hole-14.glb",
+      "bytes": 4937044,
+      "nodes": 30,
+      "sha256": "8b49512460b1240236dfba29e4281e8aa628855d2386fca2e5d50aba574c900b"
+    },
+    {
+      "hole": 15,
+      "file": "hole-15.glb",
+      "bytes": 4970352,
+      "nodes": 29,
+      "sha256": "231c1bd26a1cd05802a6a308488e7d83ecf093e6cadb4117c57360931158aa2f"
+    },
+    {
+      "hole": 16,
+      "file": "hole-16.glb",
+      "bytes": 4660796,
+      "nodes": 29,
+      "sha256": "2c0c36b93447620ab168ea480e5f386236367db06327064bb8889ed4076d1eac"
+    },
+    {
+      "hole": 17,
+      "file": "hole-17.glb",
+      "bytes": 5266032,
+      "nodes": 31,
+      "sha256": "742ed7e6ce0e6c9d9fb9f8b23d612550095286801b6b514afb1160de36be0a1c"
+    },
+    {
+      "hole": 18,
+      "file": "hole-18.glb",
+      "bytes": 6594220,
+      "nodes": 30,
+      "sha256": "17a20c42a7014bd01386ec550319359374d62dda783c1e0f920498baef41822a"
+    },
+    {
+      "hole": 19,
+      "file": "hole-19.glb",
+      "bytes": 5125704,
+      "nodes": 33,
+      "sha256": "9a827356d8e6ce32eb2a83ecf27577911c148a54985a2549cd9e877c9661499d"
+    },
+    {
+      "hole": 20,
+      "file": "hole-20.glb",
+      "bytes": 9546976,
+      "nodes": 48,
+      "sha256": "72b2b800698fe8d4727f893ce7f17e8d5e610faa5cec0e3d5278e49b5ec5c502"
+    },
+    {
+      "hole": 21,
+      "file": "hole-21.glb",
+      "bytes": 3414896,
+      "nodes": 18,
+      "sha256": "66d0bfd8ed6793b4d1f36d3e8980afd9ac1229a6f81e0039e3f9f61392bcaebc"
+    },
+    {
+      "hole": 22,
+      "file": "hole-22.glb",
+      "bytes": 3460228,
+      "nodes": 18,
+      "sha256": "e07687289e0cc25f8b5ed1ca787f5771d30fa3ebff6ae32cb553e80304a139be"
+    },
+    {
+      "hole": 23,
+      "file": "hole-23.glb",
+      "bytes": 3524912,
+      "nodes": 18,
+      "sha256": "73f5d0164de865a4eb1eb784c681b0f2377fb19ca6cf78d9ea82a790795ec1d4"
+    },
+    {
+      "hole": 24,
+      "file": "hole-24.glb",
+      "bytes": 3962888,
+      "nodes": 17,
+      "sha256": "a2d6c99ebc5b18f1d5d758dea3a984ed3055c417a289359185ec3291a8234cfa"
+    },
+    {
+      "hole": 25,
+      "file": "hole-25.glb",
+      "bytes": 3624952,
+      "nodes": 18,
+      "sha256": "61a9560036a5406973a62850d085c7e50ce210a38ad5f9a2402d3d05feebb8ca"
+    },
+    {
+      "hole": 26,
+      "file": "hole-26.glb",
+      "bytes": 3521864,
+      "nodes": 19,
+      "sha256": "be53b73e3b396bc90f5b572b1d28c34338c8a455e38c998be6961e4361bc4b4b"
+    }
+  ]
+}

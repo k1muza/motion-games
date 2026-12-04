@@ -1,0 +1,477 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Adventure Golf • Meadow Trails</title><style>
+*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#b3d5de;font:16px system-ui;color:white}canvas{display:block}#hud{position:absolute;inset:0;pointer-events:none;padding:24px;display:flex;flex-direction:column;justify-content:space-between}#top,#bottom{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.panel{background:#19392ee8;border:1px solid #ffffff40;border-radius:17px;padding:15px 20px;box-shadow:0 5px 25px #172f3440;pointer-events:auto}small{display:block;color:#c4d9bd;font-size:11px;letter-spacing:2px;font-weight:800}h1{margin:3px 0;font-size:clamp(20px,3vw,33px)}#score{font-size:25px;font-weight:800}button{background:#f6cf66;color:#283a2c;border:0;padding:13px 20px;border-radius:12px;font-size:15px;font-weight:800;cursor:pointer}button:disabled{opacity:.45;cursor:default}#power{width:min(250px,35vw);accent-color:#f6cf66}#message{position:absolute;left:50%;top:32%;transform:translate(-50%,-50%);text-align:center;font-size:36px;font-weight:900;text-shadow:0 2px 12px #18362f;pointer-events:none}#controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap}#status{font-size:13px;color:#e8e9d8;margin-top:6px}#error{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:#18362f;font-weight:800} @media(max-width:600px){#hud{padding:9px}.panel{padding:10px}#bottom{flex-wrap:wrap}#controls{gap:7px}button{padding:10px 14px}}
+@media(max-width:600px){#top{gap:7px}#top>.panel:first-child{flex:1;min-width:0}#top>.panel:last-child{flex:0 0 105px;min-width:0}#top small{font-size:9px;letter-spacing:1px}#top h1{font-size:18px;line-height:1.15}#score{font-size:21px}#bottom{gap:6px;align-items:flex-end}#bottom>.panel:first-child{width:100%;padding:9px}#controls{display:grid;grid-template-columns:36px 36px minmax(0,1fr) 65px;gap:6px}#controls button{padding:10px 4px}#controls label{display:flex;align-items:center;gap:4px;font-size:12px;min-width:0}#power{width:100%;min-width:0}#status2{display:none}#bottom>.panel:last-child{padding:6px}#bottom>.panel:last-child button{padding:8px 12px;font-size:12px}} 
+[hidden]{display:none!important}.largeNext{min-height:58px!important;font-size:22px!important;min-width:170px}#familyControls{display:flex;flex-direction:column;gap:7px;min-width:240px}#bigPutt{font-size:25px;letter-spacing:1px;min-height:64px;background:linear-gradient(180deg,#ffe799,#efb843);box-shadow:0 4px 0 #ac7725;touch-action:none;user-select:none}#bigPutt:active{transform:translateY(2px)}#familyHint{font-size:13px;color:#dceac9;text-align:center}#charge{height:6px;background:#ffffff24;border-radius:8px;overflow:hidden}#chargeFill{width:0%;height:100%;background:#ffe08a;transition:width .07s linear}#modeBar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px}#mode{background:#284b3d;color:white;border:1px solid #ffffff44;border-radius:8px;padding:7px;font-size:13px}#assist,#soundToggle{font-size:12px;padding:8px 10px}#stars{font-size:23px;color:#ffd85f;letter-spacing:2px;line-height:1.1}#message{z-index:5;max-width:90%;width:max-content;font-size:clamp(25px,6vw,48px);line-height:1.1;white-space:pre-line}#message.success{color:#fff0a8;animation:pop .42s cubic-bezier(.2,1.5,.5,1)}@keyframes pop{from{opacity:0;transform:translate(-50%,-50%) scale(.55)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}#party{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:4}.confetti{position:absolute;top:-16px;width:9px;height:14px;border-radius:2px;animation:fall var(--dur) linear forwards;animation-delay:var(--delay)}@keyframes fall{to{transform:translate(var(--dx),110vh) rotate(var(--rot));opacity:.1}}#next:not(:disabled){background:#f8d66f;animation:nextGlow 1.5s ease-in-out infinite}@keyframes nextGlow{50%{box-shadow:0 0 14px #ffdc6b88}}@media(prefers-reduced-motion:reduce){.confetti{display:none}#message.success,#next{animation:none!important}}@media(max-width:600px){#familyControls{min-width:0}#bigPutt{min-height:58px;font-size:23px}#familyHint{font-size:12px}#modeBar{gap:5px;margin-top:6px}#mode{max-width:148px}#stars{font-size:19px}#message{top:30%}}
+
+/* v15 — compact, context-aware gameplay HUD */
+#hud{padding:clamp(8px,1.2vw,18px);gap:8px}
+#top{align-items:flex-start;gap:8px}
+.panel{background:rgba(18,39,30,.72);border:1px solid #ffffff20;border-radius:12px;box-shadow:0 2px 10px #0c201a20;padding:9px 12px}
+#top>.panel:first-child{flex:0 1 auto;width:max-content;max-width:calc(100% - 104px);min-width:0;position:relative}
+.holeInfo{display:flex;align-items:center;gap:10px}
+.holeCopy{min-width:0}
+#top h1{font-size:clamp(15px,1.55vw,24px);line-height:1.18;letter-spacing:-.3px;margin:2px 0;overflow-wrap:anywhere}
+#top small{font-size:9px;letter-spacing:1.3px;line-height:1.2;color:#d9e7cd}
+#par{font-size:11px;line-height:1.2;color:#e4edda}
+#top>.panel:last-child{flex:0 0 auto;min-width:86px;text-align:right;padding:8px 11px}
+#score{font-size:clamp(19px,2vw,28px);line-height:1.15;font-variant-numeric:tabular-nums}
+#stars{font-size:15px;letter-spacing:1px;margin-top:2px}
+button{min-height:36px;padding:8px 13px;border-radius:8px;font-size:13px;line-height:1.1}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #ffe18a;outline-offset:3px}
+.iconButton{width:34px;min-width:34px;height:34px;padding:0;background:#ffffff17;color:#f3f7ee;font-size:20px}
+#modeBar{position:absolute;z-index:9;top:calc(100% + 6px);left:0;display:grid;width:204px;gap:8px;margin:0;background:#18392ff2;border:1px solid #ffffff30;border-radius:10px;padding:12px;box-shadow:0 4px 20px #0003}
+#modeBar label{font-size:11px;color:#dae9d6}#mode{max-width:none;width:100%;min-height:38px}
+#modeBar button{background:#ffffff12;color:#f5f4e9;border:1px solid #ffffff26;text-align:left;min-height:38px}
+#bottom{width:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:5px}
+#bottom>.panel:first-child{flex:0 0 auto;width:auto;max-width:100%;padding:6px}
+#controls{display:flex;flex-wrap:nowrap;gap:5px;align-items:center}
+#controls button{min-height:40px;min-width:38px;padding:8px 12px}
+#controls #left,#controls #right{background:#ffffff13;color:#fff;border:1px solid #ffffff28}
+#controls label{display:flex;align-items:center;gap:7px;font-size:12px;min-width:0}
+#power{width:clamp(80px,14vw,200px);min-width:0;margin:0}
+#putt{min-width:76px}
+#controls #assist{background:transparent;color:#ffe39b;border:0;font-weight:600;padding:6px 8px;font-size:12px}
+#status{font-size:12px;margin:0;text-shadow:0 1px 4px #14251d,0 1px 6px #14251d;color:#fff;text-align:center;min-height:14px;pointer-events:none}
+#familyControls{min-width:0;gap:4px;width:clamp(220px,29vw,330px)}
+#familyHint{font-size:11px;color:#f0f4e7}
+#bigPutt{min-height:46px;font-size:21px;border-radius:9px;box-shadow:0 2px 0 #ac7725}
+#charge{height:4px}
+#nextPanel{pointer-events:auto}
+#next{min-height:44px;padding:10px 23px;font-size:16px}
+.largeNext{min-height:48px!important;font-size:19px!important;min-width:152px}
+#hud.isMoving #top{opacity:.70}
+#hud.isMoving #status{opacity:.85}
+#hud #top,#hud #status{transition:opacity .24s ease}
+#hud.quiet:not(.isMoving) #top{opacity:.72}
+#hud.quiet:not(.isMoving) #top:hover,#hud.quiet:not(.isMoving) #top:focus-within{opacity:1}
+#hud.settingsOpen #top{opacity:1!important}
+@media(max-width:600px){
+ #hud{padding:8px}#top{gap:6px}#top>.panel:first-child{max-width:calc(100% - 91px);padding:7px 8px;gap:5px}#top>.panel:last-child{padding:7px 8px;min-width:81px}
+ #top h1{font-size:15px}#top small{font-size:8px}#score{font-size:20px}#stars{font-size:13px}
+ .iconButton{width:36px;min-width:36px;height:36px}
+ #bottom>.panel:first-child{width:100%;max-width:400px;padding:5px}
+ #controls{display:flex;gap:4px;justify-content:center}
+ #controls button{min-height:44px;min-width:38px;padding:7px 9px}
+ #controls label{flex:1;gap:4px;min-width:48px}
+ #controls label span{font-size:10px}#power{width:100%}
+ #controls #putt{min-width:57px}#controls #assist{min-width:34px;padding:4px;font-size:20px}
+ #assist span{display:none}#familyControls{width:100%}#bigPutt{min-height:50px}
+ #status{font-size:11px}#modeBar{width:190px}
+}
+@media(max-width:350px){#controls label span{display:none}#controls button{padding:6px 7px;min-width:33px}#controls #putt{min-width:52px}}
+@media(prefers-reduced-motion:reduce){#hud #top,#hud #status{transition:none}}
+
+
+/* Hole picker: use the existing title, not another persistent HUD panel. */
+#holeToggle{display:flex;align-items:center;gap:7px;background:none;color:inherit;text-align:left;padding:0;border:0;min-height:32px;font:inherit;width:100%}
+#holeToggle .holeChevron{font-size:.74em;color:#e6eacb;flex:none}
+#holePicker{position:absolute;z-index:10;top:calc(100% + 6px);left:0;width:min(350px,calc(100vw - 20px));max-height:min(72vh,480px);overflow-y:auto;background:#18392ff7;border:1px solid #ffffff30;border-radius:12px;padding:12px;box-shadow:0 6px 24px #0005}
+#holePicker h2{font-size:15px;margin:0 0 8px}
+#holeList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#holeList button{min-height:51px;display:flex;align-items:center;gap:7px;text-align:left;background:#ffffff12;color:#f8f7ef;border:1px solid #ffffff22;font-size:12px;padding:7px}
+#holeList button[aria-current="true"]{background:#f6cf66;color:#283a2c;border-color:#f6cf66}
+.holeNumber{font-weight:900;min-width:20px;font-size:18px;text-align:center}
+.holeName{font-weight:700;line-height:1.15}
+#holePickerNote{font-size:11px;color:#d9e7cd;margin:9px 0 0}
+#hud.holesOpen #top{opacity:1!important}
+@media(max-width:600px){#holeToggle{min-height:32px;gap:4px}#holePicker{max-height:64vh}#holeList button{min-height:44px}}
+canvas{touch-action:none;user-select:none}canvas.aimHover{cursor:grab}canvas.aimDragging{cursor:grabbing}#cameraToggle{background:#ffffff17;color:#f3f7ee;border:1px solid #ffffff25;white-space:nowrap;font-size:12px;font-weight:750;padding:7px 10px;min-height:34px;display:flex;align-items:center;gap:6px}
+#cameraToggle svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+@media(max-width:600px){#cameraToggle{padding:7px;min-height:36px;gap:3px;font-size:10px}.holeInfo{gap:5px}#cameraToggle svg{width:13px;height:13px}}
+#error{z-index:20;padding:14px 20px;border-radius:12px;background:#19392ef2;color:#f6f1da;text-align:center;box-shadow:0 5px 24px #0004;max-width:90vw}#error button{margin:8px 4px 0}#graphics{background:#284b3d;color:white;border:1px solid #ffffff44;border-radius:8px;padding:7px;min-height:38px;font-size:13px;width:100%}</style><script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/"}}</script></head><body><div id="error" role="status">Loading Adventure Golf…</div><div id="hud"><div id="top"><div class="panel holeInfo"><div class="holeCopy"><small id="courseTheme">MEADOW TRAILS</small><h1><button id="holeToggle" aria-label="Choose a hole" aria-expanded="false" aria-controls="holePicker" disabled><span id="hole">Hole 1 · First Putt</span><span class="holeChevron" aria-hidden="true">▾</span></button></h1><div id="par">PAR 2</div></div><button id="cameraToggle" hidden disabled aria-label="Switch to putting view" title="Switch to putting view (V)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5l2-3h4l2 3"/><circle cx="12" cy="12" r="4"/></svg><span id="cameraToggleLabel">Putt view</span></button><button id="settingsToggle" class="iconButton" aria-label="Game settings" aria-expanded="false" title="Game settings">⚙</button><div id="holePicker" hidden><h2>Choose a hole</h2><div id="holeList"></div><p id="holePickerNote">Jump to any hole. Starts a fresh scorecard.</p></div><div id="modeBar" hidden><label for="mode">Difficulty</label><select id="mode" aria-label="Difficulty"><option value="little">Little Golfers</option><option value="junior">Junior Golfers</option><option value="pro">Pro Golfers</option></select><label for="graphics">Graphics</label><select id="graphics"><option value="full">Full quality</option><option value="tv">TV adaptive</option></select><button id="soundToggle" aria-label="Toggle voice and effects">Sound on</button><button id="reset" title="Restart this hole">Restart hole</button></div></div><div class="panel scoreInfo"><small>STROKES / TOTAL</small><div id="score">0 / 0</div><div id="stars" hidden>☆☆☆</div></div></div><div id="bottom"><div class="panel playPanel" id="playPanel"><div id="familyControls" hidden><div id="familyHint">Tap to putt, or hold for more power!</div><div id="charge"><div id="chargeFill"></div></div><button id="bigPutt">PUTT!</button></div><div id="controls"><button id="left" aria-label="Aim left" title="Aim left">◀</button><button id="right" aria-label="Aim right" title="Aim right">▶</button><label><span>Power</span><input id="power" type="range" min="0" max="100" value="55"></label><button id="putt">PUTT</button><button id="assist" hidden aria-label="Help me aim" title="Help me aim">✦ <span>Aim help</span></button></div><div id="status2" hidden></div></div><div id="nextPanel" hidden><button id="next" disabled>Next hole</button></div><div id="status" role="status" aria-live="polite">Aim your putt</div></div></div><div id="message" role="status" aria-live="polite"></div><div id="party" aria-hidden="true"></div>
+<script type="module">
+import * as THREE from 'three';import {GLTFLoader} from 'three/addons/GLTFLoader.js';
+const $=id=>document.getElementById(id), H=[{x:-3.25,L:4,name:'First Putt',par:2},{x:0,L:5,name:'Diamond Challenge',par:3},{x:3.25,L:6,name:'Castle & Windmill',par:3}];
+let idx=0, strokes=0,total=0,angle=0,moving=false,done=false,ready=false,ball,world,blades,px=0,pz=0,vx=0,vz=0,acc=0,prev=performance.now(),audio,drop=null;
+let mode="little",muted=false,holding=false,holdStart=0,plan=null,misses=0,shotStartDist=0,shotStartZ=0,passedObstacle=false,messageTime=0,starsEarned=Array(H.length).fill(0),shotSerial=0,dragAimSpeed=null;
+try{mode=localStorage.getItem("golfMode")||"little";if(!["little","junior","pro"].includes(mode))mode="little";muted=localStorage.getItem("golfMuted")==="1"}catch(e){}
+const radius=.035, drag=0.76, fixed=1/180, gravity=9.81, rollingG=gravity*5/7;
+let terrain={floor:.0633269,profiles:[[],[],[]]};
+function wave(s,spans){let y=0,m=0;for(const [l,r,a] of spans||[]){if(s<=l||s>=r)continue;let k=Math.PI/(r-l),u=k*(s-l);y+=a*Math.sin(u)**2;m+=a*k*Math.sin(2*u)}return {y,m}}
+// Free-direction holes use a world-space route and the same boundary in Blender and physics.
+function routeData(h){if(h._routeData)return h._routeData;let total=0,segments=[];for(let j=1;j<h.route.length;j++){let [x,z]=h.route[j-1],[ex,ez]=h.route[j],dx=ex-x,dz=ez-z,l=Math.hypot(dx,dz);segments.push({x,z,dx,dz,l,at:total});total+=l}let walls=h.walls.map(([x,z,ex,ez,lo,hi])=>{let dx=ex-x,dz=ez-z,l2=dx*dx+dz*dz,l=Math.sqrt(l2);return {x,z,dx,dz,l2,lo,hi,nx:dz/l,nz:-dx/l,minX:Math.min(x,ex)-radius,maxX:Math.max(x,ex)+radius,minZ:Math.min(z,ez)-radius,maxZ:Math.max(z,ez)+radius}});let bins=[];if(h.layered)for(let j=0;j<=Math.ceil(total);j++)bins.push(walls.filter(w=>w.hi>=j-1.5&&w.lo<=j+2.5));return h._routeData={segments,total,walls,bins}}
+function routeNear(h,x,z,hint=routeProgress){let data=routeData(h),best=null,dist=Infinity;for(let s of data.segments){if(h.layered&&(s.at+s.l<hint-1.4||s.at>hint+1.4))continue;let u=Math.max(h.layered?Math.max(0,(hint-1.4-s.at)/s.l):0,Math.min(h.layered?Math.min(1,(hint+1.4-s.at)/s.l):1,((x-s.x)*s.dx+(z-s.z)*s.dz)/(s.l*s.l))),xx=s.x+s.dx*u,zz=s.z+s.dz*u,d=(x-xx)**2+(z-zz)**2;if(d<dist){dist=d;best={at:s.at+u*s.l,x:xx,z:zz,dx:s.dx/s.l,dz:s.dz/s.l}}}return best}
+function routeAt(h,at){let d=routeData(h);at=Math.max(0,Math.min(d.total,at));let s=d.segments.find(v=>at<=v.at+v.l)||d.segments[d.segments.length-1],u=(at-s.at)/s.l;return {x:s.x+s.dx*u,z:s.z+s.dz*u,dx:s.dx/s.l,dz:s.dz/s.l}}
+function remainingDistance(x,z,i=idx,hint=routeProgress){let h=H[i];if(!h.route)return Math.hypot(x-h.x,z-h.L);let q=routeNear(h,x,z,hint);return routeData(h).total-q.at+Math.hypot(x-q.x,z-q.z)*.25}
+function routeHeading(h,x,z,ahead=.9){let q=routeNear(h,x,z),p=routeAt(h,q.at+ahead),dx=p.x-x,dz=p.z-z;if(Math.hypot(dx,dz)<.06){dx=q.dx;dz=q.dz}return Math.atan2(-dx,dz)}
+function lane(s,i){let h=H[i],c=wave(s,h.center),w=wave(s,h.constrict),f=Math.max(0,Math.min(1,(s-(h.L-1.35))/.85)),blend=f*f*(3-2*f),db=f>0&&f<1?6*f*(1-f)/.85:0,base=h.width||.4;return {x:h.x+c.y,m:c.m,w:base*(1-blend)+.4*blend-w.y,wm:(.4-base)*db-w.m}}
+function routeElevation(h,at){if(!h.layered)return {y:terrain.floor,m:0};let [a,b,c,d,height]=h.bridge;let smooth=u=>{u=Math.max(0,Math.min(1,u));return u*u*(3-2*u)},deriv=u=>u>0&&u<1?6*u*(1-u):0;let u=(at-a)/(b-a),v=(at-c)/(d-c),f=smooth(u),g=1-smooth(v);return {y:terrain.floor+height*f*g,m:height*(deriv(u)/(b-a)*g-f*deriv(v)/(d-c))}}
+function surfaceAt(x,z,i=idx,hint=routeProgress){let h=H[i];if(h.mechanic)return mechanicSurface(h,x,z,i);return h.layered?routeElevation(h,routeNear(h,x,z,hint).at):profile(z,i)}
+function profile(s,i=idx){let y=terrain.floor,m=0,c=0;for(const [l,r,a] of terrain.profiles[i]){if(s<=l||s>=r)continue;let k=Math.PI/(r-l),u=k*(s-l);y+=a*Math.sin(u)**2;m+=a*k*Math.sin(2*u);c+=2*a*k*k*Math.cos(2*u)}return {y,m,c}}
+function ballHeight(s){let p=surfaceAt(px,s);return p.y+radius*Math.sqrt(1+p.m*p.m)}
+function settleBall(){ball.position.set(px,mechanicAir?mechanicY:ballHeight(pz),pz)}
+
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;document.body.prepend(renderer.domElement);
+// Always start at the original full-quality rendering budget. TV adaptive is session-only.
+let graphics="full";
+let renderScale=1,qualitySamples=[],qualityTime=performance.now(),shadowBall=new THREE.Vector3(Infinity,Infinity,Infinity),shadowUpdates=0;
+function applyRenderScale(){renderer.setPixelRatio(Math.min(devicePixelRatio,1.6)*renderScale);renderer.setSize(innerWidth,innerHeight)}
+document.addEventListener("visibilitychange",()=>{qualitySamples=[];qualityTime=performance.now()});
+function setGraphics(v){graphics=v==="tv"?"tv":"full";renderScale=1;qualitySamples=[];qualityTime=performance.now();applyRenderScale();}
+$("graphics").value=graphics;$("graphics").onchange=()=>setGraphics($("graphics").value);
+function adaptGraphics(t,ms){if(graphics!=="tv"||document.hidden||!ready)return;if(ms>0)qualitySamples.push(Math.min(ms,250));if(t-qualityTime<3000)return;let samples=qualitySamples;qualitySamples=[];qualityTime=t;if(samples.length<4)return;samples.sort((a,b)=>a-b);let p75=samples[Math.floor(samples.length*.75)];let next=renderScale;if(p75>23)next=Math.max(.60,renderScale-.10);else if(p75<17.5)next=Math.min(1,renderScale+.05);if(Math.abs(next-renderScale)>.005){renderScale=next;applyRenderScale()}}
+
+const scene=new THREE.Scene();scene.background=new THREE.Color(0xb6dce5);scene.fog=new THREE.Fog(0xb6dce5,17,40);const camera=new THREE.PerspectiveCamera(49,innerWidth/innerHeight,.03,70);
+const hemi=new THREE.HemisphereLight(0xf2fbff,0x9c8b69,1.7);scene.add(hemi);const sun=new THREE.DirectionalLight(0xffe7bc,2.4);sun.position.set(-4,10,-4);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-0.00015;sun.shadow.normalBias=.008;Object.assign(sun.shadow.camera,{left:-8,right:8,top:8,bottom:-8,near:.1,far:25});sun.target.position.set(0,0,2.5);scene.add(sun,sun.target);
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(360,180),new THREE.MeshStandardMaterial({color:0x7cae85,roughness:1}));ground.position.x=35;ground.rotation.x=-Math.PI/2;ground.position.y=-.76;ground.receiveShadow=true;scene.add(ground);
+const occluders=[],raycaster=new THREE.Raycaster(),camAim=new THREE.Vector3();let camInitialized=false,routeView="overview",routeProgress=0,cameraFlight=null;
+function inOverview(){return !!H[idx]?.route&&routeView==="overview"&&!moving&&!done}
+function aimLocked(){return !!cameraFlight||inOverview()}
+const marker=new THREE.Mesh(new THREE.RingGeometry(.049,.060,32),new THREE.MeshBasicMaterial({color:0xffd44b,depthTest:false,depthWrite:false,transparent:true,opacity:.96,side:THREE.DoubleSide}));marker.renderOrder=999;scene.add(marker);marker.visible=false;const ghostBall=new THREE.Mesh(new THREE.SphereGeometry(.035,20,16),new THREE.MeshBasicMaterial({color:0xfff3db,depthTest:false,depthWrite:false,transparent:true,opacity:.82}));ghostBall.renderOrder=998;ghostBall.visible=false;scene.add(ghostBall);
+function blocked(from,to){let d=to.clone().sub(from),len=d.length();if(len<.001)return false;raycaster.set(from,d.divideScalar(len));raycaster.near=.025;raycaster.far=Math.max(.025,len-.022);return raycaster.intersectObjects(occluders,false).length>0}
+function cameraPlan(){let h=H[idx],target=ball.position.clone();if(h.route){
+ let q=routeNear(h,px,pz),a=routeAt(h,q.at+1.0),b=routeAt(h,q.at-.5),dx=a.x-b.x,dz=a.z-b.z,l=Math.hypot(dx,dz)||1;dx/=l;dz/=l;
+ if(drop||done){let v=routeAt(h,routeData(h).total-.6);return {desired:new THREE.Vector3(v.x,1.75,v.z),target:new THREE.Vector3(h.x,.14,h.L),clear:true,routeLook:new THREE.Vector3(h.x,.14,h.L)}}
+ let first=strokes===0&&!moving;if(routeView==="overview"&&!moving&&!done){let xs=h.route.map(p=>p[0]),zs=h.route.map(p=>p[1]),cx=(Math.min(...xs)+Math.max(...xs))/2,cz=(Math.min(...zs)+Math.max(...zs))/2,w=Math.max(...xs)-Math.min(...xs)+1.5,l=Math.max(...zs)-Math.min(...zs)+1.5,aspect=camera.aspect||1,span=Math.max(w/Math.max(.55,aspect),l),height=span*1.0+1.3,desired=new THREE.Vector3(cx-dx*span*.48,height,cz-dz*span*.48);if(h.name==="Royal Water Gardens"){let estateSpan=Math.max(15.4/Math.max(.55,aspect),13.4);desired.set(160.25,estateSpan*1.10+1.15,3.65-estateSpan*.47);cx=160.25;cz=3.65}if(idx===12||idx===13||idx===14||idx===18){let bounds={12:[73.25,1.65,8.7,7.8],13:[85,1.9,8.1,9.0],14:[98.6,3,11.5,11.2],18:[145.35,2.8,13,11.3]}[idx];let span=Math.max(bounds[2]/Math.max(.55,aspect),bounds[3]);cx=bounds[0];cz=bounds[1];desired.set(cx-dx*span*.44,span*1.06+1.1,cz-dz*span*.44)}if(h.mechanic){span=Math.max((h.width+3.8)/Math.max(.55,aspect),h.L+2.7);desired.set(h.x,span*1.05+1.1,h.L/2-span*.44);cx=h.x;cz=h.L/2}if(h.layered||!blocked(desired,target))return {desired,target,clear:!blocked(desired,target),routeLook:new THREE.Vector3(cx,.08,cz)}}let royalTee=first&&h.name==="Royal Water Gardens",orchard=idx===12||idx===13||idx===14||idx===18||!!h.mechanic,back=first?(royalTee?2.78*Math.tan(21*Math.PI/180)/Math.tan(royalPuttFov()*Math.PI/360):orchard?2.45*Math.tan(21*Math.PI/180)/Math.tan(royalPuttFov()*Math.PI/360):1.8):orchard?2.05:1.75,ey=h.layered?routeElevation(h,q.at).y-terrain.floor:0,height=(first?(royalTee?2.0:orchard?1.87:1.65):1.85)+ey,look=routeAt(h,q.at+(first?(orchard?1.0:1.45):.65));let candidates=[new THREE.Vector3(px-dx*back,height,pz-dz*back),new THREE.Vector3(px-dx*1.2-dz*.9,2.2+ey,pz-dz*1.2+dx*.9),new THREE.Vector3(px-dx*1.2+dz*.9,2.2+ey,pz-dz*1.2-dx*.9),new THREE.Vector3(px,3.4+ey,pz),...(h.layered?[new THREE.Vector3(px-dx*.9,.39+ey,pz-dz*.9),new THREE.Vector3(px-dx*.45,.45+ey,pz-dz*.45)]:[])];let clear=candidates.find(v=>!blocked(v,target));return {desired:clear||candidates[3],target,clear:!!clear,routeLook:new THREE.Vector3(look.x,(royalTee?.32:.12)+(h.layered?routeElevation(h,Math.min(routeData(h).total,q.at+(first?1.45:.65))).y-terrain.floor:0),look.z)}
+ }let elevation=profile(pz).y-terrain.floor;let teeView=strokes===0&&!moving&&!done;let candidates=[teeView?new THREE.Vector3(h.x,idx===2?1.90:idx<5?1.77:idx<9?1.92:idx<12?2.13:idx>=15&&idx<=17?2.05:1.65,Math.min(pz-(idx<12||idx>=15&&idx<=17?(idx===2?2.70:idx<5?2.18:idx<9?2.45:idx<12?3.10:2.85)*Math.tan(21*Math.PI/180)/Math.tan(royalPuttFov()*Math.PI/360):1.8),h.L-2.2)):new THREE.Vector3(px,1.56+elevation,pz-1.72),new THREE.Vector3(px-.86,1.86+elevation,pz-1.0),new THREE.Vector3(px+.86,1.86+elevation,pz-1.0),new THREE.Vector3(px,2.65+elevation,pz-.75),new THREE.Vector3(px,3.1+elevation,pz+.03),new THREE.Vector3(px,.19+elevation,pz-.66),new THREE.Vector3(px,.19+elevation,pz+.66)];if(drop||done)return {desired:new THREE.Vector3(h.x-.10,1.52,h.L-1.18),target:new THREE.Vector3(h.x+.08,terrain.floor+.14,h.L+.02),clear:true};let clear=candidates.find(v=>!blocked(v,target));return {desired:clear||candidates[4],target,clear:!!clear}}
+function royalPuttFov(){return Math.min(42,2*Math.atan(Math.tan(38*Math.PI/180)/Math.max(.5,camera.aspect))*180/Math.PI)}
+let idleCameraKey="",idleCameraPlan=null;
+function frameCameraPlan(){if(moving||drop||done||blades){idleCameraKey="";idleCameraPlan=null;return cameraPlan()}let key=[idx,routeView,strokes,px,pz,camera.aspect,camera.fov].join("|");if(key!==idleCameraKey||!idleCameraPlan){idleCameraPlan=cameraPlan();idleCameraKey=key}return idleCameraPlan}
+function desiredCameraFov(){let royal=H[idx]?.name==="Royal Water Gardens",fov=(royal&&routeView!=="overview"||idx<12||idx>=15&&idx<=17||idx>=12&&idx<=18&&routeView!=="overview"||idx>=20&&routeView!=="overview")?royalPuttFov():49;return fov}
+function updateCamera(dt){let fov=desiredCameraFov();if(cameraFlight){updateCameraFlight();return}if(Math.abs(camera.fov-fov)>.001){camera.fov=fov;camera.updateProjectionMatrix()}let p=frameCameraPlan();if(!camInitialized){camera.position.copy(p.desired);camAim.copy(p.routeLook||p.target);camInitialized=true}else{let proposed=camera.position.clone().lerp(p.desired,1-Math.exp(-dt*6));if(!drop&&!done&&p.clear&&proposed.distanceToSquared(p.desired)>1e-8&&blocked(proposed,p.target))camera.position.copy(p.desired);else camera.position.copy(proposed)}
+let look=p.routeLook||p.target.clone();if(p.routeLook){/* camera follows route direction, not world Z */}else if(strokes===0&&!moving&&!done){let h=H[idx];look.set(h.x,idx===2?.23:idx>=9&&idx<=11?.22:.12,Math.min(h.L,pz+(idx>=9&&idx<=11?1.14:1.25)));camAim.copy(look)}else if(!drop&&!done){look.z+=innerWidth<innerHeight?.38:.48;look.y+=.08}else look.y=terrain.floor+.14;camAim.lerp(look,1-Math.exp(-dt*9));camera.lookAt(camAim);keepBallAbovePanel(camera,p.target);marker.visible=!drop&&!done&&(camera.position.distanceToSquared(p.desired)<1e-8?p.clear===false:blocked(camera.position,p.target));marker.position.copy(p.target);marker.quaternion.copy(camera.quaternion);ghostBall.visible=marker.visible;ghostBall.position.copy(p.target)}
+function keepBallAbovePanel(cam,target){if(moving||drop||done||$("playPanel").hidden)return;cam.updateMatrixWorld(true);let v=target.clone().project(cam),r=$("playPanel").getBoundingClientRect(),sx=(v.x+1)*innerWidth*.5,limit=1-2*(r.top-13)/innerHeight;if(sx>=r.left-12&&sx<=r.right+12&&v.y<limit&&v.z<1){let k=Math.tan(cam.fov*Math.PI/360);cam.rotateX(Math.atan(v.y*k)-Math.atan(limit*k));cam.updateMatrixWorld(true)}}
+function beginCameraFlight(view){if(!ready||moving||done||cameraFlight||!H[idx].route||routeView===view)return false;
+ if(!camInitialized)updateCamera(0);let from=camera.position.clone(),fromQ=camera.quaternion.clone(),fromFov=camera.fov;
+ routeView=view;idleCameraKey="";idleCameraPlan=null;
+ cameraFlight={from,fromQ,fromFov,started:performance.now(),duration:1150};holding=false;startPointer=null;$("chargeFill").style.width="0%";closeSettings();closeHoles();refresh();wakeHud();return true}
+function updateCameraFlight(){let f=cameraFlight,p=cameraPlan(),toFov=desiredCameraFov(),u=Math.min(1,(performance.now()-f.started)/f.duration),s=u*u*(3-2*u);
+ // Travel horizontally early and descend late; keep the camera away from bridge decks and trees.
+ let horizontal=Math.min(1,u/.78);horizontal=horizontal*horizontal*(3-2*horizontal);
+ let vertical=Math.max(0,Math.min(1,(u-.12)/.88));vertical=vertical*vertical*(3-2*vertical);
+ if(p.desired.y>f.from.y){vertical=Math.min(1,u/.78);vertical=vertical*vertical*(3-2*vertical);horizontal=Math.max(0,(u-.12)/.88);horizontal=horizontal*horizontal*(3-2*horizontal)}
+ camera.position.copy(f.from).lerp(p.desired,horizontal);camera.position.y=THREE.MathUtils.lerp(f.from.y,p.desired.y,vertical);
+ camera.fov=THREE.MathUtils.lerp(f.fromFov,toFov,s);camera.updateProjectionMatrix();
+ let endCam=camera.clone();endCam.position.copy(p.desired);endCam.fov=toFov;endCam.updateProjectionMatrix();endCam.lookAt(p.routeLook||p.target);keepBallAbovePanel(endCam,p.target);
+ camera.quaternion.copy(f.fromQ).slerp(endCam.quaternion,s);camera.updateMatrixWorld(true);
+ marker.visible=false;ghostBall.visible=false;
+ if(u>=1){camera.position.copy(p.desired);camAim.copy(p.routeLook||p.target);camera.quaternion.copy(endCam.quaternion);cameraFlight=null;camInitialized=true;refresh();wakeHud()}
+}
+const arrow=new THREE.ArrowHelper(new THREE.Vector3(0,0,1),new THREE.Vector3(),.65,0xffd355,.15,.10);scene.add(arrow);const dotted=[];for(let i=0;i<12;i++){let m=new THREE.Mesh(new THREE.SphereGeometry(.013,8,6),new THREE.MeshBasicMaterial({color:0xfff2b4,transparent:true,opacity:1-i*.05}));scene.add(m);dotted.push(m)}
+// Original synthesized golf foley: filtered impact noise and damped physical resonances.
+let sounds={},rollGain,rollSource,lastImpact=0;
+function initAudio(){if(audio){if(audio.state==='suspended')audio.resume().catch(()=>{});return}try{audio=new(window.AudioContext||window.webkitAudioContext)();let sr=audio.sampleRate;
+function build(name,duration,fn){let b=audio.createBuffer(1,Math.ceil(sr*duration),sr),d=b.getChannelData(0),low=0;for(let i=0;i<d.length;i++){let n=Math.random()*2-1;low+=.16*(n-low);d[i]=Math.max(-1,Math.min(1,fn(i/sr,n,low)))}sounds[name]=b}
+const res=(t,f,decay)=>Math.sin(2*Math.PI*f*t)*Math.exp(-t*decay);
+build('putt',.14,(t,n,l)=>.48*n*Math.exp(-t*1050)+.32*res(t,2600,170)+.16*res(t,1180,115)+.06*res(t,430,60));
+build('wall',.12,(t,n,l)=>.32*n*Math.exp(-t*650)+.44*res(t,590,75)+.16*res(t,1100,150));
+build('rim',.10,(t,n,l)=>.22*n*Math.exp(-t*750)+.30*res(t,1680,130)+.12*res(t,820,85));
+build('cup',.42,(t,n,l)=>{let z=0;for(const [at,g] of [[0,1],[.048,.48],[.091,.22]]){let u=t-at;if(u>=0)z+=g*(.30*n*Math.exp(-u*370)+.42*res(u,430,38)+.25*res(u,815,64)+.11*res(u,1370,95))}return z});
+build('roll',1.8,(t,n,l)=>.17*l+.025*n+.015*Math.sin(t*2*Math.PI*65));
+rollGain=audio.createGain();rollGain.gain.value=0;let filt=audio.createBiquadFilter();filt.type='lowpass';filt.frequency.value=700;rollSource=audio.createBufferSource();rollSource.buffer=sounds.roll;rollSource.loop=true;rollSource.connect(filt).connect(rollGain).connect(audio.destination);rollSource.start();
+}catch(e){}}
+function sound(name,volume=.6,rate=1){if(muted)return;try{if(!audio||!sounds[name])return;let s=audio.createBufferSource(),g=audio.createGain();s.buffer=sounds[name];s.playbackRate.value=rate;g.gain.value=volume;s.connect(g).connect(audio.destination);s.start()}catch(e){}}
+function rollAudio(){if(!rollGain)return;let speed=!muted&&moving&&!drop?Math.hypot(vx,vz):0;rollGain.gain.setTargetAtTime(Math.min(.22,speed*.085),audio.currentTime,.045);rollSource.playbackRate.setTargetAtTime(.65+speed*.18,audio.currentTime,.06)}
+function voice(msg){if(muted||mode==="pro"||!window.speechSynthesis)return;try{speechSynthesis.cancel();let u=new SpeechSynthesisUtterance(msg);u.lang="en-GB";u.rate=1.06;u.pitch=1.15;speechSynthesis.speak(u)}catch(e){}}
+function feedback(msg,success=false){$("message").textContent=msg;$("message").classList.toggle("success",success);messageTime=success?Infinity:performance.now()+1450;voice(msg)}
+function chime(big){if(muted||!audio)return;try{let t=audio.currentTime;for(let [i,f] of (big?[523.25,659.25,783.99,1046.5]:[659.25,783.99]).entries()){let o=audio.createOscillator(),g=audio.createGain();o.type="sine";o.frequency.value=f;let at=t+i*.075;g.gain.setValueAtTime(.001,at);g.gain.exponentialRampToValueAtTime(big?.09:.04,at+.018);g.gain.exponentialRampToValueAtTime(.001,at+.28);o.connect(g).connect(audio.destination);o.start(at);o.stop(at+.3)}}catch(e){}}
+function confetti(big){let el=$("party");el.replaceChildren();let colors=["#ffd35a","#6de0ab","#f7838f","#77b9ff","#fff8e7"];for(let i=0;i<(big?65:28);i++){let p=document.createElement("i");p.className="confetti";p.style.left=Math.random()*100+"%";p.style.background=colors[i%colors.length];p.style.setProperty("--dur",1.15+Math.random()*1.3+"s");p.style.setProperty("--delay",Math.random()*.35+"s");p.style.setProperty("--dx",(Math.random()-.5)*170+"px");p.style.setProperty("--rot",(Math.random()-.5)*1000+"deg");el.append(p);p.addEventListener("animationend",()=>p.remove())}}
+function closeHoles(){ $("holePicker").hidden=true;$("holeToggle").setAttribute("aria-expanded","false");$("hud").classList.remove("holesOpen")}
+function buildHolePicker(){const list=$("holeList");list.replaceChildren();H.forEach((h,i)=>{const b=document.createElement("button"),n=document.createElement("span"),name=document.createElement("span");b.type="button";b.dataset.hole=String(i);n.className="holeNumber";n.textContent=String(i+1);name.className="holeName";name.textContent=h.name;b.append(n,name);b.setAttribute("aria-label","Hole "+(i+1)+": "+h.name);b.onclick=()=>selectHole(i);list.append(b)})}
+function rememberHole(){if(new URLSearchParams(location.search).has("smoke")||new URLSearchParams(location.search).has("cupPreview"))return;try{localStorage.setItem("golfLastHole",String(idx))}catch(e){}}
+function initialHole(){const q=new URLSearchParams(location.search);if(q.has("smoke")||q.has("cupPreview"))return 0;let n=0;if(q.has("hole")){const requested=Number(q.get("hole"));if(Number.isInteger(requested)&&requested>=1&&requested<=H.length)return requested-1}try{n=Number(localStorage.getItem("golfLastHole")||0)}catch(e){}return Number.isInteger(n)&&n>=0&&n<H.length?n:0}
+function selectHole(i){if(!ready||moving||!Number.isInteger(i)||i<0||i>=H.length)return false;closeHoles();closeSettings();if(i===idx)return true;return switchHole(i,()=>{total=0;strokes=0;starsEarned=Array(H.length).fill(0);idx=i})}
+function closeSettings(){$("modeBar").hidden=true;$("settingsToggle").setAttribute("aria-expanded","false");$("hud").classList.remove("settingsOpen")}
+function refreshCameraToggle(){let btn=$("cameraToggle"),show=!!H[idx]?.route;btn.hidden=!show;btn.disabled=!ready||moving||done||!!cameraFlight;const overview=routeView==="overview";$("cameraToggleLabel").textContent=overview?"Putt view":"Overview";btn.setAttribute("aria-label",overview?"Switch to putting view":"Show course overview");btn.title=btn.getAttribute("aria-label")+" (V)"}
+function toggleCamera(){return beginCameraFlight(routeView==="overview"?"putt":"overview")}
+function refresh(){refreshCameraToggle();$("courseTheme").textContent=idx>=5&&idx<=8?"ENCHANTED WOODLAND":idx>=9&&idx<=12?"MEDIEVAL KINGDOM":idx===19?"ROYAL GARDENS":idx>=20?"MECHANICAL ADVENTURES":idx>=13?"GRAND ADVENTURE":"MEADOW TRAILS";let h=H[idx],little=mode==="little",junior=mode==="junior",overview=inOverview(),flying=!!cameraFlight,locked=overview||flying;$("mode").value=mode;$("mode").disabled=moving;$("soundToggle").textContent=muted?"Sound off":"Sound on";$("soundToggle").setAttribute("aria-pressed",String(!muted));$("hole").textContent=(little?"":"Hole ")+(idx+1)+" · "+h.name;$("par").textContent=little?"HOLE "+(idx+1)+" OF "+H.length:"PAR "+h.par+" · "+(idx+1)+"/"+H.length;$("score").textContent=little?starsEarned.reduce((a,b)=>a+b,0)+" / "+(H.length*3):strokes+" / "+total;$("score").previousElementSibling.textContent=little?"STARS":"STROKES / TOTAL";$("stars").hidden=mode==="pro";$("stars").textContent="★".repeat(starsEarned[idx])+"☆".repeat(3-starsEarned[idx]);$("status").textContent=done?(idx===H.length-1?"Course complete!":"Hole complete!"):moving?"Watch the ball!":flying?"Moving camera…":overview?(strokes?"Resume when ready":"Ready to start?"):h.mechanic?({slider:"Time your shot past the moving barrel",gate:"Watch the gate and choose your moment",fork:"Narrow shortcut on right · slower rough on left",bank:"Use the bank to guide your ball",jump:"Build enough power to clear the water",bridge:"Roll over the brass plate to lower the bridge"}[h.mechanic]):little?"Your turn!":"Aim your putt";$("playPanel").hidden=moving||done;$("familyControls").hidden=!little||done;$("controls").hidden=little||done;$("status2").hidden=true;$("assist").hidden=!junior;$("bigPutt").disabled=!ready||moving||done||flying;$("bigPutt").textContent=flying?"WAIT…":overview?(strokes?"RESUME":"START"):"PUTT!";$("familyHint").textContent=flying?"Getting into position":overview?(strokes?"Tap to resume":"Tap START to begin"):misses>=2?"Tap to putt · we’ll help you aim":"Drag arrow to aim & set power";$("putt").disabled=!ready||moving||done||flying;$("putt").textContent=flying?"WAIT…":overview?(strokes?"RESUME":"START"):"PUTT";$("power").disabled=locked||moving||done;$("next").disabled=!ready||!done;$("nextPanel").hidden=!done;$("next").hidden=!done;$("next").textContent=idx===H.length-1?"Play again":"Next hole →";$("next").classList.toggle("largeNext",little&&done);$("left").disabled=$("right").disabled=moving||done||locked;$("assist").disabled=moving||done||locked;$("reset").disabled=!ready||moving;$("settingsToggle").disabled=!ready||moving;$("holeToggle").disabled=!ready||moving;$("holeToggle").setAttribute("aria-label","Choose a hole. Current: "+(idx+1)+", "+h.name);for(const b of $("holeList").children)b.setAttribute("aria-current",String(Number(b.dataset.hole)===idx));$("hud").classList.toggle("isMoving",moving);if(moving){closeSettings();closeHoles()}}
+function activateZone(){idleCameraKey="";idleCameraPlan=null;if(!world)return;let zone="Zone_"+String(idx+1).padStart(2,"0");occluders.length=0;for(let child of world.children){let isZone=child.name.startsWith("Zone_");child.visible=zone?isZone&&child.name===zone:!isZone;if(child.visible)child.traverse(o=>{if(o.isMesh&&o!==pondWater&&o!==creekWater&&!bridgeWaters.includes(o)&&!/^H20_(Seasonal_flower|Reeds_and_groundcover|Perennial_groundcover|Landscape_transition_apron|Distant_estate_shrub_groups|Submerged_shore_pebbles|Aquatic_leaf_clusters|Water_lily_blooms)/.test(o.name)&&!/^H[1-5]_Countryside_(wildflowers|meadow_grasses|orchard_fruit)/.test(o.name)&&!/^H[6-9]_Woodland_(ferns|fungi_and_flowers)/.test(o.name)&&!/^H1[0-3]_Medieval_(herbs_and_flowers|orchard_fruit)/.test(o.name)&&!/^H1[4-9]_Adventure_(flower_beds|hedges_and_reeds)/.test(o.name))occluders.push(o)})}
+ let h=H[idx],center=h.layered?(Math.min(...h.route.map(p=>p[0]))+Math.max(...h.route.map(p=>p[0])))/2:h.x;let royal=h.name==="Royal Water Gardens",woodland=idx>=5&&idx<=8;scene.background.setHex(royal?0xc3dfe5:0xb6dce5);scene.fog.color.copy(scene.background);scene.fog.near=royal?18:17;scene.fog.far=royal?43:40;hemi.intensity=royal?1.44:woodland?1.52:1.7;hemi.color.setHex(royal?0xe8f5ff:woodland?0xe4f2ff:0xf2fbff);hemi.groundColor.setHex(royal?0x9b906d:0x9c8b69);sun.intensity=royal?2.42:woodland?2.48:2.4;sun.color.setHex(royal?0xffdfad:0xffe7bc);sun.position.set(center-(royal?6.5:4),royal?8.5:10,royal?-1.5:-4);sun.target.position.set(center,0,royal?3.7:h.L*.5);ground.position.x=h.mechanic?center:35;let extent=royal?9.5:8;Object.assign(sun.shadow.camera,{left:-extent,right:extent,top:extent,bottom:-extent});sun.shadow.camera.updateProjectionMatrix();scene.updateMatrixWorld(true);sun.shadow.needsUpdate=true;
+}
+function reset(restart=false){if(restart){total=0;idx=0;starsEarned=Array(H.length).fill(0)}else{total=Math.max(0,total-strokes);starsEarned[idx]=0}strokes=0;moving=done=false;drop=null;plan=null;dragAimSpeed=null;misses=0;holding=false;passedObstacle=false;angle=0;routeProgress=0;routeView="overview";cameraFlight=null;startPointer=null;mechanicClock=0;mechanicTrigger=null;mechanicAir=false;mechanicY=mechanicVY=0;mechanicEvents={};activateZone();renderMechanic();px=H[idx].start?.[0]??H[idx].x;pz=H[idx].start?.[1]??-.20;vx=vz=0;settleBall();ball.rotation.set(0,0,0);camera.position.set(px,2.25,-2.7);camInitialized=false;marker.visible=false;ghostBall.visible=false;$("message").textContent="";$("party").replaceChildren();$("chargeFill").style.width="0%";if(mode==="little")setPlan();rememberHole();refresh()}
+async function next(){if(!ready||!done)return;let last=idx===H.length-1,i=last?0:idx+1;let ok=await switchHole(i,()=>{idx=i;strokes=0;if(last){total=0;starsEarned=Array(H.length).fill(0)}});if(ok&&mode!=="pro")feedback("Ready, golfer?",false);return ok}
+function launch(a,speed){if(!ready||moving||done||cameraFlight)return;angle=a;dragAimSpeed=null;vx=-Math.sin(a)*speed;vz=Math.cos(a)*speed;strokes++;total++;shotSerial++;moving=true;if(H[idx].route)routeView="putt";shotStartDist=remainingDistance(px,pz);shotStartZ=pz;$("message").textContent="";plan=null;initAudio();sound("putt",.48+Math.min(1,speed/4.15)*.43,.92+speed*.03);refresh()}
+function manualSpeed(p){return p<.08?.10+p*7.5:.40+p*3.75}
+function powerForSpeed(v){return Math.round(Math.max(0,Math.min(1,v<.7?(v-.1)/7.5:(v-.4)/3.75))*100)}
+const aimMinLength=.18,aimMaxLength=1.38;
+function currentAimPower(){return plan&&mode!=="pro"?powerForSpeed(plan.speed):dragAimSpeed!==null&&mode==="little"?powerForSpeed(dragAimSpeed):Number($("power").value)}
+function currentAimLength(){return aimMinLength+(aimMaxLength-aimMinLength)*currentAimPower()/100}
+function setDragPower(length){const power=Math.round(100*THREE.MathUtils.clamp((length-aimMinLength)/(aimMaxLength-aimMinLength),0,1));$("power").value=String(power);if(mode==="little")dragAimSpeed=manualSpeed(power/100);return power}
+function primaryAction(){if(!ready||moving||done||cameraFlight)return false;if(inOverview())return beginCameraFlight("putt");putt();return true}
+function putt(){if(!ready||moving||done||cameraFlight)return;if(mode==="little"){if(dragAimSpeed!==null){launch(angle,dragAimSpeed);return}let p=H[idx].mechanic?setPlan():plan||setPlan();launch(p.a,p.speed);return}if(mode==="junior"&&plan){if(H[idx].mechanic)setPlan();launch(plan.a,plan.speed);return}let p=Number($("power").value)/100;launch(angle,manualSpeed(p))}
+function aim(d){if(ready&&!moving&&!done&&!aimLocked()&&mode!=="little"){plan=null;angle+=d;angle=Math.atan2(Math.sin(angle),Math.cos(angle))}}
+function simulateRouteStep(s,dt,i,kind){
+ let h=H[i],data=routeData(h);let m=0;if(h.layered){let q=routeNear(h,s.x,s.z,s.at??routeProgress);s.at=q.at;m=routeElevation(h,q.at).m;let a=-rollingG*m/(1+m*m);s.vx+=q.dx*a*dt;s.vz+=q.dz*a*dt}let speed=Math.hypot(s.vx,s.vz),damp=Math.max(0,1-drag*dt/Math.max(speed,1e-8));s.vx*=damp;s.vz*=damp;s.x+=s.vx*dt;s.z+=s.vz*dt;let impact=0;
+ for(let pass=0;pass<2;pass++){let hit=false;for(let w of (h.layered?data.bins[Math.max(0,Math.min(data.bins.length-1,Math.floor(s.at)))]:data.walls)){if(h.layered&&(s.at<w.lo-1.1||s.at>w.hi+1.1))continue;if(s.x<w.minX||s.x>w.maxX||s.z<w.minZ||s.z>w.maxZ)continue;let u=Math.max(0,Math.min(1,((s.x-w.x)*w.dx+(s.z-w.z)*w.dz)/w.l2)),x=w.x+u*w.dx,z=w.z+u*w.dz,dx=s.x-x,dz=s.z-z,d= Math.hypot(dx,dz);if(d>=radius)continue;let nx=w.nx,nz=w.nz;if(d>1e-8&&dx*nx+dz*nz>0){nx=dx/d;nz=dz/d}s.x=x+nx*radius;s.z=z+nz*radius;let v=s.vx*nx+s.vz*nz;if(v<0){s.vx-=1.68*v*nx;s.vz-=1.68*v*nz;impact=Math.max(impact,-v)}hit=true}if(!hit)break}
+ if(h.layered)s.at=routeNear(h,s.x,s.z,s.at).at;speed=Math.hypot(s.vx,s.vz);let capture=kind==="little"?.053:kind==="junior"?.046:.040,cap=kind==="little"?1.8:kind==="junior"?1.65:1.55;
+ if((!h.layered||s.at>data.total-.2)&&Math.hypot(s.x-h.x,s.z-h.L)<capture&&speed<cap)s.sink=true;
+ if(speed<.012&&(!h.layered||Math.abs(rollingG*routeElevation(h,s.at).m/(1+m*m))<=drag)){s.stop=true;s.vx=s.vz=0}s.impact=impact;return s
+}
+let mechanicClock=0,mechanicTrigger=null,mechanicAir=false,mechanicY=0,mechanicVY=0,mechanicNode=null,mechanicEvents={};
+function mechanicSurface(h,x,z,i){let y=terrain.floor,m=0,gx=0;if(h.mechanic==="bank"&&z>.8&&z<5.1){let a=Math.PI*(z-.8)/4.3,c=wave(z,h.center);gx=.16*Math.sin(a);y+=gx*(x-h.x-c.y);m=.16*Math.PI/4.3*Math.cos(a)*(x-h.x-c.y)-gx*c.m}if(h.mechanic==="jump"){let d=h.mechanicData;if(z>d.rampStart&&z<=d.edge){m=d.height/(d.edge-d.rampStart);y+=m*(z-d.rampStart)}}return {y,m,gx,c:0}}
+function mechanicPose(h,t,trigger){let d=h.mechanicData||{};if(h.mechanic==="slider")return {x:h.x+d.amplitude*Math.sin(t*d.rate),z:d.z,dx:d.amplitude*d.rate*Math.cos(t*d.rate)};if(h.mechanic==="gate"){let a=d.swing*Math.sin(t*d.rate),omega=d.swing*d.rate*Math.cos(t*d.rate);return {x:h.x+d.pivot,z:d.z,a,omega,ex:h.x+d.pivot+d.length*Math.cos(a),ez:d.z-d.length*Math.sin(a)}}if(h.mechanic==="bridge"){let u=trigger===null?0:THREE.MathUtils.clamp((t-trigger)/d.duration,0,1);return {open:u,angle:-1.02*(1-u*u*(3-2*u))}}return {}}
+function renderMechanic(){if(!mechanicNode||!H[idx]?.mechanic)return;let h=H[idx],p=mechanicPose(h,mechanicClock,mechanicTrigger),changed=false;if(h.mechanic==="slider"){changed=Math.abs(mechanicNode.position.x-p.x)>1e-6;mechanicNode.position.x=p.x}else if(h.mechanic==="gate"){mechanicNode.rotation.y=p.a;changed=true}else if(h.mechanic==="bridge"){changed=Math.abs(mechanicNode.rotation.x-p.angle)>1e-6;mechanicNode.rotation.x=p.angle}if(changed){mechanicNode.updateMatrixWorld(true);sun.shadow.needsUpdate=true}}
+function simulateMechanicStep(s,dt,i,kind){
+ let h=H[i],d=h.mechanicData||{},ox=s.x,oz=s.z,impact=0;
+ if(s.t===undefined)s.t=mechanicClock;if(s.trigger===undefined)s.trigger=mechanicTrigger;s.t+=dt;
+ function reflect(nx,nz,ux=0,uz=0){let v=(s.vx-ux)*nx+(s.vz-uz)*nz;if(v<0){s.vx-=1.62*v*nx;s.vz-=1.62*v*nz;impact=Math.max(impact,-v)}}
+ function circle(cx,cz,r,ux=0,uz=0){let dx=s.x-cx,dz=s.z-cz,len=Math.hypot(dx,dz),rr=r+radius;if(len>=rr)return;let nx=len>1e-7?dx/len:1,nz=len>1e-7?dz/len:0;s.x=cx+nx*rr;s.z=cz+nz*rr;reflect(nx,nz,ux,uz)}
+ function box(cx,cz,hx,hz){let dx=s.x-cx,dz=s.z-cz,ax=Math.max(-hx,Math.min(hx,dx)),az=Math.max(-hz,Math.min(hz,dz)),nx=dx-ax,nz=dz-az,len=Math.hypot(nx,nz);if(len>=radius)return;if(len>1e-7){nx/=len;nz/=len;s.x+=nx*(radius-len);s.z+=nz*(radius-len)}else if(hx-Math.abs(dx)<hz-Math.abs(dz)){nx=Math.sign(dx)||1;nz=0;s.x=cx+nx*(hx+radius)}else{nx=0;nz=Math.sign(dz)||1;s.z=cz+nz*(hz+radius)}reflect(nx,nz)}
+ if(s.air){s.x+=s.vx*dt;s.z+=s.vz*dt;s.y+=s.vy*dt-.5*gravity*dt*dt;s.vy-=gravity*dt;let g=mechanicSurface(h,s.x,s.z,i);if(s.vy<=0&&s.y<=g.y+radius){s.air=false;if(s.z<d.landing||Math.abs(s.x-lane(s.z,i).x)>lane(s.z,i).w-radius){s.x=h.x;s.z=d.rampStart-.20;s.vx=s.vz=0;s.stop=true;s.failed=true;s.event="splash"}else{s.y=g.y+radius;s.vx*=.87;s.vz*=.87;s.event="landed"}}s.impact=0;return s}
+ let g=mechanicSurface(h,s.x,s.z,i);s.vx-=rollingG*g.gx*dt;s.vz-=rollingG*g.m*dt/(1+g.m*g.m);
+ let friction=drag*(h.rough&&s.x<h.x+h.rough.left&&s.z>=h.rough.start&&s.z<=h.rough.end?h.rough.drag:1);let speed=Math.hypot(s.vx,s.vz),damp=Math.max(0,1-friction*dt/Math.max(speed,1e-8));s.vx*=damp;s.vz*=damp;s.x+=s.vx*dt;s.z+=s.vz*dt;
+ if(h.mechanic==="jump"&&oz<d.edge&&s.z>=d.edge&&s.vz>0){s.air=true;s.y=terrain.floor+d.height+radius;s.vy=s.vz*d.height/(d.edge-d.rampStart);s.event="jump";s.impact=0;return s}
+ if(h.mechanic==="jump"&&oz>=d.landing&&s.z<d.landing&&s.vz<0){s.air=true;s.y=terrain.floor+radius;s.vy=0;s.event="jump";s.impact=0;return s}
+ if(h.mechanic==="bridge"){if(s.trigger===null&&s.z>=d.trigger){s.trigger=s.t;s.event="trigger"}if(oz<=d.edge-radius&&s.z>d.edge-radius&&mechanicPose(h,s.t,s.trigger).open<.999){s.z=d.edge-radius;s.vx=s.vz=0;s.stop=true;s.event="waitBridge"}}
+ let l=lane(s.z,i),limit=l.w-radius;if(s.x<l.x-limit){s.x=l.x-limit;let m=l.m-l.wm,n=Math.hypot(1,m);reflect(1/n,-m/n)}if(s.x>l.x+limit){s.x=l.x+limit;let m=l.m+l.wm,n=Math.hypot(1,m);reflect(-1/n,m/n)}
+ if(s.z<-.39+radius){s.z=-.39+radius;reflect(0,1)}if(s.z>h.L){let dx=s.x-h.x,dz=s.z-h.L,len=Math.hypot(dx,dz);if(len>.4-radius){s.x=h.x+dx/len*(.4-radius);s.z=h.L+dz/len*(.4-radius);reflect(-dx/len,-dz/len)}}
+ if(h.mechanic==="slider"){let p=mechanicPose(h,s.t,s.trigger);circle(p.x,p.z,d.radius,p.dx,0)}
+ if(h.mechanic==="gate"){let p=mechanicPose(h,s.t,s.trigger),dx=p.ex-p.x,dz=p.ez-p.z,u=THREE.MathUtils.clamp(((s.x-p.x)*dx+(s.z-p.z)*dz)/(d.length*d.length),0,1),qx=p.x+dx*u,qz=p.z+dz*u;circle(qx,qz,d.radius,dz*u*p.omega,-dx*u*p.omega);circle(p.x,p.z,.055)}
+ for(let [x,z,hx,hz] of h.boxes||[])box(h.x+x,z,hx,hz);
+ speed=Math.hypot(s.vx,s.vz);let capture=kind==="little"?.053:kind==="junior"?.046:.040,cap=kind==="little"?1.8:kind==="junior"?1.65:1.55;if(Math.hypot(s.x-h.x,s.z-h.L)<capture&&speed<cap)s.sink=true;
+ if(speed<.012&&Math.hypot(g.gx,g.m)*rollingG<=drag){s.stop=true;s.vx=s.vz=0}s.impact=impact;return s
+}
+function simulateStep(s,dt,i,kind){if(H[i].mechanic)return simulateMechanicStep(s,dt,i,kind);if(H[i].route)return simulateRouteStep(s,dt,i,kind);
+ let h=H[i],ox=s.x,oz=s.z;let {m,c}=profile(s.z,i);s.vz+=(-rollingG*m-c*m*s.vz*s.vz)/(1+m*m)*dt;
+ let tangent=Math.hypot(s.vx,s.vz*Math.sqrt(1+m*m)),damp=Math.max(0,1-drag*dt/Math.max(tangent,1e-8));s.vx*=damp;s.vz*=damp;s.x+=s.vx*dt;s.z+=s.vz*dt;
+ let impact=0;
+ function reflect(nx,nz){let d=s.vx*nx+s.vz*nz;if(d<0){s.vx-=1.68*d*nx;s.vz-=1.68*d*nz;impact=Math.max(impact,-d)}}
+ function box(cx,cz,hx,hz){let dx=s.x-cx,dz=s.z-cz,ax=Math.max(-hx,Math.min(hx,dx)),az=Math.max(-hz,Math.min(hz,dz)),nx=dx-ax,nz=dz-az,dist=Math.hypot(nx,nz);if(dist>=radius)return;if(dist>1e-7){nx/=dist;nz/=dist;s.x+=nx*(radius-dist);s.z+=nz*(radius-dist)}else if(hx-Math.abs(dx)<hz-Math.abs(dz)){nx=Math.sign(dx)||1;nz=0;s.x=cx+nx*(hx+radius)}else{nx=0;nz=Math.sign(dz)||1;s.z=cz+nz*(hz+radius)}reflect(nx,nz)}
+ let l=lane(s.z,i),limit=l.w-radius;let left=l.x-limit,right=l.x+limit;
+ if(s.x<left){s.x=left;let m=l.m-l.wm,n=Math.hypot(1,m);reflect(1/n,-m/n)}
+ if(s.x>right){s.x=right;let m=l.m+l.wm,n=Math.hypot(1,m);reflect(-1/n,m/n)}
+ if(s.z<-.39){s.z=-.39;reflect(0,1)}
+ if(s.z>h.L){let dx=s.x-h.x,dz=s.z-h.L,d=Math.hypot(dx,dz);if(d>.4-radius){let r=.4-radius;s.x=h.x+dx/d*r;s.z=h.L+dz/d*r;reflect(-dx/d,-dz/d)}}
+ for(let [x,z,hx,hz] of h.boxes||[])box(h.x+x,z,hx,hz);
+ for(let [x,z,r] of h.obstacles||[]){let cx=lane(z,i).x+x,dx=s.x-cx,dz=s.z-z,d=Math.hypot(dx,dz),rr=r+radius;if(d<rr){let nx=d>1e-7?dx/d:1,nz=d>1e-7?dz/d:0;s.x=cx+nx*rr;s.z=z+nz*rr;reflect(nx,nz)}}
+ if(i===1){let dx=s.x-h.x,dz=s.z-2,sx=Math.sign(dx)||1,sz=Math.sign(dz)||1,n=(Math.abs(dx)+Math.abs(dz)-.266)/Math.SQRT2;if(n<radius&&Math.abs(dx)<.30&&Math.abs(dz)<.30){let a=sx/Math.SQRT2,b=sz/Math.SQRT2;s.x+=a*(radius-n);s.z+=b*(radius-n);reflect(a,b)}}
+ if(i===2)for(let k of [-1,1]){box(h.x+k*.275,2,.125,.125);box(h.x+k*.30,4,.10,.40)}
+ let speed=Math.hypot(s.vx,s.vz),capture=kind==="little"?.053:kind==="junior"?.046:.040,capSpeed=kind==="little"?1.8:kind==="junior"?1.65:1.55;
+ if(Math.hypot(s.x-h.x,s.z-h.L)<capture&&speed<capSpeed)s.sink=true;
+ let local=profile(s.z,i).m;if(speed<.012&&Math.abs(rollingG*local/(1+local*local))<=drag){s.stop=true;s.vx=s.vz=0}
+ s.impact=impact;return s
+}
+function predict(a,speed,kind=mode,path=false){let s={x:px,z:pz,vx:-Math.sin(a)*speed,vz:Math.cos(a)*speed,at:routeProgress,sink:false,stop:false,t:mechanicClock,trigger:mechanicTrigger,air:false},points=[],hits=0,n=0;for(;n<1260&&!s.stop&&!s.sink;n++){simulateStep(s,fixed,idx,kind);if(s.impact>.24)hits++;if(path&&n%24===0)points.push([s.x,s.z,s.air?s.y-radius:surfaceAt(s.x,s.z,idx,s.at).y])}return {...s,a,speed,dist:s.sink?0:remainingDistance(s.x,s.z,idx,s.at),time:n*fixed,hits,points}}
+function chooseRoutePlan(strength,kind){
+ let h=H[idx],distance=remainingDistance(px,pz),direct=routeHeading(h,px,pz),seek=distance<1.35||misses>=2,target=seek?0:Math.max(0,distance-Math.min(3.8,1.5+strength*3.2)),candidates=[];
+ function evaluate(a,v){let s=predict(a,v,kind);if(!s.stop&&!s.sink)return;let cost=s.sink?-2:Math.abs(s.dist-target)+s.hits*.045+s.time*.025;if(s.dist>distance-.035&&!s.sink)cost+=2+(s.dist-distance)*2;candidates.push({a,v,cost})}
+ let angles=new Set();for(let d=-90;d<=90;d+=7.5)angles.add(direct+d*Math.PI/180);for(let d=0;d<360;d+=30)angles.add(d*Math.PI/180);
+ for(let a of angles)for(let v of [.12,.22,.35,.55,.8,1.1,1.4,1.7,2,2.3,2.6,2.9,3.2,3.5,3.8,4.15])evaluate(a,v);
+ candidates.sort((a,b)=>a.cost-b.cost);for(let q of candidates.slice(0,4))for(let da of [-3,-1.5,0,1.5,3])for(let dv of [-.12,-.04,0,.04,.12])evaluate(q.a+da*Math.PI/180,Math.max(.08,Math.min(4.15,q.v+dv)));
+ candidates.sort((a,b)=>a.cost-b.cost);let q=candidates[0]||{a:direct,v:.5};return predict(q.a,q.v,kind,true)
+}
+function choosePlan(strength=.55,kind=mode){if(H[idx].route&&!H[idx].mechanic)return chooseRoutePlan(strength,kind);
+ let h=H[idx],distance=Math.hypot(px-h.x,pz-h.L),direct=Math.atan2(px-h.x,h.L-pz);
+ let seekFinish=strokes>=2||distance<1.25||misses>=2;
+ let targetDist=seekFinish?0:distance*(.15+.46*(1-strength));
+ let candidates=[],angles=new Set(),speeds=new Set();
+ for(let d=-30;d<=30;d+=3)angles.add(d*Math.PI/180+direct);if(idx>=3){let forward=lane(Math.min(h.L,pz+1),idx).x;let a=Math.atan2(px-forward,Math.min(1,Math.max(.1,h.L-pz)));for(let d=-24;d<=24;d+=4)angles.add(a+d*Math.PI/180)}
+ for(let d of [-90,-60,-45,-25,-15,-8,0,8,15,25,45,60,90,180])angles.add(d*Math.PI/180);
+ for(let v=.20;v<=4.21;v+=.22)speeds.add(v);
+ for(let v of [.10,.15,.27,.35,.45,.55,Math.sqrt(2*drag*Math.max(.02,distance)),Math.sqrt(2*drag*Math.max(.02,distance-targetDist))])speeds.add(Math.min(4.2,v));
+ function evaluate(a,v){let s=predict(a,v,kind);if(!s.sink&&!s.stop)return;let cost=Math.abs(s.dist-targetDist)+s.time*.025+s.hits*.018;if(s.dist>distance+.02)cost+=1.8+(s.dist-distance)*2;if(s.sink)cost=seekFinish?-.65+s.time*.035:targetDist+.20+s.time*.025; if(seekFinish&&!s.sink)cost+=.3; candidates.push({a,v,cost,dist:s.dist,sink:s.sink})}
+ for(let a of angles)for(let v of speeds)evaluate(a,v);
+ candidates.sort((a,b)=>a.cost-b.cost);
+ let best=candidates[0];for(let q of candidates.slice(0,4))for(let da of [-2,-1,0,1,2])for(let dv of [-.09,-.04,0,.04,.09])evaluate(q.a+da*Math.PI/180,Math.max(.08,Math.min(4.2,q.v+dv)));
+ candidates.sort((a,b)=>a.cost-b.cost);best=candidates[0]||{a:direct,v:.5};return predict(best.a,best.v,kind,true)
+}
+function setPlan(strength=.55){dragAimSpeed=null;plan=choosePlan(strength,mode);angle=plan.a;return plan}
+const cupDepth=.16,cupRadius=.0667;
+function beginDrop(){if(drop)return;drop={t:0,x:px,z:pz,y:ball.position.y,vy:0};vx=vz=0;sound('rim',.28)}
+function stepDrop(dt){let h=H[idx];drop.t+=dt;let u=Math.min(1,drop.t/.095);let f=u*u*(3-2*u);px=drop.x+(h.x-drop.x)*f;pz=drop.z+(h.L-drop.z)*f;let fall=Math.max(0,drop.t-.065);let y=Math.max(terrain.floor-cupDepth+radius,drop.y-.5*gravity*fall*fall);ball.position.set(px,y,pz);if(y<=terrain.floor-cupDepth+radius+.00001)finish()}
+function finish(){moving=false;done=true;drop=null;vx=vz=0;ball.position.set(H[idx].x,terrain.floor-cupDepth+radius,H[idx].L);sound('cup',.85);let big=strokes===1;starsEarned[idx]=mode==="little"?Math.max(1,strokes<=3?3:strokes<=5?2:1):Math.max(1,strokes<=H[idx].par?3:strokes<=H[idx].par+2?2:1);let msg=big?"HOLE IN ONE!":strokes<H[idx].par?"BRILLIANT!":"WELL DONE!";if(mode!=="pro"){if(idx===H.length-1)msg="COURSE COMPLETE!\n"+starsEarned.reduce((a,b)=>a+b,0)+" STARS!";feedback(msg,true);confetti(big||idx===H.length-1);chime(true)}else{$("message").textContent=msg;messageTime=Infinity}refresh()}
+function step(dt){if(H[idx]?.mechanic)mechanicClock+=dt;if(!moving)return;if(drop){stepDrop(dt);return}
+ let ox=px,oz=pz,oy=surfaceAt(px,pz).y,s={x:px,z:pz,vx,vz,at:routeProgress,sink:false,stop:false,t:mechanicClock-dt,trigger:mechanicTrigger,air:mechanicAir,y:mechanicY,vy:mechanicVY};simulateStep(s,dt,idx,mode);px=s.x;pz=s.z;vx=s.vx;vz=s.vz;if(H[idx].mechanic){mechanicTrigger=s.trigger;mechanicAir=!!s.air;mechanicY=s.y??0;mechanicVY=s.vy??0;if(s.event){mechanicEvents[s.event]=(mechanicEvents[s.event]||0)+1;if(s.event==="trigger")sound("rim",.5);if(s.event==="landed")sound("wall",.4);if(s.event==="splash")sound("wall",.3)}}if(H[idx].layered)routeProgress=s.at;
+ if(s.impact>.24&&performance.now()-lastImpact>65){lastImpact=performance.now();sound("wall",Math.min(.75,s.impact*.36),.9+Math.random()*.18)}
+ if(s.sink){settleBall();beginDrop();return}
+ settleBall();let dx=px-ox,dz=pz-oz,dy=surfaceAt(px,pz).y-oy,dist=Math.hypot(dx,dy,dz);if(dist>1e-7){let rp=H[idx].layered?routeNear(H[idx],px,pz):null,m=surfaceAt(px,pz).m;let n=new THREE.Vector3(rp?-m*rp.dx:0,1,rp?-m*rp.dz:-m).normalize(),d=new THREE.Vector3(dx,dy,dz);ball.rotateOnWorldAxis(n.cross(d).normalize(),dist/radius)}
+ if(!H[idx].route&&mode!=="pro"&&idx>0&&!passedObstacle&&shotStartZ<2.25&&pz>2.35){passedObstacle=true;feedback("Nice shot!",false);chime(false)}
+ if(s.stop){moving=false;vx=vz=0;plan=null;let remaining=remainingDistance(px,pz);if(H[idx].route)angle=routeHeading(H[idx],px,pz);misses=remaining>shotStartDist-.12?misses+1:0;
+ if(mode!=="pro"){let msg=s.failed?"Try a stronger jump!":s.event==="waitBridge"?"Bridge lowering — putt again!":remaining<.45?"Almost there!":misses>=2?"Let’s try a little help!":remaining<shotStartDist-.4?"Great putt!":"Try again!";feedback(msg,false);if(mode==="little"){setPlan();}else if(misses>=2){setPlan();$("power").value=powerForSpeed(plan.speed)}}
+ refresh()}
+}
+function frame(t){requestAnimationFrame(frame);if(embeddedPaused){prev=t;return;}let ms=t-prev,dt=Math.min(ms/1000,.05);prev=t;if(!ready){return}adaptGraphics(t,ms);acc+=dt;while(acc>=fixed){step(fixed);acc-=fixed}
+if(blades)blades.rotateOnWorldAxis(new THREE.Vector3(0,0,1),dt*.7);renderMechanic();
+if(performance.now()-lastHudActivity>2800&&!holding&&!moving&&$("modeBar").hidden&&$("holePicker").hidden)$("hud").classList.add("quiet");
+if(messageTime!==Infinity&&performance.now()>messageTime)$("message").textContent="";if(holding)$("chargeFill").style.width=Math.min(100,(performance.now()-holdStart)/10)+"%";arrow.visible=!moving&&!done&&!aimLocked();let dir=new THREE.Vector3(-Math.sin(angle),0,Math.cos(angle));arrow.position.set(px,ballHeight(pz)+.023,pz);arrow.setDirection(new THREE.Vector3(dir.x,(H[idx].layered?surfaceAt(px,pz).m*(dir.x*routeNear(H[idx],px,pz).dx+dir.z*routeNear(H[idx],px,pz).dz):profile(pz).m*dir.z),dir.z).normalize());arrow.setLength(currentAimLength(),.10,.065);
+dotted.forEach((m,i)=>{m.visible=!moving&&!done&&!aimLocked();if(plan&&mode!=="pro"&&plan.points.length){let p=plan.points[Math.min(plan.points.length-1,Math.floor(i*plan.points.length/dotted.length))];m.position.set(p[0],(p[2]??profile(p[1]).y)+.025,p[1])}else{let d=currentAimLength()*(.18+i*.105),s=pz+dir.z*d;m.position.set(px+dir.x*d,surfaceAt(px+dir.x*d,s).y+.012,s)}});
+if(pondWater)pondWater.material.uniforms.uTime.value=t*.001;if(creekWater&&creekWater.material.uniforms)creekWater.material.uniforms.uTime.value=t*.001;for(const o of bridgeWaters)if(o.material.uniforms)o.material.uniforms.uTime.value=t*.001;if(gardenWaterMaterial)gardenWaterMaterial.uniforms.uTime.value=t*.001;animateFountain(t*.001);rollAudio();updateCamera(dt);if(blades||shadowBall.distanceToSquared(ball.position)>1e-12||sun.shadow.needsUpdate){shadowBall.copy(ball.position);renderer.shadowMap.needsUpdate=true;shadowUpdates++}renderer.render(scene,camera)}
+let lastHudActivity=performance.now();
+function wakeHud(){lastHudActivity=performance.now();$("hud").classList.remove("quiet")}
+// Drag the existing arrow or aiming dots; no extra HUD or automatic shot.
+const aimCanvas=renderer.domElement,aimRay=new THREE.Raycaster(),aimPlane=new THREE.Plane(),aimHit=new THREE.Vector3();let aimDrag=null;
+function aimScreen(v){const r=aimCanvas.getBoundingClientRect(),q=v.clone().project(camera);return {x:r.left+(q.x+1)*r.width/2,y:r.top+(1-q.y)*r.height/2}}
+function aimTip(){return arrow.position.clone().add(new THREE.Vector3(0,arrow.line.scale.y+arrow.cone.scale.y,0).applyQuaternion(arrow.quaternion))}
+function aimPoints(){return [aimScreen(arrow.position),aimScreen(aimTip()),...dotted.filter(m=>m.visible).map(m=>aimScreen(m.position))]}
+function aimNear(e){if(!ready||moving||done||aimLocked()||!arrow.visible)return false;const p=aimPoints(),a=p[0],b=p[1],dx=b.x-a.x,dy=b.y-a.y,k=Math.max(0,Math.min(1,((e.clientX-a.x)*dx+(e.clientY-a.y)*dy)/(dx*dx+dy*dy||1)));const d=Math.min(Math.hypot(e.clientX-a.x-dx*k,e.clientY-a.y-dy*k),...p.map(q=>Math.hypot(e.clientX-q.x,e.clientY-q.y)));return d<=(e.pointerType==="touch"?38:25)}
+function pointerAim(e){const r=aimCanvas.getBoundingClientRect();aimRay.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1,1-(e.clientY-r.top)/r.height*2),camera);aimPlane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0,1,0),new THREE.Vector3(px,arrow.position.y,pz));if(!aimRay.ray.intersectPlane(aimPlane,aimHit))return null;const x=aimHit.x-px,z=aimHit.z-pz;if(Math.hypot(x,z)<.035)return null;return {angle:Math.atan2(-x,z),distance:Math.hypot(x,z)}}
+aimCanvas.addEventListener("pointerdown",e=>{if(e.button!==0||aimDrag||!aimNear(e))return;const a=pointerAim(e);if(a===null)return;e.preventDefault();aimDrag={id:e.pointerId,offset:angle-a.angle,lengthOffset:currentAimLength()-a.distance,x:e.clientX,y:e.clientY};aimCanvas.setPointerCapture(e.pointerId);aimCanvas.classList.add("aimDragging");wakeHud()});
+aimCanvas.addEventListener("pointermove",e=>{if(!aimDrag){aimCanvas.classList.toggle("aimHover",aimNear(e));return}if(e.pointerId!==aimDrag.id||moving||done||aimLocked())return;const a=pointerAim(e);if(a===null||(!aimDrag.changed&&Math.hypot(e.clientX-aimDrag.x,e.clientY-aimDrag.y)<3))return;e.preventDefault();aimDrag.changed=true;plan=null;angle=Math.atan2(Math.sin(a.angle+aimDrag.offset),Math.cos(a.angle+aimDrag.offset));setDragPower(a.distance+aimDrag.lengthOffset);wakeHud()});
+function stopAimDrag(e){if(aimDrag&&e.pointerId===aimDrag.id){aimDrag=null;aimCanvas.classList.remove("aimDragging");if(aimCanvas.hasPointerCapture(e.pointerId))aimCanvas.releasePointerCapture(e.pointerId)}}
+for(const type of ["pointerup","pointercancel","lostpointercapture"])aimCanvas.addEventListener(type,stopAimDrag);
+window.addEventListener("pointerdown",wakeHud,{passive:true});window.addEventListener("pointermove",wakeHud,{passive:true});window.addEventListener("keydown",wakeHud);
+$("cameraToggle").onclick=toggleCamera;
+$("holeToggle").onclick=()=>{if(!ready||moving)return;const open=$("holePicker").hidden;closeSettings();$("holePicker").hidden=!open;$("holeToggle").setAttribute("aria-expanded",String(open));$("hud").classList.toggle("holesOpen",open);wakeHud()};
+$("settingsToggle").onclick=()=>{closeHoles();let open=$("modeBar").hidden;$("modeBar").hidden=!open;$("settingsToggle").setAttribute("aria-expanded",String(open));$("hud").classList.toggle("settingsOpen",open);wakeHud()};
+document.addEventListener("pointerdown",e=>{if(!e.target.closest(".holeInfo")){closeSettings();closeHoles()}});
+window.addEventListener("keydown",e=>{if(e.key==="Escape"){closeSettings();closeHoles()}});
+$('left').onclick=()=>aim(-Math.PI/90);$('right').onclick=()=>aim(Math.PI/90);
+$("mode").onchange=()=>{if(moving||!ready)return;closeSettings();mode=$("mode").value;try{localStorage.setItem("golfMode",mode)}catch(e){}total=0;strokes=0;starsEarned=Array(H.length).fill(0);reset();initAudio();if(mode==="little")voice("Tap the big button to putt!")}
+$("soundToggle").onclick=()=>{muted=!muted;try{localStorage.setItem("golfMuted",muted?"1":"0")}catch(e){}if(muted&&window.speechSynthesis)speechSynthesis.cancel();else initAudio();refresh()}
+$("power").addEventListener("input",()=>{if(mode==="junior")plan=null});$("assist").onclick=()=>{if(!moving&&!done&&!aimLocked()){setPlan(.9);$("power").value=powerForSpeed(plan.speed);feedback("Try this shot!",false)}}
+let startPointer=null;
+$("bigPutt").addEventListener("pointerdown",e=>{if(moving||done||!ready||cameraFlight)return;e.preventDefault();if(inOverview()){startPointer=e.pointerId;$("bigPutt").setPointerCapture(e.pointerId);initAudio();return}holding=true;holdStart=performance.now();$("bigPutt").setPointerCapture(e.pointerId);initAudio()});
+$("bigPutt").addEventListener("pointerup",e=>{if(startPointer===e.pointerId){startPointer=null;primaryAction();return}if(!holding)return;holding=false;let t=performance.now()-holdStart;$("chargeFill").style.width="0%";if(t>220){if(dragAimSpeed!==null){launch(angle,dragAimSpeed)}else{let p=setPlan(Math.min(1,.35+t/1400));launch(p.a,p.speed)}}else putt()});
+$("bigPutt").addEventListener("pointercancel",()=>{startPointer=null;holding=false;$("chargeFill").style.width="0%"});$("bigPutt").addEventListener("click",e=>{if(e.detail===0)primaryAction()});$('putt').onclick=primaryAction;$('reset').onclick=()=>{if(ready&&!moving){closeSettings();reset()}};$('next').onclick=next;
+window.addEventListener('keydown',e=>{if(['INPUT','SELECT','BUTTON'].includes(e.target.tagName)||!$("modeBar").hidden||!$("holePicker").hidden)return;if(['ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();if(e.code==='ArrowLeft')aim(-Math.PI/60);if(e.code==='ArrowRight')aim(Math.PI/60);if(e.code==='Space'&&!e.repeat)primaryAction();if(e.code==='KeyR'&&ready&&!moving)reset();if(e.code==='Enter')next();if(e.code==='KeyV'&&!e.repeat)toggleCamera()});
+window.addEventListener('resize',()=>{renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()});
+// The Blender basin is excavated; its level surface gets a lightweight animated water shader.
+let pondWater=null,pondReflection=null,creekWater=null,bridgeWaters=[],gardenWaterMaterial=null;
+const fountainCount=32,fountainPositions=new Float32Array(fountainCount*3),fountainGeo=new THREE.BufferGeometry();fountainGeo.setAttribute("position",new THREE.BufferAttribute(fountainPositions,3).setUsage(THREE.DynamicDrawUsage));const fountainMat=new THREE.PointsMaterial({color:0xcceaf0,size:.016,transparent:true,opacity:.72,depthWrite:false,sizeAttenuation:true});const fountainSpray=new THREE.Points(fountainGeo,fountainMat);fountainSpray.frustumCulled=false;fountainSpray.visible=false;scene.add(fountainSpray);
+function animateFountain(t){fountainSpray.visible=idx===19;if(!fountainSpray.visible)return;for(let i=0;i<fountainCount;i++){let ring=i<12?0:1,j=ring?i-12:i,n=ring?20:12,phase=(t*(ring?1.35:1.65)+j*.381)%1,a=j*Math.PI*2/n,r=(ring?.07:.018)+(ring?.15:.09)*phase,y=(ring?.32:.56)+(ring?.07:.095)*Math.sin(phase*Math.PI)-phase*phase*(ring?.25:.20);fountainPositions[i*3]=162.38+Math.cos(a)*r;fountainPositions[i*3+1]=y;fountainPositions[i*3+2]=3.70+Math.sin(a)*r}fountainGeo.attributes.position.needsUpdate=true}
+function setupPondWater(){
+ world.traverse(o=>{if(o.isMesh&&o.name.startsWith('Pond_Water_Surface'))pondWater=o;if(o.isMesh&&o.name.startsWith('Creek_Water_Surface'))creekWater=o;if(o.isMesh&&o.name.includes('_BridgeWater_'))bridgeWaters.push(o)});
+ if(!pondWater)return;
+ pondWater.castShadow=false;pondWater.receiveShadow=false;
+ const oi=occluders.indexOf(pondWater);if(oi>=0)occluders.splice(oi,1);
+ const rt=new THREE.WebGLCubeRenderTarget(128,{type:THREE.UnsignedByteType,generateMipmaps:true,minFilter:THREE.LinearMipmapLinearFilter});
+ const capture=new THREE.CubeCamera(.025,25,rt);let center=pondWater.getWorldPosition(new THREE.Vector3());capture.position.set(center.x,.14,center.z);
+ // A single small local environment capture, not six extra renders every frame.
+ pondWater.visible=false;let shadows=renderer.shadowMap.enabled;renderer.shadowMap.enabled=false;
+ try{capture.update(renderer,scene);pondReflection=rt}catch(e){rt.dispose();console.warn('Pond reflection capture unavailable',e)}finally{renderer.shadowMap.enabled=shadows;pondWater.visible=true}
+ pondWater.material=new THREE.ShaderMaterial({
+ uniforms:{uTime:{value:0},uCreek:{value:false},uGarden:{value:false},uReflection:{value:pondReflection?pondReflection.texture:null},uHasReflection:{value:!!pondReflection}},
+ transparent:true,depthWrite:true,side:THREE.DoubleSide,
+ vertexShader:`
+ varying vec2 vPondUV; varying vec3 vWorld;
+ void main(){vPondUV=uv;vWorld=(modelMatrix*vec4(position,1.0)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(vWorld,1.0);}
+ `,
+ fragmentShader:`
+ uniform float uTime;uniform bool uCreek;uniform bool uGarden;uniform samplerCube uReflection;uniform bool uHasReflection;
+ varying vec2 vPondUV;varying vec3 vWorld;
+ void main(){
+ vec2 p=vWorld.xz;float t=uTime*(uGarden?.55:1.0);
+ float a=dot(p,vec2(17.0,12.0))+t*1.7;
+ float b=dot(p,vec2(-26.0,14.0))-t*1.15;
+ float c=dot(p,vec2(38.0,-9.0))+t*.82;
+ vec2 slope=vec2(.068*cos(a)-.044*cos(b)+.023*cos(c),.050*cos(a)+.043*cos(b)-.016*cos(c));
+ if(uGarden)slope*=.55;vec3 N=normalize(vec3(-slope.x,1.0,-slope.y));vec3 V=normalize(cameraPosition-vWorld);
+ float fresnel=.025+.975*pow(1.0-max(0.0,dot(N,V)),5.0);
+ vec2 uvLocal=(vPondUV-.5)*2.0;float radial=length(uvLocal);if(uGarden){float theta=atan(uvLocal.y,uvLocal.x);float phase=p.x>160.0?.7:2.1;radial/=1.+.07*sin(3.*theta+phase)+.035*cos(5.*theta-phase);}float deep=uCreek?smoothstep(.065,.28,min(vPondUV.y,1.0-vPondUV.y)):1.0-smoothstep(.25,.99,radial);
+ vec3 shallow=vec3(.085,.19,.11);vec3 depth=vec3(.012,.066,.072);if(uGarden){deep=1.-smoothstep(.40,1.06,radial);shallow=vec3(.105,.165,.085);depth=vec3(.012,.095,.105);}vec3 base=mix(shallow,depth,deep);
+ vec3 R=reflect(-V,N);vec3 sky=mix(vec3(.19,.30,.35),vec3(.46,.66,.82),clamp(R.y,0.0,1.0));
+ vec3 reflected=sky;if(uGarden){float cloud=.5+.5*sin(R.x*9.+R.z*5.+.6*sin(R.z*15.));vec3 gardenSky=mix(vec3(.15,.22,.18),vec3(.42,.58,.64),smoothstep(-.05,.85,R.y));reflected=mix(gardenSky,vec3(.58,.69,.71),cloud*.10*smoothstep(.2,1.,R.y));}if(uHasReflection)reflected=mix(sky,textureCube(uReflection,R).rgb,.84);
+ vec3 L=normalize(vec3(-.38,.88,-.28));vec3 H=normalize(L+V);
+ float glint=pow(max(dot(N,H),0.0),100.0)*.70+pow(max(dot(N,H),0.0),24.0)*.095;
+ float wave=sin(a+.55*sin(b))+.52*sin(b+.7*sin(c));float ripples=.011*wave+.018*pow(max(0.0,wave*.65),4.0);float edge=uCreek?1.0-smoothstep(.055,.15,min(vPondUV.y,1.0-vPondUV.y)):smoothstep(.89,.995,radial);
+ vec3 col=mix(base,reflected,clamp(fresnel+(uGarden?.12:.25),0.0,.94))+vec3(glint*(uGarden?.42:1.0))+ripples*(uGarden?.45:1.0);
+ if(uGarden&&distance(p,vec2(162.38,3.70))<.66){float r=length(p-vec2(162.38,3.70));float rings=pow(max(0.,sin(r*48.-t*6.)),8.);col+=vec3(.019,.032,.032)*rings*(1.-smoothstep(.23,.66,r));}float alpha=mix(.63,.96,deep);alpha=mix(alpha,.48,edge);alpha=max(alpha,fresnel*.93);if(uGarden){float caustic=pow(max(0.,sin(a*.59+sin(b*.72))*sin(b*.51+sin(c*.57))),3.);col+=vec3(.027,.033,.018)*caustic*(1.-deep)*(1.-fresnel);alpha=max(fresnel*.90,mix(.26,.94,deep));}
+ gl_FragColor=vec4(col,alpha);
+ #include <tonemapping_fragment>
+ #include <colorspace_fragment>
+ }
+ `
+ });
+ pondWater.renderOrder=2;
+ if(creekWater){creekWater.material=pondWater.material.clone();creekWater.material.uniforms.uHasReflection.value=false;creekWater.material.uniforms.uCreek.value=true;const ci=occluders.indexOf(creekWater);if(ci>=0)occluders.splice(ci,1);creekWater.castShadow=false;creekWater.receiveShadow=false;creekWater.renderOrder=2} 
+ if(bridgeWaters.length){const mat=pondWater.material.clone();mat.uniforms.uHasReflection.value=false;mat.uniforms.uCreek.value=true;gardenWaterMaterial=mat.clone();gardenWaterMaterial.uniforms.uCreek.value=false;gardenWaterMaterial.uniforms.uGarden.value=true;for(const o of bridgeWaters){o.material=o.name.startsWith("H20_")?gardenWaterMaterial:o.name.startsWith("H4_Countryside_")?gardenWaterMaterial:mat;o.castShadow=false;o.receiveShadow=false;o.renderOrder=2;const i=occluders.indexOf(o);if(i>=0)occluders.splice(i,1)}}
+
+
+}
+
+const loader=new GLTFLoader(),legacySmoke=new URLSearchParams(location.search).has("smoke");
+let loading=false,loadedHole=-1,streamManifest=null;
+function loadingMessage(msg,actions=[]){let el=$("error");if(!el){el=document.createElement("div");el.id="error";el.setAttribute("role","status");document.body.append(el)}el.replaceChildren(document.createTextNode(msg));for(const [label,fn] of actions){let b=document.createElement("button");b.textContent=label;b.onclick=fn;el.append(b)}}
+function clearLoading(){ $("error")?.remove() }
+function disposeWorld(root){if(!root)return;let geometries=new Set(),materials=new Set(),textures=new Set(),images=new Set();root.traverse(o=>{if(!o.isMesh)return;if(o.geometry)geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:[o.material])if(m)materials.add(m)});for(const m of materials){for(const v of Object.values(m))if(v?.isTexture)textures.add(v);for(const u of Object.values(m.uniforms||{}))if(u.value?.isTexture)textures.add(u.value)}for(const g of geometries)g.dispose();for(const m of materials)m.dispose();for(const x of textures){let im=x.source?.data;if(im&&typeof im.close==="function")images.add(im);x.dispose()}for(const im of images)im.close();scene.remove(root);renderer.renderLists.dispose()}
+function configureWorld(){mechanicNode=null;blades=null;pondWater=null;creekWater=null;bridgeWaters=[];gardenWaterMaterial=null;occluders.length=0;
+world.traverse(o=>{if(o.isMesh){o.castShadow=!/^H20_(Seasonal_flower|Reeds_and_groundcover|Perennial_groundcover|Landscape_transition_apron|Distant_estate_shrub_groups|Submerged_shore_pebbles|Aquatic_leaf_clusters|Water_lily_blooms)/.test(o.name)&&!/^H[1-5]_Countryside_(wildflowers|meadow_grasses|orchard_fruit)/.test(o.name)&&!/^H[6-9]_Woodland_(ferns|fungi_and_flowers)/.test(o.name)&&!/^H1[0-3]_Medieval_(herbs_and_flowers|orchard_fruit)/.test(o.name)&&!/^H1[4-9]_Adventure_(flower_beds|hedges_and_reeds)/.test(o.name);o.receiveShadow=true;occluders.push(o)}if(o.name.includes('H3_04_blades'))blades=o;if(/_MovingObstacle$|_RotatingGate$|_Drawbridge$/.test(o.name))mechanicNode=o});
+}
+function setupStreamWater(){
+ world.traverse(o=>{if(!o.isMesh)return;if(o.name.startsWith("Pond_Water_Surface"))pondWater=o;if(o.name.startsWith("Creek_Water_Surface"))creekWater=o;if(o.name.includes("_BridgeWater_"))bridgeWaters.push(o)});
+ if(!pondWater&&!creekWater&&!bridgeWaters.length)return;
+ const template=new THREE.ShaderMaterial({
+ uniforms:{uTime:{value:0},uCreek:{value:false},uGarden:{value:false},uReflection:{value:null},uHasReflection:{value:false}},
+ transparent:true,depthWrite:true,side:THREE.DoubleSide,
+ vertexShader:`
+ varying vec2 vPondUV; varying vec3 vWorld;
+ void main(){vPondUV=uv;vWorld=(modelMatrix*vec4(position,1.0)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(vWorld,1.0);}
+ `,
+ fragmentShader:`
+ uniform float uTime;uniform bool uCreek;uniform bool uGarden;uniform samplerCube uReflection;uniform bool uHasReflection;
+ varying vec2 vPondUV;varying vec3 vWorld;
+ void main(){
+ vec2 p=vWorld.xz;float t=uTime*(uGarden?.55:1.0);
+ float a=dot(p,vec2(17.0,12.0))+t*1.7;
+ float b=dot(p,vec2(-26.0,14.0))-t*1.15;
+ float c=dot(p,vec2(38.0,-9.0))+t*.82;
+ vec2 slope=vec2(.068*cos(a)-.044*cos(b)+.023*cos(c),.050*cos(a)+.043*cos(b)-.016*cos(c));
+ if(uGarden)slope*=.55;vec3 N=normalize(vec3(-slope.x,1.0,-slope.y));vec3 V=normalize(cameraPosition-vWorld);
+ float fresnel=.025+.975*pow(1.0-max(0.0,dot(N,V)),5.0);
+ vec2 uvLocal=(vPondUV-.5)*2.0;float radial=length(uvLocal);if(uGarden){float theta=atan(uvLocal.y,uvLocal.x);float phase=p.x>160.0?.7:2.1;radial/=1.+.07*sin(3.*theta+phase)+.035*cos(5.*theta-phase);}float deep=uCreek?smoothstep(.065,.28,min(vPondUV.y,1.0-vPondUV.y)):1.0-smoothstep(.25,.99,radial);
+ vec3 shallow=vec3(.085,.19,.11);vec3 depth=vec3(.012,.066,.072);if(uGarden){deep=1.-smoothstep(.40,1.06,radial);shallow=vec3(.105,.165,.085);depth=vec3(.012,.095,.105);}vec3 base=mix(shallow,depth,deep);
+ vec3 R=reflect(-V,N);vec3 sky=mix(vec3(.19,.30,.35),vec3(.46,.66,.82),clamp(R.y,0.0,1.0));
+ vec3 reflected=sky;if(uGarden){float cloud=.5+.5*sin(R.x*9.+R.z*5.+.6*sin(R.z*15.));vec3 gardenSky=mix(vec3(.15,.22,.18),vec3(.42,.58,.64),smoothstep(-.05,.85,R.y));reflected=mix(gardenSky,vec3(.58,.69,.71),cloud*.10*smoothstep(.2,1.,R.y));}if(uHasReflection)reflected=mix(sky,textureCube(uReflection,R).rgb,.84);
+ vec3 L=normalize(vec3(-.38,.88,-.28));vec3 H=normalize(L+V);
+ float glint=pow(max(dot(N,H),0.0),100.0)*.70+pow(max(dot(N,H),0.0),24.0)*.095;
+ float wave=sin(a+.55*sin(b))+.52*sin(b+.7*sin(c));float ripples=.011*wave+.018*pow(max(0.0,wave*.65),4.0);float edge=uCreek?1.0-smoothstep(.055,.15,min(vPondUV.y,1.0-vPondUV.y)):smoothstep(.89,.995,radial);
+ vec3 col=mix(base,reflected,clamp(fresnel+(uGarden?.12:.25),0.0,.94))+vec3(glint*(uGarden?.42:1.0))+ripples*(uGarden?.45:1.0);
+ if(uGarden&&distance(p,vec2(162.38,3.70))<.66){float r=length(p-vec2(162.38,3.70));float rings=pow(max(0.,sin(r*48.-t*6.)),8.);col+=vec3(.019,.032,.032)*rings*(1.-smoothstep(.23,.66,r));}float alpha=mix(.63,.96,deep);alpha=mix(alpha,.48,edge);alpha=max(alpha,fresnel*.93);if(uGarden){float caustic=pow(max(0.,sin(a*.59+sin(b*.72))*sin(b*.51+sin(c*.57))),3.);col+=vec3(.027,.033,.018)*caustic*(1.-deep)*(1.-fresnel);alpha=max(fresnel*.90,mix(.26,.94,deep));}
+ gl_FragColor=vec4(col,alpha);
+ #include <tonemapping_fragment>
+ #include <colorspace_fragment>
+ }
+ `
+ });
+
+ const creek=template.clone();creek.uniforms.uCreek.value=true;const garden=template.clone();garden.uniforms.uGarden.value=true;
+ let replaced=new Set(),used=new Set();for(const o of [pondWater,creekWater,...bridgeWaters].filter(Boolean)){if(o.material)replaced.add(o.material);o.material=o===pondWater?template:o.name.startsWith("H20_")||o.name.startsWith("H4_Countryside_")?garden:creek;used.add(o.material);o.castShadow=false;o.receiveShadow=false;o.renderOrder=2}
+ if(used.has(garden))gardenWaterMaterial=garden;
+ let active=new Set();world.traverse(o=>{if(o.isMesh)for(const m of Array.isArray(o.material)?o.material:[o.material])active.add(m)});for(const m of replaced)if(!active.has(m))m.dispose();for(const m of [template,creek,garden])if(!used.has(m))m.dispose();
+}
+async function fetchHole(i){const file=streamManifest.holes[i];if(!file||file.hole!==i+1)throw Error("Missing hole asset");return (await loader.loadAsync("holes/"+file.file+"?v="+file.sha256.slice(0,16))).scene}
+function installWorld(w,i){const old=world;world=w;loadedHole=i;scene.add(world);configureWorld();scene.updateMatrixWorld(true);setupStreamWater();if(old)disposeWorld(old);renderer.shadowMap.needsUpdate=true;shadowBall.set(Infinity,Infinity,Infinity)}
+async function switchHole(i,commit){if(loading||!ready)return false;loading=true;ready=false;refresh();loadingMessage("Loading hole "+(i+1)+"…");try{let w=await fetchHole(i);installWorld(w,i);commit();ready=true;loading=false;reset();clearLoading();wakeHud();return true}catch(e){console.error(e);ready=true;loading=false;refresh();loadingMessage("Could not load hole "+(i+1)+".", [["Retry",()=>switchHole(i,commit)],["Dismiss",clearLoading]]);return false}}
+async function initialize(){let [b,t]=await Promise.all([loader.loadAsync("ball.glb?v=6"),fetch("terrain.json?v=24").then(r=>{if(!r.ok)throw Error("Terrain profile unavailable");return r.json()})]);terrain=t;H.push(...(t.holes||[]));starsEarned=Array(H.length).fill(0);ball=b.scene;ball.traverse(o=>{if(o.isMesh)o.castShadow=true});scene.add(ball);buildHolePicker();idx=initialHole();if(new URLSearchParams(location.search).has("cupPreview"))idx=1;
+ if(legacySmoke){world=(await loader.loadAsync("course-nine.glb?v=49")).scene;scene.add(world);configureWorld();activateZone();scene.updateMatrixWorld(true);setupPondWater()}else{streamManifest=await fetch("holes/manifest.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("Hole manifest unavailable");return r.json()});if(streamManifest.holes.length!==H.length)throw Error("Hole manifest mismatch");installWorld(await fetchHole(idx),idx)}
+ ready=true;clearLoading();if(new URLSearchParams(location.search).has("smoke")||new URLSearchParams(location.search).has("cupPreview"))mode="pro";reset();
+window.golfTest={state:()=>({ready,idx,strokes,total,moving,done,px,pz,vx,vz,holes:H.length,blades:!!blades,loadedHole,loading,graphics,renderScale,shadowUpdates,cameraTransition:!!cameraFlight,mechanic:H[idx]?.mechanic||null,mechanicClock,mechanicTrigger,mechanicAir,mechanicEvents:{...mechanicEvents}}),putt,primaryAction,aim,reset,next,selectHole,toggleCamera,routeState:()=>({progress:routeProgress,elevation:surfaceAt(px,pz).y,view:routeView,camera:camera.position.toArray(),route:H[idx].route||null,remaining:remainingDistance(px,pz),heading:H[idx].route?routeHeading(H[idx],px,pz):0,visible:cameraPlan().clear}),aimState:()=>({angle,points:aimPoints(),dragAimSpeed,planned:!!plan,power:currentAimPower(),length:currentAimLength(),speed:plan&&mode!=="pro"?plan.speed:dragAimSpeed!==null&&mode==="little"?dragAimSpeed:manualSpeed(Number($("power").value)/100)})};if(new URLSearchParams(location.search).has("cupPreview")){idx=1;strokes=0;reset();px=H[idx].x;pz=H[idx].L;settleBall();done=true;camInitialized=false;refresh();}if(new URLSearchParams(location.search).has("smoke")){mode="pro";muted=true;const data={shots:[],terrain:[],completed:[]};
+function setup(i,x,z){idx=i;strokes=0;reset(true);idx=i;strokes=0;reset();px=x;pz=z;settleBall()}
+function shot(power,a=0){angle=a;$("power").value=power;putt();let max=pz,min=pz,reverse=false,topSpeed=0,climbSpeed=0,downSpeed=0,crest=false,minY=ball.position.y,dropFrames=0;for(let i=0;i<3600&&moving;i++){step(fixed);if(drop)dropFrames++;minY=Math.min(minY,ball.position.y);max=Math.max(max,pz);min=Math.min(min,pz);if(vz<-.05)reverse=true;topSpeed=Math.max(topSpeed,Math.abs(vz));if(profile(pz).m>.05)climbSpeed=Math.max(climbSpeed,Math.abs(vz));if(profile(pz).m<-.05&&vz>0)downSpeed=Math.max(downSpeed,vz)}return {...window.golfTest.state(),max,min,reverse,topSpeed,climbSpeed,downSpeed,ballY:ball.position.y,minY,dropFrames}}
+for(const [i,l,r,a] of [[1,2.5,4.5,.17],[2,.5,1.5,.105],[2,4.5,5.5,-.035]])data.terrain.push({i,l,r,start:profile(l,i),mid:profile((l+r)/2,i),end:profile(r,i)});
+setup(1,0,2.55);data.shots.push({test:'weak uphill',...shot(12)});
+setup(1,0,2.55);data.shots.push({test:'strong hill crossing',...shot(60)});
+setup(2,3.25,4.52);data.shots.push({test:'dip crossing',...shot(40)});
+setup(0,-3.25,-.20);data.completed.push({hole:1,...shot(57)});
+setup(1,0,-.20);let s=shot(45,.14);data.shots.push({test:'diamond approach',...s});
+if(!done){let dx=H[idx].x-px,dz=H[idx].L-pz;let a=Math.atan2(-dx,dz);data.completed.push({hole:2,...shot(52,a)})}
+setup(2,3.25,-.20);data.completed.push({hole:3,...shot(75)});
+data.camera=[];for(const z of [1.7,2,2.3,3.6,4,4.3,5.7]){setup(2,3.25,z);scene.updateMatrixWorld(true);let c=cameraPlan();updateCamera(.016);data.camera.push({z,clear:c.clear,marker:marker.visible,chosenBlocked:blocked(c.desired,c.target),actualBlocked:blocked(camera.position,c.target)})}let out=document.createElement("pre");out.id="smoke-result";out.hidden=true;out.textContent=JSON.stringify(data);document.body.append(out);
+}}
+// Same-origin Motion Games controller adapter. The standalone game remains unchanged when not embedded.
+let embeddedPaused=false,golfPhase='',golfEpoch=Date.now(),lastGolfShot=null,golfSent='',announced=false;
+const golfPost=(type,extra={})=>{if(parent!==window)parent.postMessage({channel:'motion-games',game:'golf',type,...extra},location.origin)};
+function golfPhaseNow(){return !ready||loading?'loading':embeddedPaused?'paused':cameraFlight?'camera':moving?'rolling':done?'complete':inOverview()?'preview':'aim'}
+function publishGolf(){
+ if(parent===window)return;
+ if(!announced){announced=true;golfPost('ready')}
+ const phase=golfPhaseNow();
+ if(phase!==golfPhase){golfPhase=phase;golfEpoch++}
+ const state={phase,epoch:golfEpoch,angle:Number.isFinite(angle)?angle:0,hole:idx+1};
+ // Only phase transitions change the controller epoch; aim updates do not reset its reference.
+ const key=phase+':'+golfEpoch+':'+state.hole;
+ if(key!==golfSent){golfSent=key;golfPost('golf-state',{state})}
+}
+if(parent!==window){setInterval(publishGolf,80);addEventListener('message',e=>{
+ if(e.source!==parent||e.origin!==location.origin||e.data?.channel!=='motion-games')return;
+ const p=e.data.packet;if(!p)return;
+ if(p.type==='pause'){embeddedPaused=p.paused===true;publishGolf();return}
+ if(p.type==='audio-state'){muted=p.muted===true||p.effects===false;if(!muted&&p.unlocked)initAudio();return}
+ if(p.type==='restart'){if(ready&&!moving){golfEpoch++;golfSent='';if(idx===0)reset(true);else void Promise.resolve(selectHole(0)).then(ok=>{if(ok)reset(true)})}return}
+ if(p.type!=='motion'||!p.pad||!p.tracked||embeddedPaused)return;
+ const g=p.golf,shot=p.shot;
+ if(!g||g.epoch!==golfEpoch)return;
+ const phase=golfPhaseNow();
+ if(phase==='aim'&&Number.isFinite(g.angle)&&Number.isFinite(g.power)){
+  plan=null;dragAimSpeed=null;angle=Math.atan2(Math.sin(g.angle),Math.cos(g.angle));
+  $('power').value=Math.round(Math.max(0,Math.min(1,g.power))*100);
+ }
+ if(!shot||shot.id===lastGolfShot||shot.golfEpoch!==golfEpoch)return;
+ lastGolfShot=shot.id;
+ if(phase==='preview'&&shot.stroke==='golfStart')primaryAction();
+ else if(phase==='complete'&&shot.stroke==='golfNext')void next();
+ else if(phase==='aim'&&shot.stroke==='golfPutt'&&Number.isFinite(shot.power)&&shot.power>0)launch(angle,manualSpeed(Math.min(1,shot.power)));
+ publishGolf();
+});}
+initialize().catch(e=>{loadingMessage("Unable to load golf assets: "+e.message,[["Reload",()=>location.reload()]]);console.error(e)});requestAnimationFrame(frame);
+</script></body></html>

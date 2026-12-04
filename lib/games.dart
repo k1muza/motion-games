@@ -44,9 +44,12 @@ const games = <GameInfo>[
     id: 'tennis',
     title: 'Smash Tennis',
     tagline: 'Rally on an island court',
-    motionHint: 'Stand facing the TV and swing your arm when the ring closes on the ball. Your player runs to the ball for you.',
-    touchHint: 'Tap SWING when the ring closes on the ball · your player runs for you',
-    manualMotionHint: 'Side-step to move. Step toward the camera to approach the net. Swing your arm to hit or serve.',
+    motionHint:
+        'Stand facing the TV and swing your arm when the ring closes on the ball. Your player runs to the ball for you.',
+    touchHint:
+        'Tap SWING when the ring closes on the ball · your player runs for you',
+    manualMotionHint:
+        'Side-step to move. Step toward the camera to approach the net. Swing your arm to hit or serve.',
     manualTouchHint: 'Drag around the court · tap SWING to hit or serve',
     actionLabel: 'SWING',
     icon: Icons.sports_tennis,
@@ -61,7 +64,8 @@ const games = <GameInfo>[
     id: 'fight',
     title: 'Little Knights',
     tagline: 'Sword and shield duels',
-    motionHint: 'Side-step to move. Swing your sword hand to attack. Raise your free hand near your chest to guard.',
+    motionHint:
+        'Side-step to move. Swing your sword hand to attack. Raise your free hand near your chest to guard.',
     touchHint: 'Slide to move · ATTACK to strike · hold GUARD to block',
     actionLabel: 'ATTACK',
     icon: Icons.shield_outlined,
@@ -72,13 +76,34 @@ const games = <GameInfo>[
     hasGuard: true,
   ),
   GameInfo(
-    id: 'bowling', title: 'Sunset Strike', tagline: 'Family arcade bowling',
-    motionHint: 'Side-step to position your bowler. Swing your arm gently to bowl. Camera swing detection is experimental.',
+    id: 'bowling',
+    title: 'Sunset Strike',
+    tagline: 'Family arcade bowling',
+    motionHint:
+        'Side-step to position your bowler. Swing your arm gently to bowl. Camera swing detection is experimental.',
     touchHint: 'Choose position, aim, power and hook, then tap BOWL.',
-    actionLabel: 'BOWL', icon: Icons.sports_baseball, actionIcon: Icons.sports_baseball,
-    colors: [Color(0xffffc66d), Color(0xff246268)], minX: -.43, maxX: .43,
-
+    actionLabel: 'BOWL',
+    icon: Icons.sports_baseball,
+    actionIcon: Icons.sports_baseball,
+    colors: [Color(0xffffc66d), Color(0xff246268)],
+    minX: -.43,
+    maxX: .43,
+  ),
+  GameInfo(
+    id: 'golf',
+    title: 'Adventure Golf',
+    tagline: 'Explore 26 miniature golf holes',
+    motionHint:
+        'Hold the phone with its top pointing down and screen toward the TV. Turn to aim, then make a gentle putting stroke.',
+    touchHint: 'Aim, choose power and tap PUTT.',
+    actionLabel: 'PUTT',
+    icon: Icons.sports_golf,
+    actionIcon: Icons.sports_golf,
+    colors: [Color(0xff6dd59a), Color(0xff236c48)],
+    minX: -1,
+    maxX: 1,
   ),
 ];
 
-GameInfo gameById(String id) => games.firstWhere((g) => g.id == id, orElse: () => games.first);
+GameInfo gameById(String id) =>
+    games.firstWhere((g) => g.id == id, orElse: () => games.first);

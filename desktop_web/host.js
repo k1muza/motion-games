@@ -23,6 +23,7 @@ let bowlingState = null, hostDeliveryId = 0;
 // ---------------------------------------------------------------- Game display (shared with the TV)
 const display = createDisplay({frame, send: m => {
   if (m.type === 'telemetry') toShell({type: 'telemetry', data: m.data});
+  if (m.type === 'golf-state') toShell({type: 'golfState', state: m.state});
   if (m.type === 'bowling-state') { bowlingState = m.state; toShell({type: 'bowlingState', state: m.state}); }
  },
   onReady: g => { gameReady = true; hookGameKeys(); toShell({type: 'gameReady', game: g}); sendPause(); },
@@ -147,11 +148,11 @@ let gameHasDepth = false;
 let pose1 = {tracked: false, calibrated: false, x: 0};
 let padPlayers = [false, false];
 const defaultBowling = () => ({x: 0, angle: 0, power: .72, spin: 0, motion: 0, yaw: 0, pitch: 0, roll: 0, armed: 0, energy: 0, gestureStage: 0, progress: 0});
-const padState = [0, 1].map(() => ({connected: false, move: 'neutral', guard: false, bowling: defaultBowling()}));
+const padState = [0, 1].map(() => ({connected: false, move: 'neutral', guard: false, golf: null, bowling: defaultBowling()}));
 function padPacket(i, shot, advance) {
   const s = padState[i];
   return {tracked: s.connected, calibrated: s.connected, pad: true, padSlot: i, controllerSlot: i,
-    x: 0, move: s.move, guard: s.connected && s.guard, bowling: s.bowling,
+    x: 0, move: s.move, guard: s.connected && s.guard, bowling: s.bowling, ...(game==='golf'?{golf:s.golf}:{}),
     ...(shot ? {shot} : {}), ...(advance ? {advance} : {})};
 }
 function sendMotion({shot = null, shot2 = null, advance = null, advance2 = null} = {}) {
@@ -185,6 +186,7 @@ function onPad(m) {
   if (i !== 0 && i !== 1) return;
   const s = padState[i];
   Object.assign(s, {connected: m.connected === true, move: ['advance', 'retreat'].includes(m.move) ? m.move : 'neutral', guard: m.guard === true});
+  if (game==='golf') s.golf=m.golf&&typeof m.golf==='object'?m.golf:null;
   if (m.bowling && typeof m.bowling === 'object') {
     const clamp = (value, min, max, fallback) => Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
     s.bowling = {

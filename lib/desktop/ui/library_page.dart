@@ -482,15 +482,16 @@ class SessionPanel extends StatelessWidget {
       selected: {value},
       onSelectionChanged: (v) => onChanged(v.first),
     );
-    final p1Phone = c.settings.p1Control == 'phone';
+    final p1Phone = c.usesPhone(c.selected, 0);
     final controls = [
-      field(
-        'Player 1',
-        choice(c.settings.p1Control, const {
-          'camera': 'Camera',
-          'phone': 'Phone',
-        }, (v) => c.update((s) => s.p1Control = v)),
-      ),
+      if (c.selected.id != 'golf')
+        field(
+          'Player 1',
+          choice(c.settings.p1Control, const {
+            'camera': 'Camera',
+            'phone': 'Phone',
+          }, (v) => c.update((s) => s.p1Control = v)),
+        ),
       Transform.translate(
         offset: const Offset(0, -8),
         child: p1Phone
@@ -577,12 +578,11 @@ class SessionPanel extends StatelessWidget {
           ...controls,
           field(
             'Bowlers',
-            choice(c.settings.bowlingPlayers, const {
-              1: '1',
-              2: '2',
-              3: '3',
-              4: '4',
-            }, (v) => c.update((s) => s.bowlingPlayers = v)),
+            choice(
+              c.settings.bowlingPlayers,
+              const {1: '1', 2: '2', 3: '3', 4: '4'},
+              (v) => c.update((s) => s.bowlingPlayers = v),
+            ),
           ),
           field(
             'Mode',
@@ -601,23 +601,35 @@ class SessionPanel extends StatelessWidget {
           ),
           field(
             'First bowler',
-            choice(c.settings.bowlingCharacter, const {
-              'muku': 'Muku',
-              'jemima': 'Jemima',
-            }, (v) => c.update((s) => s.bowlingCharacter = v)),
+            choice(
+              c.settings.bowlingCharacter,
+              const {'muku': 'Muku', 'jemima': 'Jemima'},
+              (v) => c.update((s) => s.bowlingCharacter = v),
+            ),
           ),
           if (!p1Phone) hand,
           Text(
             switch (mode) {
-              'little' => 'Little: bumpers on, gentle aim help and steadier power. Bowlers take turns.',
-              'family' => 'Family: bumpers on and a light assist. Bowlers take turns.',
-              _ => 'Pro: no bumpers or assist. A swing also moves on to the next frame.',
+              'little' =>
+                'Little: bumpers on, gentle aim help and steadier power. Bowlers take turns.',
+              'family' =>
+                'Family: bumpers on and a light assist. Bowlers take turns.',
+              _ =>
+                'Pro: no bumpers or assist. A swing also moves on to the next frame.',
             },
             style: const TextStyle(
               color: Ui.muted,
               fontWeight: FontWeight.w700,
               fontSize: 13,
             ),
+          ),
+        ];
+      case 'golf':
+        return [
+          ...controls,
+          const Text(
+            'Use the companion app for motion putting, or open the phone controller in a browser for touch.',
+            style: TextStyle(color: Ui.muted),
           ),
         ];
       default:

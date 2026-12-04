@@ -3,8 +3,8 @@
 // plays shell-owned audio and relays telemetry. Transport (WebSocket, Cast, in-process) is supplied by the caller.
 import {createGameAudio} from './audio.js';
 
-export const routes={tennis:'/games/tennis/index.html',fight:'/games/fight/index.html',brawl:'/games/brawl/index.html',bowling:'/games/bowling/index.html'};
-export const names={tennis:'Smash Tennis',fight:'Little Knights',brawl:'KayKit Brawl'};
+export const routes={tennis:'/games/tennis/index.html',fight:'/games/fight/index.html',brawl:'/games/brawl/index.html',bowling:'/games/bowling/index.html',golf:'/games/golf/index.html'};
+export const names={tennis:'Smash Tennis',fight:'Little Knights',brawl:'KayKit Brawl',bowling:'Sunset Strike',golf:'Adventure Golf'};
 const idle=()=>({type:'motion',tracked:false,calibrated:false,x:0,guard:false});
 
 /**
@@ -66,6 +66,7 @@ export function createDisplay({frame,send,syncDeliver=false,audioEnabled=true,on
   const q=[typeof query==='function'?query(game):query,view?'view='+view:''].filter(Boolean).join('&');frame.src=routes[game]+(q?'?'+q:'');onSelect(game,true);
  }
  addEventListener('message',e=>{if(e.source!==frame.contentWindow||e.origin!==location.origin||e.data?.channel!=='motion-games'||e.data.game!==selected)return;
+  if(e.data.type==='golf-state'&&selected==='golf'&&e.data.state&&typeof e.data.state==='object'){send({type:'golf-state',game:selected,revision,state:e.data.state});return}
   if(e.data.type==='bowling-state'&&selected==='bowling'&&e.data.state&&typeof e.data.state==='object'){send({type:'bowling-state',game:selected,revision,state:e.data.state});return}
   // Gameplay telemetry (e.g. how a swing was judged) goes back to the controller for diagnostics.
   if(e.data.type==='telemetry'){if(onTelemetry)onTelemetry(e.data.data);send({type:'telemetry',game:selected,data:e.data.data});return}

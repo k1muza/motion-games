@@ -115,11 +115,27 @@ class _CompanionPageState extends State<CompanionPage> {
                 ),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
-                  onPressed: _opening ? null : () => Navigator.of(context).push<void>(
-                    MaterialPageRoute(builder: (_) => const MotionLabPage()),
-                  ),
+                  onPressed: _opening
+                      ? null
+                      : () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) => const MotionLabPage(),
+                          ),
+                        ),
                   icon: const Icon(Icons.science_outlined),
                   label: const Text('Bowling Motion Lab · offline'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: _opening
+                      ? null
+                      : () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) => const MotionLabPage(golf: true),
+                          ),
+                        ),
+                  icon: const Icon(Icons.sports_golf),
+                  label: const Text('Golf Motion Playground · offline'),
                 ),
                 const SizedBox(height: 18),
                 const Row(
