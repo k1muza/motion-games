@@ -1,4 +1,4 @@
-import {trajectorySteps} from './trajectory.mjs';
+import {trajectorySteps} from './trajectory.mjs?v=2-pacing';
 const version=new URL(self.location.href).searchParams.get('version');
 const {Sim}=await import(version==='classic'?'./physics3d.pre-little-v17.mjs':'./physics3d.mjs');
 let active=null;
