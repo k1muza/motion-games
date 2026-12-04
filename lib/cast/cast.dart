@@ -117,7 +117,9 @@ abstract class CastController extends ChangeNotifier {
 
   /// Device discovery runs while at least one caller holds a scan.
   void startScan();
-  void stopScan();
+
+  /// Releases one discovery hold. Set [notify] to false during widget teardown.
+  void stopScan({bool notify = true});
 
   /// Opens the game display on [device], joining it if already running there.
   Future<void> connect(CastDevice device);

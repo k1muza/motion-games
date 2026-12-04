@@ -280,7 +280,7 @@ class _CastSectionState extends State<CastSection> {
   @override
   void dispose() {
     _searchEnds?.cancel();
-    _scanning?.stopScan();
+    _scanning?.stopScan(notify: false);
     super.dispose();
   }
 

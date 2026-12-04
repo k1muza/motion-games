@@ -134,14 +134,14 @@ class IoCastController extends CastController {
   }
 
   @override
-  void stopScan() {
+  void stopScan({bool notify = true}) {
     if (_scanHolds == 0) return;
     if (--_scanHolds > 0) return;
     unawaited(_discoverySub?.cancel());
     _discoverySub = null;
     unawaited(discovery.stop());
     _found.clear();
-    if (!_disposed) notifyListeners();
+    if (!_disposed && notify) notifyListeners();
   }
 
   void _onDevices(List<CastDevice> list) {
