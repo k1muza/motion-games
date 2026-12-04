@@ -118,7 +118,7 @@ final desktopGames = <DesktopGame>[
   DesktopGame(
     info: gameById('golf'),
     banner: 'assets/images/banner_golf.jpg',
-    card: 'assets/images/card_golf.jpg',
+    card: 'assets/images/adventure_golf_title.png',
     genre: 'Adventure miniature golf',
     accent: const Color(0xff6dd59a),
     framing: 'Phone controller · no camera required',
