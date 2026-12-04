@@ -7,7 +7,6 @@ const displayParams=new URLSearchParams(location.search),audioTest=displayParams
 function displayQuery(game){
  const q=new URLSearchParams();if(audioTest)q.set('test','1');
  if(game==='bowling'){
-  if(displayParams.get('quality')!=='full')q.set('quality','tv');
   const shadows=displayParams.get('shadows');if(shadows==='full'||shadows==='contact')q.set('shadows',shadows);
   if(displayParams.get('perf')==='1')q.set('perf','1');
  }
