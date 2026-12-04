@@ -215,13 +215,12 @@ try{
 
   await calibratePhone(p.page);
   await p.page.waitForFunction(()=>document.getElementById('motionStatus').textContent==='Aim & swing!');
-  assert.equal(await p.page.locator('#motionArm').isHidden(),true);
+  assert.equal(await p.page.locator('#motionArm').count(),0);
   assert.equal(await p.page.locator('#motionCalibrate').isHidden(),true);
-  assert.equal(await p.page.locator('#motionAimControls').isHidden(),true);
+  assert.equal(await p.page.locator('#motionPanel input[type=range]').count(),0,'motion mode has no sliders in the DOM');
   assert.equal(await p.page.locator('#motionStart').textContent(),'Ready');
   assert.equal(await p.page.locator('#motionStart').isDisabled(),true);
   assert.equal(await p.page.locator('#motionPanel button:visible').count(),1);
-  assert.equal(await p.page.locator('#motionPosition').isDisabled(),true);
   p.got.length=0;
   await deliverSensors(p.page,bowlingCycleSamples(2_190_000_000,{swing:false,roll:.25,yaw:-.2}));
   assert.equal(p.last('action'),undefined,'aiming alone never delivers');
