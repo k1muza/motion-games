@@ -36,9 +36,6 @@ header{display:flex;align-items:center;gap:10px;min-height:44px}
 .motion-controls button:disabled{opacity:.4}
 .motion-controls #motionStart,.motion-controls #motionStatus{grid-column:1/-1}
 .motion-controls #motionStatus{display:flex;align-items:center;justify-content:center;text-align:center;background:#071924;border-radius:14px;padding:10px 12px;color:var(--muted);font-size:14px;line-height:1.35}
-.motion-aim .bowl-slider{padding:9px 12px;font-size:13px}
-.motion-aim .bowl-slider input{height:30px}
-.motion-aim .bowl-slider input:disabled{opacity:.45}
 #motionLabPanel[hidden],#swingPlayground[hidden]{display:none}
 #motionLabPanel,#swingPlayground{position:fixed;z-index:20;inset:0;background:#071924;color:var(--text);padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));display:flex;flex-direction:column;gap:10px;overflow:auto;touch-action:pan-y}
 .lab-head{display:flex;align-items:center;gap:10px}.lab-head strong{font-size:20px;flex:1}.lab-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;min-width:0}.lab-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.lab-controls button,.lab-controls select,.lab-controls input{width:100%;min-height:42px;background:#071924;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:inherit;font-weight:800}.lab-controls button:disabled{opacity:.45}.lab-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;font:12px ui-monospace,monospace;color:var(--muted);overflow-wrap:anywhere}.lab-metrics strong{color:var(--text)}#labGraph{width:100%;height:150px;display:block;background:#071924;border-radius:10px}.lab-timeline{height:12px;background:#071924;border-radius:999px;overflow:hidden}.lab-timeline b{display:block;height:100%;background:linear-gradient(90deg,#69a8ff,#3ee6b8,#ffbd59);width:0;transition:width .08s}.lab-log{max-height:150px;overflow:auto;font:12px ui-monospace,monospace;color:var(--muted);white-space:pre-wrap}.lab-safety{color:var(--muted);font-size:12px;line-height:1.35}
@@ -98,14 +95,9 @@ button.key:disabled{opacity:.4}
 <div id="note">Connecting to the computer…</div>
 <section id="motionPanel" hidden>
   <div class="motion-card motion-safe">Hold your phone firmly.</div>
-  <div class="bowl-sliders motion-aim" id="motionAimControls" hidden aria-label="Bowling position and aim">
-    <label class="bowl-slider"><span>Position <output id="motionPositionValue">Centre</output></span><input id="motionPosition" type="range" min="-0.43" max="0.43" step="0.01" value="0" aria-label="Position"></label>
-    <label class="bowl-slider"><span>Aim <output id="motionAimValue">-0.5°</output></span><input id="motionAimAngle" type="range" min="-0.065" max="0.065" step="0.001" value="-0.009" aria-label="Aim"></label>
-  </div>
   <div class="motion-controls">
     <div id="motionStatus" aria-live="polite">Point at the pins.</div>
     <button id="motionStart" class="primary" type="button">Ready</button>
-    <button id="motionArm" type="button" hidden disabled>Tap to ready</button>
   </div>
 </section>
 <section id="motionLabPanel" hidden aria-label="Bowling motion laboratory">
@@ -326,7 +318,6 @@ function updateMotionControls(){
  const needsSetup=!motionCalibrationReady();
  ready.textContent='Ready';
  ready.disabled=!linked||busy||motionLabOpen||(!advance&&!needsSetup);
- updateMotionAimControls();
  if(!linked)setMotionStatus('Reconnecting…');
  else if(motionStarting)setMotionStatus('Getting ready…');
  else if(calibrating)setMotionStatus('Hold still');
@@ -339,20 +330,6 @@ function updateMotionControls(){
  else setMotionStatus('Aim & swing!');
 }
 function setMotionStatus(message){$('motionStatus').textContent=message}
-function formatMotionPosition(value){return Math.abs(value)<.005?'Centre':(value>0?'R ':'L ')+Math.round(Math.abs(value)*100)+' cm'}
-function updateMotionAimControls(){
- const locked=bowlingMotion.armed;
- $('motionPosition').value=String(motionAim.x);$('motionPositionValue').textContent=formatMotionPosition(motionAim.x);
- $('motionAimAngle').value=String(motionAim.angle);$('motionAimValue').textContent=(motionAim.angle*180/Math.PI).toFixed(1)+'°';
- const enabled=false; // Read-only indicators in motion mode; touch mode is unchanged.
- $('motionPosition').disabled=!enabled;$('motionAimAngle').disabled=!enabled;
- $('motionAimControls').hidden=true;
-}
-function changeMotionAim(){
- motionAim.x=Number($('motionPosition').value);motionAim.angle=Number($('motionAimAngle').value);
- updateMotionAimControls();
- if(!bowlingMotion.armed){lastAimAt=0;sendBowlingAim()}
-}
 function layout(){
  const game=inUse()&&activeBowlerAuthorized()?state.game||'':'',player=state.player||2;
  const useMotion=motionSessionAvailable()&&motionView;
@@ -413,7 +390,6 @@ function onMotionSample(sample){
   lastAimAt=0;updateMotionControls();
  }
  sendBowlingAim();
- if(sample.sensor==='orientation'&&!bowlingMotion.armed)updateMotionAimControls();
  if(bowlingMotion.rejections!==rejectionsSeen){rejectionsSeen=bowlingMotion.rejections;if(bowlingMotion.armed){swingHint=SWING_HINTS[bowlingMotion.lastRejection]||'';updateMotionControls()}}
  if(action){
   const identity=motionGestureIdentity;motionGestureIdentity=null;
@@ -522,8 +498,6 @@ async function readyMotion(){
 }
 $('motionStart').addEventListener('click',()=>void readyMotion());
 $('motionCalibrate').addEventListener('click',()=>{$('controllerSettings').open=false;calibrateMotion()});
-$('motionPosition').addEventListener('input',changeMotionAim);
-$('motionAimAngle').addEventListener('input',changeMotionAim);
 $('motionHand').addEventListener('click',()=>{const hand=bowlingMotion.handedness==='right'?'left':'right';bowlingMotion.setHandedness(hand);labMotion.setHandedness(hand);updateMotionControls()});
 
 // ------------------------------------------------------------ status
