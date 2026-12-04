@@ -102,11 +102,17 @@ class _TopBar extends StatelessWidget {
             semanticLabel: 'Motion Games',
           ),
           const Spacer(),
-          if (c.phonesWanted || c.phoneConnected(0) || c.phoneConnected(1)) ...[
-            TextButton.icon(onPressed: c.resetSession, icon: const Icon(Icons.restart_alt_rounded), label: const Text('RESET'),
-              style: TextButton.styleFrom(foregroundColor: Ui.cyan)),
-            const SizedBox(width: 12),
-          ],
+          Tooltip(
+            message: 'Exit all games and reset all controllers',
+            child: OutlinedButton.icon(
+              key: const Key('home-session-reset'),
+              onPressed: c.resetSession,
+              icon: const Icon(Icons.restart_alt_rounded),
+              label: const Text('RESET'),
+              style: OutlinedButton.styleFrom(foregroundColor: Ui.cyan),
+            ),
+          ),
+          const SizedBox(width: 12),
           _CameraBadge(c: c, onTap: onSetupCamera),
         ],
       ),
