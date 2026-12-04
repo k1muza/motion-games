@@ -10,9 +10,10 @@ function rigAthlete(id,model,driver,scene){
  let bones={};model.traverse(o=>{if(o.isBone)bones[o.name]=o;if(o.isMesh){o.castShadow=true;o.receiveShadow=true;o.frustumCulled=false;}});
  root.updateMatrixWorld(true);
  const rest={};for(let [n,b] of Object.entries(bones))rest[n]={pos:b.position.clone(),q:b.quaternion.clone(),scale:b.scale.clone(),p:b.getWorldPosition(V()),wq:b.getWorldQuaternion(Q())};
+ // World-space queries refresh only the required ancestor chain; final root update commits the complete pose.
  const loc=n=>root.worldToLocal(bones[n].getWorldPosition(V()));
- const setQ=(n,q)=>{let b=bones[n],p=b.parent.getWorldQuaternion(Q());b.quaternion.copy(p.invert().multiply(root.getWorldQuaternion(Q()).multiply(q)));b.updateMatrixWorld(true);};
- const setP=(n,p)=>{let b=bones[n];b.position.copy(b.parent.worldToLocal(root.localToWorld(p.clone())));b.updateMatrixWorld(true);};
+ const setQ=(n,q)=>{let b=bones[n],p=b.parent.getWorldQuaternion(Q());b.quaternion.copy(p.invert().multiply(root.getWorldQuaternion(Q()).multiply(q)));};
+ const setP=(n,p)=>{let b=bones[n];b.position.copy(b.parent.worldToLocal(root.localToWorld(p.clone())));};
  function aim(n,next,d){let r=rest[next].p.clone().sub(rest[n].p).normalize();let q=Q().setFromUnitVectors(r,d.clone().normalize()).multiply(rest[n].wq);setQ(n,q);}
  function length(a,b){return rest[a].p.distanceTo(rest[b].p);}
  function two(a,mid,end,target,hint){let p=loc(a),delta=target.clone().sub(p),d0=delta.length(),l1=length(a,mid),l2=length(mid,end),limit=l1+l2-.018,zone=.065,reach=d0>limit-zone?limit-zone+zone*Math.tanh((d0-(limit-zone))/zone):d0,d=Math.max(Math.abs(l1-l2)+.006,reach),dir=delta.normalize();let goal=p.clone().addScaledVector(dir,d),u=hint.clone().addScaledVector(dir,-hint.dot(dir));if(u.lengthSq()<.0001)u=V(0,0,1);u.normalize();let along=(l1*l1-l2*l2+d*d)/(2*d),k=p.clone().addScaledVector(dir,along).addScaledVector(u,Math.sqrt(Math.max(0,l1*l1-along*along)));aim(a,mid,k.clone().sub(p));aim(mid,end,goal.clone().sub(loc(mid)));return loc(end);}
@@ -77,5 +78,6 @@ function rigAthlete(id,model,driver,scene){
  animate(0,0);
  return{root,animate,id,height:CHARACTERS[id].height,measuredHeight(){return CHARACTERS[id].height;},bones,model};
 }
-export function createBowler(scene){const driver=createDriver(scene);for(let a of Object.values(driver.roster))a.root.visible=false;
+export function createBowler(scene){// The procedural driver only supplies pose data; keep its invisible mesh hierarchy out of render traversal.
+ const driver=createDriver(new T.Group());for(let a of Object.values(driver.roster))a.root.visible=false;
  const roster=Object.fromEntries(models.map(([id,model])=>[id,rigAthlete(id,model,driver.roster[id],scene)]));let current='muku';roster.jemima.root.visible=false;return{get root(){return roster[current].root},get id(){return current},get height(){return roster[current].height},select(id){if(!roster[id]||id===current)return;roster[current].root.visible=false;current=id;roster[current].root.visible=true;},animate(x,t,p,mode,clock,mood,input){return roster[current].animate(x,t,p,mode,clock,mood,input);},roster};}
