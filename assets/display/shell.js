@@ -3,7 +3,16 @@ import {createScreenWakeLock} from './wake-lock.js';
 const $=id=>document.getElementById(id),frame=$('game');
 let socket=null,retry=0,toast=0;
 const castTransport=window.motionTransport;
-const audioTest=new URLSearchParams(location.search).has('test');
+const displayParams=new URLSearchParams(location.search),audioTest=displayParams.has('test');
+function displayQuery(game){
+ const q=new URLSearchParams();if(audioTest)q.set('test','1');
+ if(game==='bowling'){
+  if(displayParams.get('quality')!=='full')q.set('quality','tv');
+  const shadows=displayParams.get('shadows');if(shadows==='full'||shadows==='contact')q.set('shadows',shadows);
+  if(displayParams.get('perf')==='1')q.set('perf','1');
+ }
+ return q.toString();
+}
 function send(p){if(!display?.linked)return;if(castTransport)castTransport.send(p);else if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify(p))}
 // No pairing code: the TV connects to the phone that served this page and waits until a game is chosen there.
 function wait(status,hint){$('status').textContent=status;$('hint').textContent=hint;$('wait').hidden=false}
@@ -14,7 +23,7 @@ function showAgain(text){$('againWinner').textContent=text;again.hidden=false;ag
 function hideAgain(){again.hidden=true}
 function playAgain(){if(again.hidden||!display.ready)return;hideAgain();gameAudio.effect('ui','select',.45);display.deliver({type:'restart'})}
 $('againBtn').onclick=playAgain;
-const display=createDisplay({frame,send,audioEnabled:!audioTest,query:game=>[audioTest?'test=1':'',game==='bowling'&&new URLSearchParams(location.search).get('quality')!=='full'?'quality=tv':''].filter(Boolean).join('&'),onWait:wait,
+const display=createDisplay({frame,send,audioEnabled:!audioTest,query:displayQuery,onWait:wait,
  onMatch:(kind,winner)=>{if(kind==='over')showAgain(winner||'');else hideAgain()},
  // A new swing while the popup shows restarts the match. The short delay ignores a swing already on its way
  // when the popup opened; the swing itself is not passed on (it would serve in tennis).
