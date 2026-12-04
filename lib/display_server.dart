@@ -38,11 +38,25 @@ class DisplayServer extends ChangeNotifier {
     displaySecure = null;
     wakeLockStatus = 'inactive';
     displayAudio = null;
+    bowlingReady = false;
+    bowlingMode = 'family';
+    bowlingPhase = 'idle';
+    bowlingEpoch = -1;
+    bowlingPlayer = 0;
+    bowlingMatchEpoch = -1;
+    bowlingTurnEpoch = -1;
   }
 
   /// The TV page's audio state (`running`, `locked`, `unsupported`, `disabled`), or null before it reports.
   /// A host can let the TV be the only audio renderer while this is `running`.
   String? displayAudio;
+  bool bowlingReady = false;
+  String bowlingMode = 'family';
+  String bowlingPhase = 'idle';
+  int bowlingEpoch = -1;
+  int bowlingPlayer = 0;
+  int bowlingMatchEpoch = -1;
+  int bowlingTurnEpoch = -1;
 
   Future<List<String>> _lanAddresses() async {
     final interfaces = await NetworkInterface.list(
@@ -440,6 +454,41 @@ class DisplayServer extends ChangeNotifier {
         notifyListeners();
       }
     }
+    if (b['type'] == 'bowling-state' &&
+        b['game'] == 'bowling' &&
+        b['revision'] == revision &&
+        b['state'] is Map) {
+      final state = b['state'] as Map;
+      final phase = state['phase'] is String
+          ? state['phase'] as String
+          : 'idle';
+      final mode = const ['little', 'family', 'pro'].contains(state['mode'])
+          ? state['mode'] as String
+          : 'family';
+      final epoch = (state['epoch'] as num?)?.toInt() ?? -1;
+      final player = ((state['player'] as num?)?.toInt() ?? 0)
+          .clamp(0, 3)
+          .toInt();
+      final matchEpoch = (state['matchEpoch'] as num?)?.toInt() ?? -1;
+      final turnEpoch = (state['turnEpoch'] as num?)?.toInt() ?? epoch;
+      final ready = state['ready'] == true && phase == 'aim' && !_paused;
+      if (bowlingReady != ready ||
+          bowlingMode != mode ||
+          bowlingPhase != phase ||
+          bowlingEpoch != epoch ||
+          bowlingPlayer != player ||
+          bowlingMatchEpoch != matchEpoch ||
+          bowlingTurnEpoch != turnEpoch) {
+        bowlingReady = ready;
+        bowlingMode = mode;
+        bowlingPhase = phase;
+        bowlingEpoch = epoch;
+        bowlingPlayer = player;
+        bowlingMatchEpoch = matchEpoch;
+        bowlingTurnEpoch = turnEpoch;
+        notifyListeners();
+      }
+    }
     if (b['type'] == 'telemetry' && b['data'] is Map) {
       telemetry = Map<String, dynamic>.from(b['data'] as Map);
       notifyListeners();
@@ -799,19 +848,41 @@ class DisplayServer extends ChangeNotifier {
       'p2': ?second,
       'game': game,
       'revision': revision,
+      if (game == 'bowling') ...{
+        if (p['controllerMode'] is String)
+          'controllerMode': p['controllerMode'],
+        if (p['controllerSlot'] is int) 'controllerSlot': p['controllerSlot'],
+        if (p['padSlot'] is int) 'padSlot': p['padSlot'],
+        if (p['bowling'] is Map) 'bowling': p['bowling'],
+      },
     };
     final p2Shot = p2?['shot'];
+    final p2Advance = p2?['advance'];
     _send({
       ..._latest,
       if (shot is Map && live)
-        'shot': {...Map<String, dynamic>.from(shot), 'id': ++_id},
+        'shot': game == 'bowling'
+            ? Map<String, dynamic>.from(shot)
+            : {...Map<String, dynamic>.from(shot), 'id': ++_id},
+      if (p['advance'] is Map && live)
+        'advance': game == 'bowling'
+            ? Map<String, dynamic>.from(p['advance'] as Map)
+            : {...Map<String, dynamic>.from(p['advance'] as Map), 'id': ++_id},
       if (second != null)
         'p2': {
           ...second,
           if (p2Shot is Map &&
               second['tracked'] == true &&
               second['calibrated'] == true)
-            'shot': {...Map<String, dynamic>.from(p2Shot), 'id': ++_id},
+            'shot': game == 'bowling'
+                ? Map<String, dynamic>.from(p2Shot)
+                : {...Map<String, dynamic>.from(p2Shot), 'id': ++_id},
+          if (p2Advance is Map &&
+              second['tracked'] == true &&
+              second['calibrated'] == true)
+            'advance': game == 'bowling'
+                ? Map<String, dynamic>.from(p2Advance)
+                : {...Map<String, dynamic>.from(p2Advance), 'id': ++_id},
         },
     });
   }
@@ -827,6 +898,9 @@ class DisplayServer extends ChangeNotifier {
       'guard': tracked && calibrated && p['guard'] == true,
       if (move is String) 'move': move,
       if (p['pad'] == true) 'pad': true,
+      if (p['padSlot'] is int) 'padSlot': p['padSlot'],
+      if (p['controllerSlot'] is int) 'controllerSlot': p['controllerSlot'],
+      if (p['bowling'] is Map) 'bowling': p['bowling'],
     };
   }
 

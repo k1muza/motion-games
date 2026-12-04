@@ -243,40 +243,47 @@ void main() {
     // BoringSSL (Flutter here, Android WebView on the phone) is stricter than OpenSSL about
     // certificate encoding: a malformed extension fails the handshake as CANNOT_PARSE_LEAF_CERT,
     // which the Companion shows as net::ERR_SSL_PROTOCOL_ERROR. Only a real handshake catches it.
-    test('the pinned self-signed endpoint completes a TLS handshake and serves /pad', () async {
-      HttpOverrides.global = null;
-      final pads = PadHub();
-      final server = DisplayServer(
-        tlsIssuer: DisplayTlsMaterial.issuePinnedSelfSigned,
-        addressProvider: () async => const ['127.0.0.1'],
-      )..pads = pads;
-      final client = HttpClient();
-      try {
-        await server.start(port: 0, securePort: 0);
-        await Future.doWhile(() async {
-          if (server.padUrl(0) != null || !server.tlsStarting) return false;
-          await Future<void>.delayed(const Duration(milliseconds: 10));
-          return true;
-        }).timeout(const Duration(seconds: 10));
-        expect(server.tlsError, isNull);
-        final link = ControllerLink.parse(server.padUrl(0)!);
-        X509Certificate? seen;
-        client.badCertificateCallback = (certificate, host, port) {
-          seen = certificate;
-          return CertificatePin.matches(
-            certificateDer: certificate.der,
-            expectedSha256: link.certificateFingerprint!,
+    test(
+      'the pinned self-signed endpoint completes a TLS handshake and serves /pad',
+      () async {
+        HttpOverrides.global = null;
+        final pads = PadHub();
+        final server = DisplayServer(
+          tlsIssuer: DisplayTlsMaterial.issuePinnedSelfSigned,
+          addressProvider: () async => const ['127.0.0.1'],
+        )..pads = pads;
+        final client = HttpClient();
+        try {
+          await server.start(port: 0, securePort: 0);
+          await Future.doWhile(() async {
+            if (server.padUrl(0) != null || !server.tlsStarting) return false;
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+            return true;
+          }).timeout(const Duration(seconds: 10));
+          expect(server.tlsError, isNull);
+          final link = ControllerLink.parse(server.padUrl(0)!);
+          X509Certificate? seen;
+          client.badCertificateCallback = (certificate, host, port) {
+            seen = certificate;
+            return CertificatePin.matches(
+              certificateDer: certificate.der,
+              expectedSha256: link.certificateFingerprint!,
+            );
+          };
+          final response = await (await client.getUrl(link.uri)).close();
+          expect(response.statusCode, 200);
+          await response.drain<void>();
+          expect(
+            seen,
+            isNotNull,
+            reason: 'the certificate is self-signed, so only the pin admits it',
           );
-        };
-        final response = await (await client.getUrl(link.uri)).close();
-        expect(response.statusCode, 200);
-        await response.drain<void>();
-        expect(seen, isNotNull, reason: 'the certificate is self-signed, so only the pin admits it');
-      } finally {
-        client.close(force: true);
-        await server.stop();
-      }
-    });
+        } finally {
+          client.close(force: true);
+          await server.stop();
+        }
+      },
+    );
   });
 
   group('motion protocol and diagnostics', () {
@@ -305,6 +312,30 @@ void main() {
         () => MotionRequest.fromJson({'gyroscope': 'yes'}),
         throwsFormatException,
       );
+    });
+
+    test('keeps native batch age and records the Flutter receipt time', () {
+      final batch = MotionBatch.fromMap({
+        'type': 'batch',
+        'requestedSampleRateHz': 100,
+        'droppedSinceLastBatch': 2,
+        'samples': [
+          {
+            'sensor': 'linearAcceleration',
+            'timestampNs': 1_000_000,
+            'x': 1.0,
+            'y': 2.0,
+            'z': 3.0,
+            'queueAgeUs': 1200,
+            'nativeBatchAgeUs': 6400,
+          },
+        ],
+      });
+
+      expect(batch.samples.single.queueAgeUs, 1200);
+      expect(batch.samples.single.nativeBatchAgeUs, 6400);
+      expect(batch.samples.single.toJson()['nativeBatchAgeUs'], 6400);
+      expect(batch.receivedAtUs, greaterThan(0));
     });
 
     test(

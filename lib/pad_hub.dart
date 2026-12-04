@@ -10,14 +10,34 @@ class PadAction {
   /// 0 = Player 1, 1 = Player 2.
   final int player;
 
-  /// `swing`, `attack`, `punchA`, `punchB`, `kick` or `dodge`.
+  /// `swing`, `bowlAdvance`, `attack`, `punchA`, `punchB`, `kick` or `dodge`.
   final String action;
   final double power;
 
   /// Half the phone's measured round trip, in milliseconds (0 until measured).
   final int netMs;
-  const PadAction(this.player, this.action, this.power, this.netMs);
+  final double? estimatedReleaseAgeMs;
+  final int? matchEpoch;
+  final int? matchPlayer;
+  final int? turnEpoch;
+  final int? deliveryId;
+  final int? controllerSlot;
+  const PadAction(
+    this.player,
+    this.action,
+    this.power,
+    this.netMs, {
+    this.estimatedReleaseAgeMs,
+    this.matchEpoch,
+    this.matchPlayer,
+    this.turnEpoch,
+    this.deliveryId,
+    this.controllerSlot,
+  });
 }
+
+int? _safeInteger(Object? value) =>
+    value is int && value.abs() <= 9007199254740991 ? value : null;
 
 /// One phone controller slot. Movement and guard are held while the button is held.
 class PadSlot {
@@ -32,11 +52,22 @@ class PadSlot {
   bool get connected => _socket != null;
   String move = 'neutral';
   bool guard = false;
+
   /// Bowling aim, plus what the phone's motion sensors read (`motion` 1 while they drive the aim):
   /// tilt in radians, `armed` 0/1 and swing `energy` (1 = swing threshold). The game draws these.
   static const idleBowling = <String, double>{
-    'x': 0, 'angle': 0, 'power': .72, 'spin': 0,
-    'motion': 0, 'yaw': 0, 'pitch': 0, 'roll': 0, 'armed': 0, 'energy': 0,
+    'x': 0,
+    'angle': 0,
+    'power': .72,
+    'spin': 0,
+    'motion': 0,
+    'yaw': 0,
+    'pitch': 0,
+    'roll': 0,
+    'armed': 0,
+    'energy': 0,
+    'gestureStage': 0,
+    'progress': 0,
   };
   Map<String, double> bowling = Map.of(idleBowling);
   int? rtt;
@@ -170,6 +201,7 @@ class PadHub extends ChangeNotifier {
         if (action is! String ||
             !const [
               'swing',
+              'bowlAdvance',
               'attack',
               'punchA',
               'punchB',
@@ -191,12 +223,26 @@ class PadHub extends ChangeNotifier {
         }
         final power = (m['power'] is num ? (m['power'] as num).toDouble() : .7)
             .clamp(.15, 1.0);
+        final releaseAge = m['releaseAgeMs'] is num
+            ? (m['releaseAgeMs'] as num).toDouble().clamp(0, 2000).toDouble()
+            : null;
+        final matchEpoch = _safeInteger(m['matchEpoch']);
+        final matchPlayer = _safeInteger(m['player']);
+        final turnEpoch = _safeInteger(m['turnEpoch']);
+        final deliveryId = _safeInteger(m['deliveryId']);
+        final controllerSlot = _safeInteger(m['controllerSlot']);
         onAction?.call(
           PadAction(
             slot.player,
             action,
             power,
             ((slot.rtt ?? 0) / 2).round().clamp(0, maxNetMs),
+            estimatedReleaseAgeMs: releaseAge,
+            matchEpoch: matchEpoch,
+            matchPlayer: matchPlayer,
+            turnEpoch: turnEpoch,
+            deliveryId: deliveryId,
+            controllerSlot: controllerSlot,
           ),
         );
     }
@@ -231,6 +277,13 @@ class PadHub extends ChangeNotifier {
       'roll': read('roll', slot.bowling['roll']!, -pi, pi),
       'armed': read('armed', slot.bowling['armed']!, 0, 1).roundToDouble(),
       'energy': read('energy', slot.bowling['energy']!, 0, 3),
+      'gestureStage': read(
+        'gestureStage',
+        slot.bowling['gestureStage']!,
+        0,
+        4,
+      ).roundToDouble(),
+      'progress': read('progress', slot.bowling['progress']!, 0, 1),
     };
     final changed = next.entries.any(
       (entry) => (entry.value - slot.bowling[entry.key]!).abs() > .002,

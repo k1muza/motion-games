@@ -118,6 +118,89 @@ void main() {
     expect(posted('pad').where((m) => m['shot'] != null).length, before);
   });
 
+  test('Pro Bowling rejects stale phone advances and forwards a valid delivery identity unchanged', () async {
+    c.update((s) {
+      s.p1Control = 'phone';
+      s.bowlingMode = 'pro';
+    });
+    c.select(desktopGameById('bowling'));
+    final (p1, r1) = await phone(0);
+    await nextOf(r1, 'state');
+    platform.posted.clear();
+    await c.play(desktopGameById('bowling'));
+
+    platform.page({
+      'type': 'bowlingState',
+      'state': {
+        'phase': 'result',
+        'mode': 'pro',
+        'player': 0,
+        'matchEpoch': 77,
+        'turnEpoch': 19,
+        'epoch': 77019,
+        'ready': false,
+      },
+    });
+    Map<String, dynamic> state;
+    do {
+      state = await nextOf(r1, 'state');
+    } while (state['bowlingPhase'] != 'result');
+    expect(state['bowlingPhase'], 'result');
+    expect(state['bowlingTurnEpoch'], 19);
+
+    p1.add(jsonEncode({
+      'type': 'action',
+      'action': 'bowlAdvance',
+      'matchEpoch': 77,
+      'player': 0,
+      'turnEpoch': 19,
+      'controllerSlot': 0,
+    }));
+    p1.add(jsonEncode({
+      'type': 'action',
+      'action': 'bowlAdvance',
+      'id': 101,
+      'deliveryId': 101,
+      'matchEpoch': 77,
+      'player': 0,
+      'turnEpoch': 18,
+      'controllerSlot': 0,
+    }));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(posted('pad').where((m) => m['advance'] != null), isEmpty,
+        reason: 'missing or stale identity cannot be restamped as the current result');
+
+    p1.add(jsonEncode({
+      'type': 'action',
+      'action': 'bowlAdvance',
+      'id': 102,
+      'deliveryId': 102,
+      'matchEpoch': 77,
+      'player': 0,
+      'turnEpoch': 19,
+      'controllerSlot': 0,
+    }));
+    await until(() => posted('pad').any((m) => m['advance'] != null));
+    final packet = posted('pad').lastWhere((m) => m['advance'] != null);
+    expect(packet['advance'], {
+      'id': 102,
+      'deliveryId': 102,
+      'player': 0,
+      'matchEpoch': 77,
+      'turnEpoch': 19,
+      'controllerSlot': 0,
+      'source': 'phone',
+    });
+    expect(packet['bowlingContext'], {
+      'phase': 'result',
+      'mode': 'pro',
+      'player': 0,
+      'matchEpoch': 77,
+      'turnEpoch': 19,
+      'ready': false,
+    });
+  });
+
   test('Smash Tennis with a phone Player 2 and a TV: played here, the TV shows Player 2\'s view', () async {
     c.update((s) => s.setOpponent('tennis', 'phone'));
     c.select(desktopGameById('tennis'));

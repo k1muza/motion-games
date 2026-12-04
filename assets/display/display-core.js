@@ -66,6 +66,7 @@ export function createDisplay({frame,send,syncDeliver=false,audioEnabled=true,on
   const q=[typeof query==='function'?query():query,view?'view='+view:''].filter(Boolean).join('&');frame.src=routes[game]+(q?'?'+q:'');onSelect(game,true);
  }
  addEventListener('message',e=>{if(e.source!==frame.contentWindow||e.origin!==location.origin||e.data?.channel!=='motion-games'||e.data.game!==selected)return;
+  if(e.data.type==='bowling-state'&&selected==='bowling'&&e.data.state&&typeof e.data.state==='object'){send({type:'bowling-state',game:selected,revision,state:e.data.state});return}
   // Gameplay telemetry (e.g. how a swing was judged) goes back to the controller for diagnostics.
   if(e.data.type==='telemetry'){if(onTelemetry)onTelemetry(e.data.data);send({type:'telemetry',game:selected,data:e.data.data});return}
   if(e.data.type==='sound'){if(ready&&linked&&typeof e.data.kind==='string')audio.effect(selected,e.data.kind,Number(e.data.power));return}

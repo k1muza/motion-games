@@ -9,6 +9,8 @@ import 'motion_platform.dart';
 import 'wake_lock.dart';
 
 const int controllerBridgeVersion = 1;
+const int _maxExportBytes = 16 * 1024 * 1024;
+const int _maxBridgeMessageChars = _maxExportBytes + 8192;
 
 /// Validates and dispatches requests made by an authorised controller document.
 class ControllerBridgeDispatcher {
@@ -59,7 +61,7 @@ class ControllerBridgeDispatcher {
   }
 
   Future<void> handle(JavaScriptMessage message) async {
-    if (_closed || message.message.length > 8192) return;
+    if (_closed || message.message.length > _maxBridgeMessageChars) return;
     Object? decoded;
     try {
       decoded = jsonDecode(message.message);
@@ -106,6 +108,7 @@ class ControllerBridgeDispatcher {
       );
       return;
     }
+    if (method != 'files.exportJson' && message.message.length > 8192) return;
 
     final generation = _documentGeneration;
     try {
@@ -150,6 +153,7 @@ class ControllerBridgeDispatcher {
           'sensors': native,
           'haptics': _nativeTrustReady,
           'screenWake': _nativeTrustReady,
+          'fileExport': _nativeTrustReady,
           'permission': !_nativeTrustReady
               ? 'not_available'
               : native['runtimePermissionRequired'] == false
@@ -198,6 +202,32 @@ class ControllerBridgeDispatcher {
         }
         await _setKeepAwake(enabled);
         return {'enabled': _keepAwake};
+      case 'files.exportJson':
+        _requireNativeTrust();
+        final name = params['name'];
+        final contents = params['contents'];
+        if (name is! String ||
+            !RegExp(
+              r'^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.json$',
+            ).hasMatch(name)) {
+          throw const FormatException('name must be a safe JSON filename.');
+        }
+        if (contents is! String ||
+            contents.length > _maxExportBytes ||
+            utf8.encode(contents).length > _maxExportBytes) {
+          throw const FormatException(
+            'The JSON export is too large or invalid.',
+          );
+        }
+        try {
+          jsonDecode(contents);
+        } on FormatException {
+          throw const FormatException('The export must contain valid JSON.');
+        }
+        await const MethodChannel(
+          'companion/files',
+        ).invokeMethod<void>('shareJson', {'name': name, 'contents': contents});
+        return const {'shared': true};
       default:
         throw const BridgeRequestException(
           'METHOD_NOT_SUPPORTED',
@@ -260,6 +290,9 @@ class ControllerBridgeDispatcher {
           'payload': {
             'requestedSampleRateHz': batch.requestedSampleRateHz,
             'droppedSamples': dropped,
+            'bridgeAgeUs': (motionMonotonicNowUs() - batch.receivedAtUs)
+                .clamp(0, 0x7fffffff)
+                .toInt(),
             'samples': batch.samples
                 .map((sample) => sample.toJson())
                 .toList(growable: false),

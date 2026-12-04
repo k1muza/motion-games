@@ -26,7 +26,7 @@ header{display:flex;align-items:center;gap:10px;min-height:44px}
 #motionMode[hidden]{display:none}
 #pad{flex:1;display:flex;gap:12px;min-height:0}
 #pad[hidden],#motionPanel[hidden]{display:none}
-#motionPanel{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
+#motionPanel{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;overflow-y:auto;overscroll-behavior:contain}
 .motion-card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:14px 16px;text-align:center;color:var(--muted);font-size:14px;line-height:1.4;font-weight:750}
 .motion-card strong{color:var(--text)}
 .motion-safe{color:var(--text);font-weight:950;margin-top:6px}
@@ -36,6 +36,9 @@ header{display:flex;align-items:center;gap:10px;min-height:44px}
 .motion-controls button:disabled{opacity:.4}
 .motion-controls #motionStart,.motion-controls #motionStatus{grid-column:1/-1}
 .motion-controls #motionStatus{display:flex;align-items:center;justify-content:center;text-align:center;background:#071924;border-radius:14px;padding:10px 12px;color:var(--muted);font-size:14px;line-height:1.35}
+#motionLabPanel[hidden],#swingPlayground[hidden]{display:none}
+#motionLabPanel,#swingPlayground{position:fixed;z-index:20;inset:0;background:#071924;color:var(--text);padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));display:flex;flex-direction:column;gap:10px;overflow:auto;touch-action:pan-y}
+.lab-head{display:flex;align-items:center;gap:10px}.lab-head strong{font-size:20px;flex:1}.lab-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;min-width:0}.lab-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.lab-controls button,.lab-controls select,.lab-controls input{width:100%;min-height:42px;background:#071924;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:inherit;font-weight:800}.lab-controls button:disabled{opacity:.45}.lab-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;font:12px ui-monospace,monospace;color:var(--muted);overflow-wrap:anywhere}.lab-metrics strong{color:var(--text)}#labGraph{width:100%;height:150px;display:block;background:#071924;border-radius:10px}.lab-timeline{height:12px;background:#071924;border-radius:999px;overflow:hidden}.lab-timeline b{display:block;height:100%;background:linear-gradient(90deg,#69a8ff,#3ee6b8,#ffbd59);width:0;transition:width .08s}.lab-log{max-height:150px;overflow:auto;font:12px ui-monospace,monospace;color:var(--muted);white-space:pre-wrap}.lab-safety{color:var(--muted);font-size:12px;line-height:1.35}
 .group{display:flex;gap:12px;flex:1;min-width:0;min-height:0}
 .col{flex-direction:column}
 button.key{flex:1;min-width:0;min-height:0;border:2px solid var(--line);border-radius:22px;background:var(--panel);color:var(--text);font:inherit;font-weight:900;font-size:clamp(16px,4.5vmin,28px);letter-spacing:.04em;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;touch-action:none;transition:transform .06s,background .06s}
@@ -58,41 +61,129 @@ button.key:disabled{opacity:.4}
 .bowl-slider input{width:100%;height:36px;margin:0;accent-color:var(--accent);touch-action:none}
 #bowl{font-size:clamp(30px,10vmin,64px)}
 @media (orientation:landscape){#pad.bowling{flex-direction:row}#pad.bowling .bowl-sliders{flex:1.4;align-content:center}}
+/* One primary action; diagnostics and alternate controls live behind the gear. */
+[hidden]{display:none!important}
+#controllerSettings{position:relative;flex:none}
+#controllerSettings summary{list-style:none;cursor:pointer;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:5px 12px;font-size:24px;line-height:1.3;touch-action:manipulation}
+#controllerSettings summary::-webkit-details-marker{display:none}
+.settings-menu{position:absolute;z-index:10;right:0;top:calc(100% + 8px);width:min(240px,80vw);display:grid;gap:8px;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:0 8px 30px #0008}
+.settings-menu button{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:10px;font:inherit;font-weight:800;padding:12px;touch-action:manipulation}
+.settings-menu button:disabled{opacity:.45}
+#motionPanel .motion-controls{display:flex;flex-direction:column;justify-content:center;gap:16px}
+#motionPanel #motionStart{width:100%;min-height:100px;flex:1;font-size:clamp(32px,10vmin,68px)}
+#motionPanel #motionStart:disabled{opacity:1;background:var(--panel);color:var(--muted);border-color:var(--line)}
+#motionPanel #motionStatus{min-height:64px;flex:none;font-size:clamp(22px,5vmin,32px);font-weight:900;color:var(--text);background:transparent}
+#motionPanel .motion-safe{margin:0;padding:8px;background:transparent;border:0;font-size:15px;color:var(--muted)}
 </style>
 </head>
 <body>
 <header>
   <span class="badge" id="badge">PLAYER</span>
   <div class="title"><strong id="game">Motion Games</strong><small><span class="dot" id="dot"></span><span id="status">Connecting…</span></small></div>
-  <button id="motionMode" type="button" title="Switch controller mode" hidden>Motion</button>
-  <button id="full" type="button">Full screen</button>
+  <details id="controllerSettings">
+    <summary aria-label="Controller settings" title="Controller settings">⚙</summary>
+    <div class="settings-menu">
+      <button id="motionMode" type="button" title="Switch controller mode" hidden>Motion</button>
+      <button id="motionCalibrate" type="button" hidden disabled>Recenter</button>
+      <button id="motionHand" type="button" hidden>Right hand</button>
+      <button id="motionLab" type="button" hidden>Motion lab</button>
+      <button id="swingPlaygroundButton" type="button" hidden>Swing test</button>
+      <button id="full" type="button">Full screen</button>
+    </div>
+  </details>
 </header>
 <div id="note">Connecting to the computer…</div>
 <section id="motionPanel" hidden>
-  <div class="motion-card">Hold the phone securely in your bowling hand. Calibrate while still. Turn and tilt to aim, then lock your aim: the swing only sets the power.<div class="motion-safe">Keep hold of the phone. Never release or throw it.</div></div>
+  <div class="motion-card motion-safe">Hold your phone firmly.</div>
   <div class="motion-controls">
-    <button id="motionStart" class="primary" type="button">Start motion controls</button>
-    <button id="motionCalibrate" type="button" disabled>Calibrate still hold</button>
-    <button id="motionArm" type="button" disabled>Lock aim</button>
-    <button id="motionHand" type="button">Right hand</button>
-    <div id="motionStatus" aria-live="polite">Motion is available in the Companion app.</div>
+    <div id="motionStatus" aria-live="polite">Point at the pins.</div>
+    <button id="motionStart" class="primary" type="button">Ready</button>
   </div>
 </section>
+<section id="motionLabPanel" hidden aria-label="Bowling motion laboratory">
+  <div class="lab-head"><strong>Bowling Motion Lab</strong><button id="labClose" type="button">Done</button></div>
+  <div class="lab-card lab-controls">
+    <button id="labStart" type="button">Start sensors</button>
+    <button id="labCalibrate" type="button">Calibrate still hold</button>
+    <button id="labArm" type="button">Arm test gesture</button>
+    <select id="labProfile" aria-label="Recognition profile"><option value="little">Little Bowlers</option><option value="family" selected>Family Arcade</option><option value="pro">Pro Bowling</option></select>
+    <select id="labLabel" aria-label="Recording label">
+      <option value="stationary_hold">Stationary hold</option><option value="hand_tremor">Hand tremors</option><option value="minor_tilts">Minor tilts</option><option value="deliberate_positioning">Deliberate positioning</option><option value="grip_adjustments">Grip adjustments</option><option value="wrist_flicks">Wrist flicks</option><option value="phone_rotations">Phone rotations</option><option value="backswing_only">Backswing only</option><option value="interrupted_swings">Interrupted swings</option><option value="gentle_bowling">Gentle bowling swing</option><option value="normal_bowling">Normal bowling swing</option><option value="strong_bowling">Strong bowling swing</option><option value="left_handed_bowling">Left-handed bowling</option><option value="right_handed_bowling">Right-handed bowling</option><option value="follow_through">Follow-through</option><option value="repeated_movements">Repeated movements</option><option value="accidental_between_turns">Accidental movement between turns</option>
+    </select>
+    <button id="labRecord" type="button">Record labeled movement</button>
+    <button id="labExport" type="button">Export recording</button>
+    <button id="labImportButton" type="button">Import recordings</button>
+    <input id="labImport" type="file" accept="application/json,.json" hidden>
+    <button id="labReplay" type="button">Replay selected recording</button>
+    <button id="labExportDataset" type="button">Export dataset</button>
+  </div>
+  <div class="lab-card"><div class="lab-timeline"><b id="labProgress"></b></div><div id="labSummary" class="lab-log">Connect sensors and calibrate while holding the phone still.</div></div>
+  <div class="lab-card"><canvas id="labGraph" width="900" height="250"></canvas></div>
+  <div class="lab-card"><div id="labMetrics" class="lab-metrics"></div></div>
+  <div class="lab-card"><div id="labLog" class="lab-log"></div></div>
+  <div class="lab-safety">Keep hold of the phone throughout each movement. Use comfortable, controlled swings. Record one label per clip and export the dataset to preserve it.</div>
+</section>
+<section id="swingPlayground" hidden aria-label="Independent swing playground"></section>
 <main id="pad"></main>
 <div id="feedback"></div>
 <script src="/controller-sdk.js"></script>
 <script type="module">
 import {BowlingMotionRecognizer} from '/bowling-motion-recognizer.mjs';
+import {AutoBowlingMotionRecognizer} from '/bowling-auto-motion.mjs';
+import {BowlingMotionLab} from '/bowling-motion-lab.mjs';
+import {SwingPlayground} from '/bowling-swing-playground.mjs';
 const $=id=>document.getElementById(id);
 const token=new URLSearchParams(location.search).get('k')||'';
 let socket=null,retry=0,linked=false,state={},rtt=null;
 let capabilities={native:false,sensors:{}},motionView=false,motionActive=false,motionStarting=false,calibrating=false,calibrationTimer=0,motionGeneration=0,gyroSamples=0,lastAimAt=0;
 // The last throw's outcome stays on screen until the next lock (refreshing the controls would hide it).
-let motionNote='';
+let motionNote='',readyError='';
 // Why the last movement while locked was not a throw (shown until the next lock).
 let swingHint='',rejectionsSeen=0;
-const SWING_HINTS={small:'Too small for a throw. Swing your whole arm.',gentle:'A little faster! Swing your whole arm.',long:'Keep it to one smooth swing.'};
-const bowlingMotion=new BowlingMotionRecognizer();
+const SWING_HINTS={
+ short_motion:'Keep one smooth movement going a little longer.',
+ small_arc:'Use a comfortable arm swing.',
+ low_angular_motion:'Move your arm in one smooth arc.',
+ low_translation:'Use your arm to move the phone forward.',
+ wrong_direction:'Move the phone forward toward the pins; do not throw it backward.',
+ insufficient_forward_travel:'Continue one smooth forward movement toward the pins.',
+ backswing_without_delivery:'Follow a backswing with a smooth forward throw.',
+ missing_sensor_data:'Motion sensor data paused. Hold still and try again.',
+ inconsistent_path:'Try one smooth swing without shaking.',
+ long_motion:'Keep it to one smooth swing.',
+ sensor_gap:'Motion paused. Hold still and try again.',
+ stale_sample:'Motion data arrived late. Hold still and try again.',
+};
+const CALIBRATION_HINTS={
+ calibration_interrupted:'Motion sensors paused.',gyro_samples_missing:'The gyroscope is not responding.',
+ orientation_samples_missing:'The orientation sensor is not responding.',acceleration_samples_missing:'The acceleration sensor is not responding.',
+ calibration_sensors_stale:'A motion sensor stopped responding.',calibration_window_too_short:'Hold still a little longer.',
+ gyro_unstable:'Hold the phone still.',gyro_motion_detected:'Hold the phone still.',orientation_unstable:'Hold the phone edge-up, pointing roughly horizontally, and keep it still.',
+ acceleration_unstable:'Hold the phone still.',acceleration_motion_detected:'Hold the phone still.',
+};
+const bowlingMotion=new AutoBowlingMotionRecognizer();
+const motionAim={x:0,angle:-.009};let lockedMotionAim=null;
+let labMotion=new BowlingMotionRecognizer();
+let motionLabOpen=false,labEpoch=1000000;
+let motionGestureIdentity=null,observedBowlingContext='';
+let deliveryPrefix=Math.floor(Math.random()*0x100000000),deliverySequence=0;
+const motionLab=new BowlingMotionLab({
+ root:$('motionLabPanel'),
+ recognizer:labMotion,
+ onStart:()=>motionActive||motionStarting?void stopMotion():void startMotion(),
+ onCalibrate:calibrateMotion,
+ onContext:syncMotionGameContext,
+ onArm:armMotionLab,
+ onClose:()=>{motionLabOpen=false;labMotion.interrupt('lab_closed');bowlingMotion.interrupt('lab_closed');syncMotionGameContext();updateMotionControls()},
+});
+const playground=new SwingPlayground(Controller,$('swingPlayground'));
+let playgroundOpening=false;
+$('swingPlaygroundButton').onclick=async()=>{
+ if(playgroundOpening||playground.isOpen||motionStarting)return;
+ $('controllerSettings').open=false;playgroundOpening=true;
+ try{if(motionActive)await stopMotion();playground.open()}
+ finally{playgroundOpening=false}
+};
 const held={move:new Map(),guard:new Set()};
 function send(m){if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify(m))}
 function vibrate(ms){try{navigator.vibrate?.(ms)}catch{}}
@@ -137,6 +228,12 @@ function bowlingSlider(label,name,min,max,step,show){
  l.append(top,input);return l;
 }
 function bowlingTouch(){
+ if(state.bowlingMode==='pro'&&state.bowlingPhase==='result'){
+  const next=key('CONTINUE','ready the next shot','primary');
+  next.addEventListener('pointerdown',e=>{e.preventDefault();next.classList.add('down');vibrate(18);sendBowlingAction('bowlAdvance')});
+  const up=()=>next.classList.remove('down');next.addEventListener('pointerup',up);next.addEventListener('pointercancel',up);next.addEventListener('pointerleave',up);
+  return [next];
+ }
  const sliders=document.createElement('div');sliders.className='bowl-sliders';
  sliders.append(
   bowlingSlider('Position','x',-.43,.43,.01,v=>side(v,a=>Math.round(a*100)+' cm')),
@@ -145,39 +242,99 @@ function bowlingTouch(){
   bowlingSlider('Hook','spin',-1,1,.05,v=>v===0?'None':side(v,a=>Math.round(a*100)+'%')));
  const bowl=key('BOWL','tap to roll','primary');bowl.id='bowl';
  bowl.addEventListener('pointerdown',e=>{e.preventDefault();bowl.classList.add('down');vibrate(18);clearTimeout(bowlingSendTimer);
-  send({type:'action',action:'swing',power:touchBowling.power,bowling:{...touchBowling}})});
+  sendBowlingAction('swing',{power:touchBowling.power,bowling:{...touchBowling}})});
  const up=()=>bowl.classList.remove('down');bowl.addEventListener('pointerup',up);bowl.addEventListener('pointercancel',up);
  sendTouchBowling();
  return [sliders,bowl];
 }
 const slot=()=>(state.player||1)-1;
 const inUse=()=>!Array.isArray(state.inUse)||state.inUse[slot()]!==false;
-const nativeMotionAvailable=()=>capabilities.native===true&&!!capabilities.sensors?.gyroscope;
-const canUseMotion=()=>nativeMotionAvailable()&&state.game==='bowling'&&inUse();
+const nativeMotionAvailable=()=>capabilities.native===true&&!!capabilities.sensors?.gyroscope&&
+ !!capabilities.sensors?.orientation&&(!!capabilities.sensors?.linearAcceleration||!!capabilities.sensors?.accelerometer);
+function bowlingControllerAssigned(){
+ if(state.game!=='bowling'||!inUse())return false;
+ if(state.bowlingControllerMode==='shared')return slot()===Number(state.bowlingControllerSlot);
+ if(state.bowlingControllerMode==='separate')return true;
+ return false;
+}
+function activeBowlerAuthorized(){
+ if(state.game!=='bowling')return true;
+ if(!bowlingControllerAssigned())return false;
+ if(state.bowlingControllerMode==='shared')return true;
+ return state.bowlingControllerMode==='separate'&&slot()===(Number(state.bowlingPlayer)||0)%2;
+}
+const motionSessionAvailable=()=>nativeMotionAvailable()&&bowlingControllerAssigned();
+const motionCalibrationReady=()=>motionActive&&bowlingMotion.calibrated;
+const gestureRecognitionReady=()=>motionCalibrationReady()&&bowlingMotion.gameReady&&bowlingMotion.armed&&activeBowlerAuthorized();
+function nextDeliveryId(){
+ deliverySequence++;
+ if(deliverySequence>=0x100000){deliveryPrefix=Math.floor(Math.random()*0x100000000);deliverySequence=1;}
+ return deliveryPrefix*0x100000+deliverySequence;
+}
+function bowlingActionIdentity(action){
+ if(!linked||state.game!=='bowling'||state.playing!==true||!activeBowlerAuthorized())return null;
+ const matchEpoch=state.bowlingMatchEpoch,player=state.bowlingPlayer,turnEpoch=state.bowlingTurnEpoch;
+ if(!Number.isSafeInteger(matchEpoch)||!Number.isSafeInteger(player)||!Number.isSafeInteger(turnEpoch))return null;
+ if(action==='swing'&&(state.bowlingPhase!=='aim'||state.bowlingReady!==true))return null;
+ if(action==='bowlAdvance'&&(state.bowlingMode!=='pro'||state.bowlingPhase!=='result'))return null;
+ const deliveryId=nextDeliveryId();
+ return {id:deliveryId,deliveryId,matchEpoch,player,turnEpoch,controllerSlot:slot()};
+}
+function sendBowlingAction(action,extra={}){
+ const identity=bowlingActionIdentity(action);
+ if(identity)send({type:'action',action,...extra,...identity});
+ return !!identity;
+}
+function syncMotionGameContext(){
+ const epoch=Number.isFinite(state.bowlingEpoch)?state.bowlingEpoch:-1;
+ const contextKey=[state.bowlingMatchEpoch,state.bowlingPlayer,state.bowlingTurnEpoch].join(':');
+ if(contextKey!==observedBowlingContext){motionGestureIdentity=null;lockedMotionAim=null;motionNote='';observedBowlingContext=contextKey;}
+ const context={
+  ready:motionActive&&motionView&&linked&&!motionLabOpen&&state.playing===true&&state.bowlingPhase==='aim'&&state.bowlingReady===true&&activeBowlerAuthorized(),
+  epoch,
+  mode:state.bowlingMode||'family',
+ };
+ bowlingMotion.setGameContext(context);
+ if(motionLabOpen){
+  const labContext={ready:motionActive,epoch:labEpoch,mode:$('labProfile').value};
+  labMotion.setGameContext(labContext);motionLab.captureContext(labContext);
+ }else motionLab.captureContext(context);
+}
+function canAdvanceMotion(){
+ return linked&&state.playing===true&&activeBowlerAuthorized()&&state.bowlingMode==='pro'&&state.bowlingPhase==='result';
+}
 function updateMotionControls(){
- const supported=canUseMotion(),showMotion=supported&&motionView;
+ const supported=motionSessionAvailable(),showMotion=supported&&motionView;
  $('motionMode').hidden=!supported;
  $('motionMode').textContent=motionView?'Touch':'Motion';
  $('motionPanel').hidden=!showMotion;
  $('pad').hidden=showMotion;
- $('motionStart').textContent=motionActive||motionStarting?'Stop motion controls':'Start motion controls';
- $('motionStart').disabled=motionStarting?!linked:!motionActive&&!linked;
- $('motionCalibrate').disabled=!motionActive||calibrating;
- $('motionArm').disabled=!motionActive||!state.playing||!bowlingMotion.calibrated||!linked;
- $('motionArm').textContent=bowlingMotion.armed?'Unlock aim':'Lock aim';
+ $('motionCalibrate').hidden=!showMotion;
+ $('motionCalibrate').disabled=!motionActive||calibrating||bowlingMotion.armed||!linked;
+ $('motionHand').hidden=!showMotion;
+ $('motionLab').hidden=!showMotion;
  $('motionHand').textContent=bowlingMotion.handedness==='right'?'Right hand':'Left hand';
- if(!linked)setMotionStatus('Reconnecting. Motion input is paused.');
- else if(!motionActive&&!bowlingMotion.calibrated)setMotionStatus('Start motion controls, then hold still to calibrate.');
- else if(calibrating)setMotionStatus('Hold the phone still in your bowling hand…');
- else if(motionActive&&bowlingMotion.armed)setMotionStatus('AIM LOCKED · '+(swingHint||'make one smooth swing and keep hold of the phone.'));
- else if(motionActive&&bowlingMotion.calibrated)setMotionStatus(motionNote||'Turn and tilt to aim, then lock your aim.');
+ const ready=$('motionStart'),advance=canAdvanceMotion(),busy=motionStarting||calibrating;
+ const needsSetup=!motionCalibrationReady();
+ ready.textContent='Ready';
+ ready.disabled=!linked||busy||motionLabOpen||(!advance&&!needsSetup);
+ if(!linked)setMotionStatus('Reconnecting…');
+ else if(motionStarting)setMotionStatus('Getting ready…');
+ else if(calibrating)setMotionStatus('Hold still');
+ else if(advance)setMotionStatus('Next shot?');
+ else if(needsSetup)setMotionStatus(readyError||'Point at the pins.');
+ else if(!activeBowlerAuthorized())setMotionStatus('Wait your turn');
+ else if(!state.playing||state.bowlingPhase!=='aim'||state.bowlingReady!==true||
+         (bowlingMotion.gameEpoch!=null&&bowlingMotion.spentEpoch===bowlingMotion.gameEpoch))setMotionStatus('Watch the TV');
+ else if(bowlingMotion.armed)setMotionStatus('Swing!');
+ else setMotionStatus('Aim & swing!');
 }
 function setMotionStatus(message){$('motionStatus').textContent=message}
 function layout(){
- const game=inUse()?state.game||'':'',player=state.player||2;
- const useMotion=canUseMotion()&&motionView;
- const layoutKey=game+player+(useMotion?'motion':'touch');
- $('motionMode').hidden=!canUseMotion();$('motionMode').textContent=motionView?'Touch':'Motion';
+ const game=inUse()&&activeBowlerAuthorized()?state.game||'':'',player=state.player||2;
+ const useMotion=motionSessionAvailable()&&motionView;
+ const layoutKey=game+player+(useMotion?'motion':'touch')+(state.bowlingMode||'')+(state.bowlingPhase||'');
+ $('motionMode').hidden=!motionSessionAvailable();$('motionMode').textContent=motionView?'Touch':'Motion';
  $('motionPanel').hidden=!useMotion;$('pad').hidden=useMotion;
  if(layoutFor===layoutKey){updateMotionControls();return}layoutFor=layoutKey;
  held.move.clear();held.guard.clear();sendInput();
@@ -188,8 +345,8 @@ function layout(){
  // Bowling has its own controls. (Without this it fell through to the Little Knights buttons
  // whenever motion sensors were not driving it: a browser phone, Touch mode, or before the
  // Companion reported its sensors.)
- if(game==='bowling'){pad.className='bowling';pad.append(...bowlingTouch());updateMotionControls();return}
- if(!game)return;
+ if(game==='bowling'){pad.className='bowling';if(!useMotion)pad.append(...bowlingTouch());updateMotionControls();return}
+ if(!game){updateMotionControls();return}
  // Player 1 starts on the left facing right, Player 2 on the right facing left, so the arrows match the screen.
  const p1=player===1;
  const adv=moveKey(p1?'ADVANCE ▶':'◀ ADVANCE','hold','advance'),ret=moveKey(p1?'◀ BACK':'BACK ▶','hold','retreat');
@@ -204,63 +361,123 @@ function layout(){
 
 // ------------------------------------------------------ native bowling input
 function sendBowlingAim(now=performance.now()){
- if(!motionActive||!canUseMotion()||now-lastAimAt<48)return;
+ if(!motionActive||!bowlingMotion.gameReady||motionLabOpen||!motionSessionAvailable()||!activeBowlerAuthorized()||state.playing!==true||state.bowlingReady!==true||now-lastAimAt<48)return;
  lastAimAt=now;const aim=bowlingMotion.aim();
- // Tilt, armed state and swing strength let the game draw the phone, so players can see detection.
- send({type:'bowling',state:{...aim,...bowlingMotion.telemetry(),motion:bowlingMotion.calibrated?1:0}});
+ // Only the active, assigned player can publish live aiming or gesture telemetry.
+ send({type:'bowling',state:{...aim,...bowlingMotion.telemetry(),x:motionAim.x,angle:motionAim.angle,motion:bowlingMotion.calibrated?1:0}});
 }
 function onMotionSample(sample){
  if(!motionActive)return;
  if(sample?.sensor==='gyroscope')gyroSamples++;
- const wasArmed=bowlingMotion.armed,action=bowlingMotion.addSample(sample);
- if(calibrating)return;
+ const arrivalMs=performance.now(),recognizer=motionLabOpen?labMotion:bowlingMotion;
+ const wasArmed=recognizer.armed,previousLock=bowlingMotion.lockCount;
+ const action=recognizer.addSample(sample,arrivalMs);
+ if(motionLabOpen){
+  motionLab.captureSample(sample,arrivalMs,labMotion);
+  if(action){motionNote='Lab accepted · power '+Math.round(action.power*100)+'% · '+Math.round(action.recognitionLatencyMs)+' ms.';motionLab.setActive(motionActive);updateMotionControls()}
+  return;
+ }
+ // Retain calibration samples for the isolated legacy lab, but do not
+ // label live auto deliveries as legacy replay recordings.
+ if(calibrating){motionLab.captureSample(sample,arrivalMs,bowlingMotion);return;}
+ const liveAim=bowlingMotion.aim();
+ motionAim.x=liveAim.x;motionAim.angle=liveAim.angle;
+ if(bowlingMotion.lockCount!==previousLock){
+  motionGestureIdentity=bowlingActionIdentity('swing');
+  lockedMotionAim={...bowlingMotion.lastLock.controls};
+  motionNote='';swingHint='';
+  if(motionGestureIdentity)void Controller.haptics.trigger('light').catch(()=>{});
+  lastAimAt=0;updateMotionControls();
+ }
  sendBowlingAim();
  if(bowlingMotion.rejections!==rejectionsSeen){rejectionsSeen=bowlingMotion.rejections;if(bowlingMotion.armed){swingHint=SWING_HINTS[bowlingMotion.lastRejection]||'';updateMotionControls()}}
  if(action){
-  const bowling={x:action.position,angle:action.angle,power:action.power,spin:action.spin};
-  send({type:'action',action:'swing',power:action.power,bowling});
-  motionNote='Throw sent · power '+Math.round(action.power*100)+'%. Aim and lock again when ready.';
-  void Controller.haptics.trigger('success').catch(()=>{});
+  const identity=motionGestureIdentity;motionGestureIdentity=null;
+  if(identity){
+   const bowling={x:action.position,angle:action.angle,power:action.power,spin:action.spin};
+   send({type:'action',action:'swing',...identity,power:action.power,bowling,releaseAgeMs:action.estimatedReleaseAgeMs});
+   motionNote='Shot detected · power '+Math.round(action.power*100)+'%. Wait for the next turn.';
+   lockedMotionAim=null;
+   void Controller.haptics.trigger('success').catch(()=>{});
+  }else motionNote='Turn changed before recognition completed; no shot was sent.';
   updateMotionControls();
  }else if(wasArmed&&!bowlingMotion.armed){
-  motionNote='Aim unlocked. Aim again, then lock.';
+  motionGestureIdentity=null;lockedMotionAim=null;motionNote='Aim is unlocked. Roll to position, point to aim, then swing.';
   updateMotionControls();
  }
 }
-const removeMotionSamples=Controller.motion.onSample(onMotionSample);
+function onMotionBatch(batch){
+ if(!motionActive)return;
+ motionLab.captureBatch(batch);
+ const recognizer=motionLabOpen?labMotion:bowlingMotion;
+ if(batch?.droppedSamples>0)recognizer.interrupt('dropped_samples',batch.droppedSamples);
+ for(const sample of batch?.samples||[])onMotionSample({...sample,bridgeAgeUs:batch.bridgeAgeUs||0});
+}
+const removeMotionSamples=Controller.motion.onBatch(onMotionBatch);
 function finishMotionCalibration(){
  clearTimeout(calibrationTimer);calibrating=false;
- if(bowlingMotion.finishCalibration())setMotionStatus('Calibration complete. Turn and tilt to aim, then lock your aim.');
- else setMotionStatus('Calibration was too noisy. Hold still and try again.');
+ const recognizer=motionLabOpen?labMotion:bowlingMotion;
+ const success=recognizer.finishCalibration();motionLab.finishCalibration(success);
+ if(!motionLabOpen){
+  readyError=success?'':(recognizer.calibrationFailureReason==='orientation_unstable'?'Point at the pins. Try again.':'Hold still. Try again.');
+ }
+ if(!success&&motionLabOpen)setMotionStatus(CALIBRATION_HINTS[recognizer.calibrationFailureReason]||'Try calibrating again.');
  updateMotionControls();
 }
 function calibrateMotion(){
- if(!motionActive)return;
- bowlingMotion.beginCalibration();calibrating=true;gyroSamples=0;motionNote='';
+ if(!motionActive||calibrating)return;
+ readyError='';
+ const recognizer=motionLabOpen?labMotion:bowlingMotion;
+ recognizer.beginCalibration();motionLab.beginCalibration();calibrating=true;gyroSamples=0;motionNote='';motionGestureIdentity=null;lockedMotionAim=null;
  setMotionStatus('Hold the phone still in your bowling hand…');updateMotionControls();
- clearTimeout(calibrationTimer);calibrationTimer=setTimeout(()=>{
-  if(gyroSamples<20){bowlingMotion.finishCalibration();calibrating=false;setMotionStatus('Not enough gyro samples arrived. Restart motion and try again.');updateMotionControls();return;}
-  finishMotionCalibration();
- },1200);
+ clearTimeout(calibrationTimer);calibrationTimer=setTimeout(finishMotionCalibration,1200);
+}
+function restoreLabCalibration(){
+ labMotion=new BowlingMotionRecognizer();motionLab.recognizer=labMotion;
+ labMotion.setHandedness(bowlingMotion.handedness);labMotion.setProfile($('labProfile').value);
+ const samples=motionLab.savedCalibration;
+ if(samples.length>=20){
+  labMotion.beginCalibration();let latestOffset=0;
+  for(const sample of samples){const offset=Number.isFinite(sample.arrivalOffsetMs)?sample.arrivalOffsetMs:latestOffset+10;latestOffset=Math.max(latestOffset,offset);labMotion.addSample(sample,offset)}
+  labMotion.finishCalibration(Math.max(motionLab.savedCalibrationFinishOffsetMs||0,latestOffset));
+ }
+ labMotion.setGameContext({ready:motionActive,epoch:labEpoch,mode:$('labProfile').value});
+}
+function armMotionLab(){
+ if(!motionLabOpen||!motionActive||!labMotion.calibrated)return;
+ if(labMotion.armed){motionLab.captureArm(false,'cancel');labMotion.disarm('cancel')}
+ else{
+  labEpoch=Math.max(labEpoch+1,(Number(state.bowlingEpoch)||0)+1000000);
+  const context={ready:true,epoch:labEpoch,mode:$('labProfile').value};
+  motionLab.captureContext(context);labMotion.setGameContext(context);
+  if(!labMotion.armed){motionLab.captureArm(true);labMotion.arm()}
+ }
+ motionLab.setActive(motionActive);updateMotionControls();
 }
 async function startMotion(){
- if(!linked||!canUseMotion()||motionActive||motionStarting)return;
+ if(playground.isOpen||playgroundOpening||!linked||!motionSessionAvailable()||motionActive||motionStarting)return;
  motionStarting=true;const generation=++motionGeneration;updateMotionControls();
  try{
-  const result=await Controller.motion.start({accelerometer:true,gyroscope:true,orientation:true,sampleRate:100});
+  const result=await Controller.motion.start({accelerometer:true,linearAcceleration:true,gyroscope:true,orientation:true,sampleRate:120});
   if(generation!==motionGeneration){await Controller.motion.stop();return;}
   if(!(result.activeSensors||[]).includes('gyroscope'))throw Error('This phone could not start its gyroscope.');
-  motionStarting=false;motionActive=true;bowlingMotion.calibrated=false;bowlingMotion.disarm();
+  if(!(result.activeSensors||[]).includes('orientation'))throw Error('This phone could not start its orientation sensor.');
+  if(!(result.activeSensors||[]).includes('linearAcceleration'))throw Error('This phone could not start gravity-compensated acceleration.');
+  motionStarting=false;motionActive=true;motionGestureIdentity=null;lockedMotionAim=null;bowlingMotion.calibrated=false;bowlingMotion.disarm();labMotion.calibrated=false;labMotion.disarm();syncMotionGameContext();
+  motionLab.setActive(true);
   await Controller.screen.setKeepAwake(true).catch(()=>{});
-  setMotionStatus('Motion active. Hold still and calibrate before the first throw.');
+  readyError='';
  }catch(error){
   await Promise.allSettled([Controller.motion.stop(),Controller.screen.setKeepAwake(false)]);
-  motionStarting=false;motionActive=false;setMotionStatus(error?.message||'Motion sensors could not start.');
+  motionStarting=false;motionActive=false;motionLab.setActive(false);syncMotionGameContext();readyError='Try again';
  }finally{updateMotionControls()}
 }
 async function stopMotion(message='Motion controls stopped.'){
- motionGeneration++;clearTimeout(calibrationTimer);calibrating=false;motionStarting=false;motionActive=false;bowlingMotion.disarm();
- send({type:'bowling',state:{x:0,angle:0,power:.72,spin:0,motion:0,yaw:0,pitch:0,roll:0,armed:0,energy:0}});
+ if(playground.isOpen)return; // Playground owns the native sensor session.
+ if(motionActive||motionStarting){motionLab.captureInterruption('app_interruption');bowlingMotion.interrupt('app_interruption');labMotion.interrupt('app_interruption');}
+ readyError='';motionGeneration++;clearTimeout(calibrationTimer);calibrating=false;motionStarting=false;motionActive=false;motionGestureIdentity=null;lockedMotionAim=null;bowlingMotion.calibrated=false;labMotion.calibrated=false;bowlingMotion.disarm();labMotion.disarm();motionLab.savedCalibration=[];motionLab.savedCalibrationFinishOffsetMs=null;
+ motionLab.setActive(false);syncMotionGameContext();
+ if(!motionLabOpen)send({type:'bowling',state:{x:0,angle:0,power:.72,spin:0,motion:0,yaw:0,pitch:0,roll:0,armed:0,energy:0}});
  await Promise.allSettled([Controller.motion.stop(),Controller.screen.setKeepAwake(false)]);
  setMotionStatus(message);updateMotionControls();
 }
@@ -269,16 +486,19 @@ function toggleMotionMode(){
  else motionView=true;
  render();
 }
-$('motionMode').addEventListener('click',toggleMotionMode);
-$('motionStart').addEventListener('click',()=>motionActive||motionStarting?void stopMotion():void startMotion());
-$('motionCalibrate').addEventListener('click',calibrateMotion);
-// Locking freezes position and direction (from just before the tap); a second tap unlocks to re-aim.
-$('motionArm').addEventListener('click',()=>{
- if(bowlingMotion.armed){bowlingMotion.disarm('cancel');motionNote='Aim unlocked. Aim again, then lock.';}
- else if(bowlingMotion.arm()){motionNote='';swingHint='';void Controller.haptics.trigger('light').catch(()=>{});}
- lastAimAt=0;sendBowlingAim();updateMotionControls();
-});
-$('motionHand').addEventListener('click',()=>{bowlingMotion.setHandedness(bowlingMotion.handedness==='right'?'left':'right');updateMotionControls()});
+$('motionMode').addEventListener('click',()=>{$('controllerSettings').open=false;toggleMotionMode()});
+$('motionLab').addEventListener('click',()=>{if(calibrating||motionStarting)return;$('controllerSettings').open=false;bowlingMotion.interrupt('lab_open');motionGestureIdentity=null;motionLabOpen=true;labEpoch=Math.max(labEpoch+1,(Number(state.bowlingEpoch)||0)+1000000);restoreLabCalibration();syncMotionGameContext();motionLab.open();motionLab.setActive(motionActive)});
+async function readyMotion(){
+ if(!linked||motionStarting||calibrating||motionLabOpen)return;
+ if(canAdvanceMotion()){sendBowlingAction('bowlAdvance');return;}
+ if(motionCalibrationReady())return;
+ readyError='';
+ if(!motionActive)await startMotion();
+ if(motionActive&&motionView&&linked&&!motionLabOpen&&!bowlingMotion.calibrated)calibrateMotion();
+}
+$('motionStart').addEventListener('click',()=>void readyMotion());
+$('motionCalibrate').addEventListener('click',()=>{$('controllerSettings').open=false;calibrateMotion()});
+$('motionHand').addEventListener('click',()=>{const hand=bowlingMotion.handedness==='right'?'left':'right';bowlingMotion.setHandedness(hand);labMotion.setHandedness(hand);updateMotionControls()});
 
 // ------------------------------------------------------------ status
 let fbTimer=0;
@@ -288,6 +508,8 @@ function feedback(kind){
  vibrate(kind==='great'?[30,40,30]:kind==='good'?25:[60]);
 }
 function render(){
+ $('swingPlaygroundButton').hidden=!capabilities.native;
+ syncMotionGameContext();
  const player=state.player||'';
  document.documentElement.dataset.player=String(player);
  $('badge').textContent=player?'PLAYER '+player:'PLAYER';
@@ -297,10 +519,11 @@ function render(){
  $('status').textContent=!linked?'Reconnecting…':state.playing&&using?(screen==='tv'?'Playing · watch the TV':'Playing · watch the computer'):'Connected';
  const note=$('note');
  const text=!linked?'Lost the connection to the computer. Retrying…':!state.game?'Waiting for a game to be chosen on the computer.'
+  :state.game==='bowling'&&inUse()&&bowlingControllerAssigned()&&!activeBowlerAuthorized()?'Calibration is kept while this phone waits for the active bowler.'
   :!using?(player===1?'Player 1 uses the camera in this game. Choose Phone for Player 1 on the computer to use this phone.':'Player 2 is not set to Phone in this game. Choose Phone as the opponent on the computer.')
-  :state.game==='bowling'&&capabilities.native&&!capabilities.sensors?.gyroscope?'This phone has no gyroscope. Touch controls remain available.'
+  :state.game==='bowling'&&capabilities.native&&!nativeMotionAvailable()?'This phone is missing a required gyroscope, orientation or acceleration sensor. Touch controls remain available.'
   :!state.playing?'Ready. The match starts when Play is pressed on the computer.':'';
- note.textContent=text;note.hidden=!text;
+ note.textContent=text;note.hidden=!text||(motionSessionAvailable()&&motionView);
  layout();
  for(const b of document.querySelectorAll('button.key'))b.disabled=!linked;
 }
@@ -311,7 +534,7 @@ function connect(){
  const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/pad-stream?k='+encodeURIComponent(token));socket=ws;
  ws.onopen=()=>{if(socket!==ws)return;linked=true;send({type:'ping',t:performance.now()});sendInput();render()};
  ws.onmessage=e=>{if(socket!==ws)return;let m;try{m=JSON.parse(e.data)}catch{return}
-  if(m.type==='state'){state=m;render();if((motionActive||motionStarting)&&!canUseMotion())void stopMotion('Bowling is no longer assigned to this player. Motion sensors stopped.')}
+  if(m.type==='state'){state=m;render();if((motionActive||motionStarting)&&!motionSessionAvailable())void stopMotion('Bowling is no longer assigned to this player. Motion sensors stopped.')}
   else if(m.type==='pong'&&Number.isFinite(m.t)){rtt=Math.round(performance.now()-m.t);send({type:'rtt',ms:rtt})}
   else if(m.type==='feedback')feedback(m.verdict)
   else if(m.type==='replaced'){socket=null;linked=false;ws.close();void stopMotion('This player is now controlled from another phone.');$('note').hidden=false;$('note').textContent='This player is now controlled from another phone. Reload to take over.';$('dot').classList.remove('on');for(const b of document.querySelectorAll('button.key'))b.disabled=true}};
@@ -320,15 +543,15 @@ function connect(){
 // Heartbeat: keeps held buttons alive on the computer and measures the network delay for swing timing.
 setInterval(()=>{if(linked){send({type:'ping',t:performance.now()});sendInput()}},500);
 // A locked or backgrounded phone releases everything it was holding.
-document.addEventListener('visibilitychange',()=>{if(document.hidden){held.move.clear();held.guard.clear();sendInput();document.querySelectorAll('.down').forEach(b=>b.classList.remove('down'));if(motionActive||motionStarting)void stopMotion('Controller paused while this page was hidden. Tap Start to resume.')}});
-Controller.on('lifecycle.suspended',()=>{if(motionActive||motionStarting)void stopMotion('Motion paused while the app was inactive. Tap Start to resume.')});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(playground.isOpen)void playground.stop();held.move.clear();held.guard.clear();sendInput();document.querySelectorAll('.down').forEach(b=>b.classList.remove('down'));if(motionActive||motionStarting)void stopMotion('Controller paused while this page was hidden. Tap Ready to resume.')}});
+Controller.on('lifecycle.suspended',()=>{if(playground.isOpen)void playground.stop();if(motionActive||motionStarting)void stopMotion('Motion paused while the app was inactive. Tap Ready to resume.')});
 addEventListener('contextmenu',e=>e.preventDefault());
 
 const root=document.documentElement;
 if(!(root.requestFullscreen||root.webkitRequestFullscreen))$('full').hidden=true;
 $('full').onclick=()=>{const full=document.fullscreenElement||document.webkitFullscreenElement;if(full)(document.exitFullscreen||document.webkitExitFullscreen).call(document);else{const r=(root.requestFullscreen||root.webkitRequestFullscreen).call(root);r?.then?.(()=>screen.orientation?.lock?.(state.game==='tennis'?'portrait':'landscape').catch(()=>{})).catch?.(()=>{})}};
 Controller.getCapabilities().then(value=>{capabilities=value||{native:false,sensors:{}};if(capabilities.native&&capabilities.sensors?.gyroscope)motionView=true;render()}).catch(()=>{capabilities={native:false,sensors:{}};render()});
-function cleanup(){clearTimeout(retry);clearTimeout(calibrationTimer);motionGeneration++;bowlingMotion.disarm();removeMotionSamples();send({type:'bowling',state:{x:0,angle:0,power:.72,spin:0,motion:0,yaw:0,pitch:0,roll:0,armed:0,energy:0}});if(capabilities.native){void Controller.motion.stop().catch(()=>{});void Controller.screen.setKeepAwake(false).catch(()=>{})}try{socket?.close()}catch{}}
+function cleanup(){if(playground.isOpen)void playground.stop();playground.unsubscribe?.();clearTimeout(retry);clearTimeout(calibrationTimer);motionGeneration++;bowlingMotion.disarm();labMotion.disarm();removeMotionSamples();if(!motionLabOpen)send({type:'bowling',state:{x:0,angle:0,power:.72,spin:0,motion:0,yaw:0,pitch:0,roll:0,armed:0,energy:0}});if(capabilities.native){void Controller.motion.stop().catch(()=>{});void Controller.screen.setKeepAwake(false).catch(()=>{})}try{socket?.close()}catch{}}
 addEventListener('pagehide',cleanup,{once:true});addEventListener('beforeunload',cleanup,{once:true});
 if(!token){$('note').textContent='This link is missing its player code. Scan the QR code on the computer again.'}else{render();connect()}
 </script>

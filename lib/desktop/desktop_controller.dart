@@ -355,6 +355,26 @@ class DesktopController extends ChangeNotifier {
       case 'telemetry':
         _onTelemetry(m['data']);
         return;
+      case 'bowlingState':
+        final raw = m['state'];
+        if (raw is Map && playing?.id == 'bowling') {
+          _localBowlingPhase = raw['phase'] as String? ?? 'idle';
+          _localBowlingMode =
+              const ['little', 'family', 'pro'].contains(raw['mode'])
+              ? raw['mode'] as String
+              : 'family';
+          _localBowlingEpoch = (raw['epoch'] as num?)?.toInt() ?? -1;
+          _localBowlingPlayer = ((raw['player'] as num?)?.toInt() ?? 0)
+              .clamp(0, 3)
+              .toInt();
+          _localBowlingMatchEpoch = (raw['matchEpoch'] as num?)?.toInt() ?? -1;
+          _localBowlingTurnEpoch =
+              (raw['turnEpoch'] as num?)?.toInt() ?? _localBowlingEpoch;
+          _localBowlingReady =
+              raw['ready'] == true && _localBowlingPhase == 'aim' && !paused;
+          _pushPadState();
+        }
+        return;
       case 'gameReady':
         gameReady = true;
         _log('Game ready: ${m['game']}');
@@ -500,7 +520,10 @@ class DesktopController extends ChangeNotifier {
       'modes': List.filled(settings.bowlingPlayers, settings.bowlingMode),
       'characters': [
         for (var i = 0; i < settings.bowlingPlayers; i++)
-          DesktopSettings.bowlingCharacters[(DesktopSettings.bowlingCharacters.indexOf(settings.bowlingCharacter) + i) % 2],
+          DesktopSettings.bowlingCharacters[(DesktopSettings.bowlingCharacters
+                      .indexOf(settings.bowlingCharacter) +
+                  i) %
+              2],
       ],
       // The bowlers on screen throw with the same hand the camera watches.
       'hand': settings.rightHand ? 'right' : 'left',
@@ -905,6 +928,7 @@ class DesktopController extends ChangeNotifier {
 
   void _onServerChanged() {
     _checkTv();
+    _pushPadState();
     notifyListeners();
   }
 
@@ -958,6 +982,12 @@ class DesktopController extends ChangeNotifier {
   final PadHub _pads = PadHub();
   String phoneError = '';
   int _padShot = 0;
+  bool _localBowlingReady = false;
+  String _localBowlingMode = 'family', _localBowlingPhase = 'idle';
+  int _localBowlingEpoch = -1;
+  int _localBowlingPlayer = 0,
+      _localBowlingMatchEpoch = -1,
+      _localBowlingTurnEpoch = -1;
 
   /// Snapshots on the TV run this far behind the match (MIRROR_DELAY in the tennis game).
   static const mirrorDelayMs = 60;
@@ -1035,6 +1065,36 @@ class DesktopController extends ChangeNotifier {
 
   void _pushPadState() {
     final g = playing ?? selected;
+    final remoteBowlingState =
+        _tv?.gameSelected == true && _tv?.game == 'bowling';
+    final mode = remoteBowlingState ? _tv!.bowlingMode : _localBowlingMode;
+    final phase = remoteBowlingState ? _tv!.bowlingPhase : _localBowlingPhase;
+    final epoch = remoteBowlingState ? _tv!.bowlingEpoch : _localBowlingEpoch;
+    final activePlayer = remoteBowlingState
+        ? _tv!.bowlingPlayer
+        : _localBowlingPlayer;
+    final matchEpoch = remoteBowlingState
+        ? _tv!.bowlingMatchEpoch
+        : _localBowlingMatchEpoch;
+    final turnEpoch = remoteBowlingState
+        ? _tv!.bowlingTurnEpoch
+        : _localBowlingTurnEpoch;
+    final phoneSlots = g.id == 'bowling'
+        ? [
+            for (var i = 0; i < 2; i++)
+              if (usesPhone(g, i)) i,
+          ]
+        : const <int>[];
+    final controllerMode = phoneSlots.length > 1
+        ? 'separate'
+        : phoneSlots.length == 1
+        ? 'shared'
+        : 'camera';
+    final controllerSlot = phoneSlots.length == 1 ? phoneSlots.single : -1;
+    final ready =
+        playing?.id == 'bowling' &&
+        !paused &&
+        (remoteBowlingState ? _tv!.bowlingReady : _localBowlingReady);
     String screen(int player) =>
         (castPlaying || (mirrorPlaying && player == 1)) ? 'tv' : 'computer';
     _pads.setState({
@@ -1043,10 +1103,24 @@ class DesktopController extends ChangeNotifier {
       'playing': playing != null,
       'inUse': [usesPhone(g, 0), usesPhone(g, 1)],
       'screens': [screen(0), screen(1)],
+      'bowlingReady': ready,
+      'bowlingMode': mode,
+      'bowlingPhase': phase,
+      'bowlingEpoch': epoch,
+      'bowlingPlayer': activePlayer,
+      'bowlingMatchEpoch': matchEpoch,
+      'bowlingTurnEpoch': turnEpoch,
+      'bowlingControllerMode': controllerMode,
+      'bowlingControllerSlot': controllerSlot,
     });
   }
 
-  void _sendPad(int player, {Map<String, Object?>? shot}) {
+  void _sendPad(
+    int player, {
+    Map<String, Object?>? shot,
+    Map<String, Object?>? advance,
+    Map<String, Object?>? bowlingContext,
+  }) {
     final s = _pads.slots[player];
     _post({
       'type': 'pad',
@@ -1056,12 +1130,103 @@ class DesktopController extends ChangeNotifier {
       'guard': s.guard,
       'bowling': s.bowling,
       'shot': ?shot,
+      'advance': ?advance,
+      'bowlingContext': ?bowlingContext,
     });
   }
 
   void _onPadAction(PadAction a) {
     final g = playing;
     if (g == null || paused || !usesPhone(g, a.player)) return;
+    if (g.id == 'bowling') {
+      final remoteBowlingState =
+          _tv?.gameSelected == true && _tv?.game == 'bowling';
+      final phase = remoteBowlingState ? _tv!.bowlingPhase : _localBowlingPhase;
+      final mode = remoteBowlingState ? _tv!.bowlingMode : _localBowlingMode;
+      final activePlayer = remoteBowlingState
+          ? _tv!.bowlingPlayer
+          : _localBowlingPlayer;
+      final matchEpoch = remoteBowlingState
+          ? _tv!.bowlingMatchEpoch
+          : _localBowlingMatchEpoch;
+      final turnEpoch = remoteBowlingState
+          ? _tv!.bowlingTurnEpoch
+          : _localBowlingTurnEpoch;
+      final phoneSlots = [
+        for (var i = 0; i < 2; i++)
+          if (usesPhone(g, i)) i,
+      ];
+      if (phoneSlots.isEmpty) return;
+      final expectedSlot = phoneSlots.length == 1
+          ? phoneSlots.single
+          : activePlayer % 2;
+      if (a.player != expectedSlot || matchEpoch < 0 || turnEpoch < 0) return;
+      final deliveryId = a.deliveryId;
+      if (deliveryId == null ||
+          deliveryId < 0 ||
+          deliveryId > 9007199254740991 ||
+          a.matchEpoch != matchEpoch ||
+          a.matchPlayer != activePlayer ||
+          a.turnEpoch != turnEpoch ||
+          a.controllerSlot != a.player) {
+        return;
+      }
+      final context = <String, Object?>{
+        'phase': phase,
+        'mode': mode,
+        'player': activePlayer,
+        'matchEpoch': matchEpoch,
+        'turnEpoch': turnEpoch,
+        'ready': remoteBowlingState ? _tv!.bowlingReady : _localBowlingReady,
+      };
+      if (a.action == 'bowlAdvance') {
+        if (phase != 'result' || mode != 'pro') return;
+        _sendPad(
+          a.player,
+          advance: {
+            'id': deliveryId,
+            'deliveryId': deliveryId,
+            'player': activePlayer,
+            'matchEpoch': matchEpoch,
+            'turnEpoch': turnEpoch,
+            'controllerSlot': a.player,
+            'source': 'phone',
+          },
+          bowlingContext: context,
+        );
+        return;
+      }
+      final ready = remoteBowlingState ? _tv!.bowlingReady : _localBowlingReady;
+      if (phase != 'aim' || !ready) return;
+      final age = a.player == 1 && mirrorPlaying
+          ? mirrorDelayMs +
+                17 +
+                ((_tv?.displayRtt ?? 40) / 2).round().clamp(0, 100)
+          : 0;
+      final stroke =
+          const {'swing': 'auto', 'attack': 'auto'}[a.action] ?? a.action;
+      _sendPad(
+        a.player,
+        shot: {
+          'id': deliveryId,
+          'deliveryId': deliveryId,
+          'player': activePlayer,
+          'matchEpoch': matchEpoch,
+          'turnEpoch': turnEpoch,
+          'controllerSlot': a.player,
+          'source': 'phone',
+          'releaseAgeMs': a.estimatedReleaseAgeMs == null
+              ? null
+              : (a.estimatedReleaseAgeMs! + a.netMs + age).clamp(0, 2000),
+          'stroke': stroke,
+          'power': a.power,
+          'age': age,
+          'net': a.netMs,
+        },
+        bowlingContext: context,
+      );
+      return;
+    }
     // Player 2 reacts to the TV picture, which trails the match by the snapshot delay and the TV link.
     // Bounded: RTT/2 is an estimate, not a measured one-way delay (spec 8.1).
     final age = a.player == 1 && mirrorPlaying
