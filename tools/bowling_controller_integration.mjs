@@ -101,7 +101,7 @@ const steadyCalibration=()=>{
  return samples;
 };
 async function calibrateMotionPage(page){
- await page.locator('#motionCalibrate').click();
+ await page.waitForFunction(()=>document.getElementById('motionStatus').textContent==='Hold still');
  const samples=steadyCalibration();
  for(let batch=0;batch<10;batch++){
   await page.evaluate(items=>window.__ControllerBridge.receive({type:'motion.sample',payload:{samples:items,droppedSamples:0,bridgeAgeUs:0}}),samples.slice(batch*12*4,(batch+1)*12*4));
@@ -110,7 +110,7 @@ async function calibrateMotionPage(page){
  await page.waitForTimeout(150);
 }
 async function waitForMotionCalibration(page){
- try{await page.waitForFunction(()=>document.getElementById('motionStatus').textContent.includes('Roll to position'),null,{timeout:5000})}
+ try{await page.waitForFunction(()=>document.getElementById('motionStatus').textContent==='Aim & swing!',null,{timeout:5000})}
  catch{throw new Error('Motion calibration did not enable automatic aiming: '+await page.locator('#motionStatus').textContent())}
 }
 const swingSamples=bowlingCycleSamples;
@@ -156,7 +156,7 @@ async function lifecycle(controller){
  if(controller==='motion'){
   await phone.page.locator('#motionStart').click();
   await phone.page.waitForFunction(()=>window.__nativeRequests?.includes('motion.start'));
-  await phone.page.waitForFunction(()=>document.getElementById('motionStart').textContent.includes('Stop motion controls'));
+
   await calibrateMotionPage(phone.page);
    await waitForMotionCalibration(phone.page);
   await phone.page.evaluate(samples=>window.__ControllerBridge.receive({type:'motion.sample',payload:{samples,droppedSamples:0,bridgeAgeUs:0}}),swingSamples(2_190_000_000));
@@ -192,7 +192,7 @@ async function lifecycle(controller){
  assert.equal((await browserState(shell,frame)).phase,'result','game independently rejects an advance without deliveryId');
 
  await setPhoneState(phone,current);
- if(controller==='motion')await press(phone.page,'Continue turn');
+ if(controller==='motion')await press(phone.page,'Ready');
  else await press(phone.page,'CONTINUE');
  await phone.page.waitForTimeout(50);
  const advance=[...phone.messages].reverse().find(message=>message.type==='action'&&message.action==='bowlAdvance');
@@ -221,7 +221,7 @@ async function lifecycle(controller){
   assert.equal((await browserState(shell,frame)).phase,'aim');
   await reconnected.page.locator('#motionStart').click();
   await reconnected.page.waitForFunction(()=>window.__nativeRequests?.includes('motion.start'));
-  await reconnected.page.waitForFunction(()=>document.getElementById('motionStart').textContent.includes('Stop motion controls'));
+
   await calibrateMotionPage(reconnected.page);
    await waitForMotionCalibration(reconnected.page);
   await reconnected.page.evaluate(samples=>window.__ControllerBridge.receive({type:'motion.sample',payload:{samples,droppedSamples:0,bridgeAgeUs:0}}),swingSamples(2_190_000_000));
