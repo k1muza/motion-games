@@ -149,7 +149,7 @@ const CALIBRATION_HINTS={
  calibration_interrupted:'Motion sensors paused.',gyro_samples_missing:'The gyroscope is not responding.',
  orientation_samples_missing:'The orientation sensor is not responding.',acceleration_samples_missing:'The acceleration sensor is not responding.',
  calibration_sensors_stale:'A motion sensor stopped responding.',calibration_window_too_short:'Hold still a little longer.',
- gyro_unstable:'Hold the phone still.',gyro_motion_detected:'Hold the phone still.',orientation_unstable:'Hold the phone still.',
+ gyro_unstable:'Hold the phone still.',gyro_motion_detected:'Hold the phone still.',orientation_unstable:'Hold the phone edge-up, pointing roughly horizontally, and keep it still.',
  acceleration_unstable:'Hold the phone still.',acceleration_motion_detected:'Hold the phone still.',
 };
 const bowlingMotion=new AutoBowlingMotionRecognizer();
@@ -279,7 +279,7 @@ function sendBowlingAction(action,extra={}){
 function syncMotionGameContext(){
  const epoch=Number.isFinite(state.bowlingEpoch)?state.bowlingEpoch:-1;
  const contextKey=[state.bowlingMatchEpoch,state.bowlingPlayer,state.bowlingTurnEpoch].join(':');
- if(contextKey!==observedBowlingContext){motionGestureIdentity=null;lockedMotionAim=null;observedBowlingContext=contextKey;}
+ if(contextKey!==observedBowlingContext){motionGestureIdentity=null;lockedMotionAim=null;motionNote='';observedBowlingContext=contextKey;}
  const context={
   ready:motionActive&&motionView&&linked&&!motionLabOpen&&state.playing===true&&state.bowlingPhase==='aim'&&state.bowlingReady===true&&activeBowlerAuthorized(),
   epoch,
@@ -363,7 +363,7 @@ function layout(){
 
 // ------------------------------------------------------ native bowling input
 function sendBowlingAim(now=performance.now()){
- if(!motionActive||motionLabOpen||!motionSessionAvailable()||!activeBowlerAuthorized()||state.playing!==true||state.bowlingReady!==true||now-lastAimAt<48)return;
+ if(!motionActive||!bowlingMotion.gameReady||motionLabOpen||!motionSessionAvailable()||!activeBowlerAuthorized()||state.playing!==true||state.bowlingReady!==true||now-lastAimAt<48)return;
  lastAimAt=now;const aim=bowlingMotion.aim();
  // Only the active, assigned player can publish live aiming or gesture telemetry.
  send({type:'bowling',state:{...aim,...bowlingMotion.telemetry(),x:motionAim.x,angle:motionAim.angle,motion:bowlingMotion.calibrated?1:0}});
@@ -379,8 +379,9 @@ function onMotionSample(sample){
   if(action){motionNote='Lab accepted · power '+Math.round(action.power*100)+'% · '+Math.round(action.recognitionLatencyMs)+' ms.';motionLab.setActive(motionActive);updateMotionControls()}
   return;
  }
- // Legacy Motion Lab recordings are isolated from the auto recognizer.
- if(calibrating)return;
+ // Retain calibration samples for the isolated legacy lab, but do not
+ // label live auto deliveries as legacy replay recordings.
+ if(calibrating){motionLab.captureSample(sample,arrivalMs,bowlingMotion);return;}
  const liveAim=bowlingMotion.aim();
  motionAim.x=liveAim.x;motionAim.angle=liveAim.angle;
  if(bowlingMotion.lockCount!==previousLock){
