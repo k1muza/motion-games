@@ -1,3 +1,4 @@
+import {bowlingCycleSamples} from './bowling-auto-motion-fixture.mjs';
 // Companion -> host authorization -> embedded Bowling game integration test.
 // Exercises real phone UI messages and the real game message listener for touch and motion.
 // Run: node tools/bowling_controller_integration.mjs [--chrome <path>]
@@ -109,23 +110,10 @@ async function calibrateMotionPage(page){
  await page.waitForTimeout(150);
 }
 async function waitForMotionCalibration(page){
- try{await page.waitForFunction(()=>!document.getElementById('motionArm').disabled,null,{timeout:5000})}
- catch{throw new Error('Motion calibration did not enable Ready: '+await page.locator('#motionStatus').textContent())}
+ try{await page.waitForFunction(()=>document.getElementById('motionStatus').textContent.includes('Roll to position'),null,{timeout:5000})}
+ catch{throw new Error('Motion calibration did not enable automatic aiming: '+await page.locator('#motionStatus').textContent())}
 }
-const swingSamples=(startNs)=>{
- const samples=[],steps=42,speed=3.5;
- const axis=(angle)=>({x:Math.sin(angle/2),y:0,z:0,w:Math.cos(angle/2)});
- const addFrame=(timestampNs,orientation,gyro,linear)=>{
-  samples.push({sensor:'orientation',timestampNs,...orientation});
-  samples.push({sensor:'accelerometer',timestampNs,x:0,y:0,z:9.80665});
-  samples.push({sensor:'linearAcceleration',timestampNs,...linear});
-  samples.push({sensor:'gyroscope',timestampNs,...gyro});
- };
- let final=axis(speed*steps*.01);
- for(let i=1;i<=steps;i++)addFrame(startNs+i*10_000_000,axis(speed*i*.01),{x:speed+.01,y:-.02,z:.005},{x:0,y:0,z:-2.6});
- for(let i=1;i<=24;i++)addFrame(startNs+(steps+i)*10_000_000,final,{x:.01,y:-.02,z:.005},{x:0,y:0,z:0});
- return samples;
-};
+const swingSamples=bowlingCycleSamples;
 async function browserState(shell,frame){
  return frame.evaluate(()=>window.bowling.state);
 }
@@ -171,11 +159,7 @@ async function lifecycle(controller){
   await phone.page.waitForFunction(()=>document.getElementById('motionStart').textContent.includes('Stop motion controls'));
   await calibrateMotionPage(phone.page);
    await waitForMotionCalibration(phone.page);
-  await phone.page.locator('#motionPosition').fill('0.12');
-  await phone.page.locator('#motionAimAngle').fill('0.018');
-  await phone.page.locator('#motionArm').click();
-  await phone.page.waitForFunction(()=>document.getElementById('motionStatus').textContent.includes('READY'));
-  await phone.page.evaluate(samples=>window.__ControllerBridge.receive({type:'motion.sample',payload:{samples,droppedSamples:0,bridgeAgeUs:0}}),swingSamples(1_400_000_000));
+  await phone.page.evaluate(samples=>window.__ControllerBridge.receive({type:'motion.sample',payload:{samples,droppedSamples:0,bridgeAgeUs:0}}),swingSamples(2_190_000_000));
  }else{
   await press(phone.page,'BOWL');
  }
@@ -240,8 +224,7 @@ async function lifecycle(controller){
   await reconnected.page.waitForFunction(()=>document.getElementById('motionStart').textContent.includes('Stop motion controls'));
   await calibrateMotionPage(reconnected.page);
    await waitForMotionCalibration(reconnected.page);
-  await reconnected.page.locator('#motionArm').click();
-  await reconnected.page.evaluate(samples=>window.__ControllerBridge.receive({type:'motion.sample',payload:{samples,droppedSamples:0,bridgeAgeUs:0}}),swingSamples(1_400_000_000));
+  await reconnected.page.evaluate(samples=>window.__ControllerBridge.receive({type:'motion.sample',payload:{samples,droppedSamples:0,bridgeAgeUs:0}}),swingSamples(2_190_000_000));
  }else{
   assert.equal(await forward(shell,shot,'shot'),false,'host rejects a delayed action from the previous turn');
   await sendRaw(shell,frame,shot,'shot');
@@ -267,9 +250,8 @@ async function lifecycle(controller){
  assert.equal((await browserState(shell,frame)).phase,'aim','game rejects an action from the prior match');
 
  await setPhoneState(reconnected,restarted);
- if(controller==='motion')await press(reconnected.page,'Tap to ready');
- else await press(reconnected.page,'BOWL');
- if(controller==='motion')await reconnected.page.evaluate(samples=>window.__ControllerBridge.receive({type:'motion.sample',payload:{samples,droppedSamples:0,bridgeAgeUs:0}}),swingSamples(2_100_000_000));
+ if(controller!=='motion')await press(reconnected.page,'BOWL');
+ if(controller==='motion')await reconnected.page.evaluate(samples=>window.__ControllerBridge.receive({type:'motion.sample',payload:{samples,droppedSamples:0,bridgeAgeUs:0}}),swingSamples(3_390_000_000));
  const currentShot=controller==='motion'?await waitAction(reconnected,'swing'):await waitAction(reconnected,'swing');
  assert.ok(currentShot,`${controller} restarted phone did not emit a shot`);
  assert.notEqual(currentShot.matchEpoch,nextShot.matchEpoch);
