@@ -19,7 +19,7 @@ const idle=()=>({type:'motion',tracked:false,calibrated:false,x:0,guard:false});
  * @param {(data:object)=>void} [o.onTelemetry]
  * @param {boolean} [o.syncDeliver]                Dispatch packets to the same-origin game synchronously
  *   (desktop host: input reaches the game before its next animation frame) instead of postMessage.
- * @param {string|(()=>string)} [o.query]          Extra query appended to game URLs (e.g. graphics quality).
+ * @param {string|((game:string)=>string)} [o.query]          Extra query appended to game URLs (e.g. graphics quality).
  * @param {(kind:'over'|'reset',winner?:string)=>void} [o.onMatch]  A match ended (after its celebration) or a
  *   new one started, was restarted or the game changed: show or hide a play-again prompt.
  * @param {(shotId:number)=>boolean} [o.onSwing]   A new swing from either player. Return true to consume it
@@ -63,7 +63,7 @@ export function createDisplay({frame,send,syncDeliver=false,audioEnabled=true,on
   nextView=typeof nextView==='string'&&/^p[12]$/.test(nextView)?nextView:null;
   if(game===selected&&nextView===view){revision=rev;onSelect(game,false);return}
   onMatch('reset');selected=game;view=nextView;audio.setTheme(game);audio.effect('ui','select',.45);revision=rev;ready=false;latest=idle();
-  const q=[typeof query==='function'?query():query,view?'view='+view:''].filter(Boolean).join('&');frame.src=routes[game]+(q?'?'+q:'');onSelect(game,true);
+  const q=[typeof query==='function'?query(game):query,view?'view='+view:''].filter(Boolean).join('&');frame.src=routes[game]+(q?'?'+q:'');onSelect(game,true);
  }
  addEventListener('message',e=>{if(e.source!==frame.contentWindow||e.origin!==location.origin||e.data?.channel!=='motion-games'||e.data.game!==selected)return;
   if(e.data.type==='bowling-state'&&selected==='bowling'&&e.data.state&&typeof e.data.state==='object'){send({type:'bowling-state',game:selected,revision,state:e.data.state});return}
