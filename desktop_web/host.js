@@ -392,6 +392,7 @@ $('restart').onclick = () => { toGame({type: 'restart', game, revision}); setPau
 $('recalibrate').onclick = () => { setPaused(false); calibrate(3000); };
 $('exit').onclick = () => toShell({type: 'exit'});
 $('faultExit').onclick = () => toShell({type: 'exit'});
+$('resetSession').onclick = $('faultResetSession').onclick = () => toShell({type: 'resetSession'});
 $('retry').onclick = () => { hideFault(); startCamera(); };
 function onKey(e) {
   if (e.key === 'F11') { e.preventDefault(); toShell({type: 'toggleFullscreen'}); return; }
