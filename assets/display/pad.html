@@ -135,6 +135,7 @@ import {SwingPlayground} from '/bowling-swing-playground.mjs';
 const $=id=>document.getElementById(id);
 const token=new URLSearchParams(location.search).get('k')||'';
 let socket=null,retry=0,linked=false,state={},rtt=null;
+let suspended=false,pairingInvalid=false;
 let capabilities={native:false,sensors:{}},motionView=false,motionActive=false,motionStarting=false,calibrating=false,calibrationTimer=0,motionGeneration=0,gyroSamples=0,lastAimAt=0;
 // The last throw's outcome stays on screen until the next lock (refreshing the controls would hide it).
 let motionNote='',readyError='';
@@ -531,28 +532,40 @@ function render(){
 // ------------------------------------------------------------ connection
 function connect(){
  clearTimeout(retry);
+ if(suspended||pairingInvalid||document.hidden||!token||socket)return;
  const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/pad-stream?k='+encodeURIComponent(token));socket=ws;
  ws.onopen=()=>{if(socket!==ws)return;linked=true;send({type:'ping',t:performance.now()});sendInput();render()};
  ws.onmessage=e=>{if(socket!==ws)return;let m;try{m=JSON.parse(e.data)}catch{return}
   if(m.type==='state'){state=m;render();if((motionActive||motionStarting)&&!motionSessionAvailable())void stopMotion('Bowling is no longer assigned to this player. Motion sensors stopped.')}
   else if(m.type==='pong'&&Number.isFinite(m.t)){rtt=Math.round(performance.now()-m.t);send({type:'rtt',ms:rtt})}
   else if(m.type==='feedback')feedback(m.verdict)
-  else if(m.type==='replaced'){socket=null;linked=false;ws.close();void stopMotion('This player is now controlled from another phone.');$('note').hidden=false;$('note').textContent='This player is now controlled from another phone. Reload to take over.';$('dot').classList.remove('on');for(const b of document.querySelectorAll('button.key'))b.disabled=true}};
- ws.onclose=()=>{if(socket!==ws)return;linked=false;void stopMotion('Console connection lost. Motion sensors stopped; reconnecting…');render();retry=setTimeout(connect,1500)};
+  else if(m.type==='replaced'||m.type==='reset'){pairingInvalid=true;clearTimeout(retry);socket=null;linked=false;ws.close();void stopMotion('Controller pairing ended.');$('note').hidden=false;$('note').textContent=m.type==='reset'?'Console reset. Scan the new QR code to reconnect.':'This player is now controlled from another phone. Reload to take over.';$('dot').classList.remove('on');for(const b of document.querySelectorAll('button.key'))b.disabled=true}};
+ ws.onclose=()=>{if(socket!==ws)return;socket=null;linked=false;void stopMotion('Console connection lost. Motion sensors stopped; reconnecting…');render();if(!suspended&&!pairingInvalid&&!document.hidden)retry=setTimeout(connect,1500)};
 }
 // Heartbeat: keeps held buttons alive on the computer and measures the network delay for swing timing.
 setInterval(()=>{if(linked){send({type:'ping',t:performance.now()});sendInput()}},500);
-// A locked or backgrounded phone releases everything it was holding.
-document.addEventListener('visibilitychange',()=>{if(document.hidden){if(playground.isOpen)void playground.stop();held.move.clear();held.guard.clear();sendInput();document.querySelectorAll('.down').forEach(b=>b.classList.remove('down'));if(motionActive||motionStarting)void stopMotion('Controller paused while this page was hidden. Tap Ready to resume.')}});
-Controller.on('lifecycle.suspended',()=>{if(playground.isOpen)void playground.stop();if(motionActive||motionStarting)void stopMotion('Motion paused while the app was inactive. Tap Ready to resume.')});
+// Closing or hiding the controller explicitly releases its slot. Socket identity
+// prevents an old close callback from disconnecting a newly resumed session.
+function suspendConnection(){
+ suspended=true;clearTimeout(retry);held.move.clear();held.guard.clear();
+ document.querySelectorAll('.down').forEach(b=>b.classList.remove('down'));
+ if(playground.isOpen)void playground.stop();
+ if(motionActive||motionStarting)void stopMotion('Controller paused. Tap Ready to resume.');
+ send({type:'leave'});const ws=socket;socket=null;linked=false;rtt=null;
+ try{ws?.close()}catch{}render();
+}
+function resumeConnection(){if(document.hidden||pairingInvalid)return;suspended=false;connect();}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)suspendConnection();else resumeConnection()});
+Controller.on('lifecycle.suspended',suspendConnection);
+Controller.on('lifecycle.resumed',resumeConnection);
 addEventListener('contextmenu',e=>e.preventDefault());
 
 const root=document.documentElement;
 if(!(root.requestFullscreen||root.webkitRequestFullscreen))$('full').hidden=true;
 $('full').onclick=()=>{const full=document.fullscreenElement||document.webkitFullscreenElement;if(full)(document.exitFullscreen||document.webkitExitFullscreen).call(document);else{const r=(root.requestFullscreen||root.webkitRequestFullscreen).call(root);r?.then?.(()=>screen.orientation?.lock?.(state.game==='tennis'?'portrait':'landscape').catch(()=>{})).catch?.(()=>{})}};
 Controller.getCapabilities().then(value=>{capabilities=value||{native:false,sensors:{}};if(capabilities.native&&capabilities.sensors?.gyroscope)motionView=true;render()}).catch(()=>{capabilities={native:false,sensors:{}};render()});
-function cleanup(){if(playground.isOpen)void playground.stop();playground.unsubscribe?.();clearTimeout(retry);clearTimeout(calibrationTimer);motionGeneration++;bowlingMotion.disarm();labMotion.disarm();removeMotionSamples();if(!motionLabOpen)send({type:'bowling',state:{x:0,angle:0,power:.72,spin:0,motion:0,yaw:0,pitch:0,roll:0,armed:0,energy:0}});if(capabilities.native){void Controller.motion.stop().catch(()=>{});void Controller.screen.setKeepAwake(false).catch(()=>{})}try{socket?.close()}catch{}}
-addEventListener('pagehide',cleanup,{once:true});addEventListener('beforeunload',cleanup,{once:true});
+function cleanup(){if(playground.isOpen)void playground.stop();playground.unsubscribe?.();clearTimeout(retry);clearTimeout(calibrationTimer);motionGeneration++;bowlingMotion.disarm();labMotion.disarm();removeMotionSamples();if(!motionLabOpen)send({type:'bowling',state:{x:0,angle:0,power:.72,spin:0,motion:0,yaw:0,pitch:0,roll:0,armed:0,energy:0}});if(capabilities.native){void Controller.motion.stop().catch(()=>{});void Controller.screen.setKeepAwake(false).catch(()=>{})}send({type:'leave'});const ws=socket;socket=null;linked=false;suspended=true;try{ws?.close()}catch{}}
+addEventListener('pagehide',e=>{if(e.persisted)suspendConnection();else cleanup()});addEventListener('pageshow',e=>{if(e.persisted)resumeConnection()});addEventListener('beforeunload',cleanup);
 if(!token){$('note').textContent='This link is missing its player code. Scan the QR code on the computer again.'}else{render();connect()}
 </script>
 </body>
