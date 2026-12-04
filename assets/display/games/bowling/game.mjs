@@ -26,10 +26,23 @@ function ballMesh(m){let key=m.color.getHex();if(!resinCache.has(key)){let resin
 const profile=PIN_PROFILE.map(p=>new T.Vector2(...p));
 const pg=new T.LatheGeometry(profile,24),ringGeo=new T.CylinderGeometry(.026,.028,.014,24);
 function pinMesh(){let g=new T.Group();g.add(new T.Mesh(pg,white));for(let y of [.27,.295]){let r=new T.Mesh(ringGeo,red);r.position.y=y;g.add(r);}g.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});return g;}
+// Decorative racks never move. Instance per lane to preserve culling and leave
+// the active rack's individual meshes, transforms and physics untouched.
+function staticRack(x){
+ const pins=rack(),bodies=new T.InstancedMesh(pg,white,pins.length),rings=new T.InstancedMesh(ringGeo,red,pins.length*2),matrix=new T.Matrix4();
+ for(let i=0;i<pins.length;i++){
+  const p=pins[i];bodies.setMatrixAt(i,matrix.makeTranslation(x+p.x,0,-p.z));
+  for(let j=0;j<2;j++)rings.setMatrixAt(i*2+j,matrix.makeTranslation(x+p.x,[.27,.295][j],-p.z));
+ }
+ for(const mesh of [bodies,rings]){
+  mesh.name='Decorative rack';mesh.castShadow=true;mesh.receiveShadow=true;
+  mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingBox();mesh.computeBoundingSphere();scene.add(mesh);
+ }
+}
 function sign(text,x,y,z,w,h){let c=document.createElement('canvas');c.width=1024;c.height=256;let ctx=c.getContext('2d');ctx.fillStyle='#302b29';ctx.fillRect(0,0,1024,256);ctx.strokeStyle='#9e805d';ctx.lineWidth=5;ctx.strokeRect(12,12,1000,232);ctx.fillStyle='#f3d4a4';ctx.font='900 106px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,512,128);const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;let o=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map:t}));o.position.set(x,y,-z);scene.add(o);}
 lighting(scene,renderer);
 box(0,-.26,(LANE.deckEnd-6.5)/2,9,.24,LANE.deckEnd+6.5,navy);const laneLen=LANE.deckEnd-LANE.deckStart,laneMid=(LANE.deckEnd+LANE.deckStart)/2;
-for(let li=-2;li<=2;li++){let x=li*1.524;box(x,-.055,laneMid,1.054,.11,laneLen,laneWood);for(let s of [-1,1]){box(x+s*LANE.gutterX,LANE.gutterY,laneMid,LANE.gutterWidth,LANE.gutterHeight,laneLen,dark);box(x+s*LANE.dividerX,LANE.dividerY,laneMid,LANE.dividerWidth,LANE.dividerHeight,laneLen,teal);}box(x,-.05,-2.4,1.5,.1,4.8,laneWood);box(x,.006,0,1.054,.008,.032,dark);for(let j=-3;j<=3;j++)box(x+j*.105,.007,4.4+Math.abs(j)*.18,.021,.008,.095,dark);if(li)for(let p of rack()){let o=pinMesh();o.position.set(x+p.x,0,-p.z);scene.add(o);}}
+for(let li=-2;li<=2;li++){let x=li*1.524;box(x,-.055,laneMid,1.054,.11,laneLen,laneWood);for(let s of [-1,1]){box(x+s*LANE.gutterX,LANE.gutterY,laneMid,LANE.gutterWidth,LANE.gutterHeight,laneLen,dark);box(x+s*LANE.dividerX,LANE.dividerY,laneMid,LANE.dividerWidth,LANE.dividerHeight,laneLen,teal);}box(x,-.05,-2.4,1.5,.1,4.8,laneWood);box(x,.006,0,1.054,.008,.032,dark);for(let j=-3;j<=3;j++)box(x+j*.105,.007,4.4+Math.abs(j)*.18,.021,.008,.095,dark);if(li)staticRack(x);}
 for(let li=-2;li<=2;li++)for(let side of [-1,1]){if((li===-1&&side===1)||(li===1&&side===-1)||(li===-2&&side===1)||(li===2&&side===-1))continue;box(li*1.524+side*LANE.dividerX,(LANE.kickHeight+LANE.pitFloor)/2,(LANE.kickStart+LANE.kickEnd)/2,LANE.kickWidth,LANE.kickHeight-LANE.pitFloor,LANE.kickEnd-LANE.kickStart,teal);}
 const bumpers=new T.Group();scene.add(bumpers);for(let side of [-1,1]){let b=BUMPER;let m=box(side*b.x,b.y,(b.start+b.end)/2,b.width,b.height,b.end-b.start,mat(0xe1a449,.32));bumpers.add(m);}bumpers.visible=false;
 const venue=buildVenue(scene,{lane:LANE,ballMesh,ballMats:[blue,orange,mat(0x476759,.28),red],sign});
