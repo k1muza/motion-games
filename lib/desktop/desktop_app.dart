@@ -357,6 +357,8 @@ class _Launching extends StatelessWidget {
             const SizedBox(width: 44, height: 44, child: CircularProgressIndicator(strokeWidth: 4, color: Ui.gold)),
             const SizedBox(height: 18),
             Text('Starting ${c.playing?.title ?? ''}…', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+            const SizedBox(height: 18),
+            GlowButton(label: 'RESET', icon: Icons.restart_alt_rounded, onPressed: c.resetSession),
           ]),
         ),
       );
@@ -419,6 +421,7 @@ class _PlayingElsewhere extends StatelessWidget {
               if (camera) GlowButton(label: 'Recalibrate', icon: Icons.my_location_rounded, onPressed: () => c.calibrate(delayMs: 3000)),
               GlowButton(label: 'Restart match', icon: Icons.replay_rounded, onPressed: c.restartMatch),
               GlowButton(label: 'Exit game', icon: Icons.logout_rounded, onPressed: c.exitGame),
+              GlowButton(label: 'RESET', icon: Icons.restart_alt_rounded, onPressed: c.resetSession),
             ]),
             const SizedBox(height: 18),
             Text(

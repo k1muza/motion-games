@@ -65,12 +65,12 @@ body:not([data-view="play"]) #banner{display:none}
 <div id="banner" role="status" aria-live="polite" hidden><div class="ring" id="ring">3</div><div><b id="bannerTitle">Get ready</b><span id="bannerText">Stand where you will play</span></div></div>
 <section class="overlay" id="pause" hidden role="dialog" aria-modal="true" aria-labelledby="pauseTitle"><div class="card">
  <h2 id="pauseTitle">Paused</h2><p id="pauseText">Take a breather. Press Esc or choose Resume when you are ready.</p>
- <div class="menu"><button class="btn primary" id="resume" type="button">Resume</button><button class="btn" id="restart" type="button">Restart match</button><button class="btn" id="recalibrate" type="button">Recalibrate</button><button class="btn" id="exit" type="button">Exit to library</button></div>
+ <div class="menu"><button class="btn primary" id="resume" type="button">Resume</button><button class="btn" id="restart" type="button">Restart match</button><button class="btn" id="recalibrate" type="button">Recalibrate</button><button class="btn" id="exit" type="button">Exit to library</button><button class="btn" id="resetSession" type="button">RESET</button></div>
  <div class="keys"><kbd>Esc</kbd> resume · <kbd>F11</kbd> full screen · <kbd>↑</kbd><kbd>↓</kbd> choose</div>
 </div></section>
 <section class="overlay" id="fault" hidden role="alertdialog" aria-labelledby="faultTitle"><div class="card">
  <h2 id="faultTitle">Camera unavailable</h2><p id="faultText"></p>
- <div class="menu"><button class="btn primary" id="retry" type="button">Try again</button><button class="btn" id="faultExit" type="button">Exit to library</button></div>
+ <div class="menu"><button class="btn primary" id="retry" type="button">Try again</button><button class="btn" id="faultExit" type="button">Exit to library</button><button class="btn" id="faultResetSession" type="button">RESET</button></div>
 </div></section>
 <div id="toast" hidden></div>
 <pre id="hud" hidden></pre>

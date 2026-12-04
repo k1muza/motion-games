@@ -76,6 +76,41 @@ void main() {
     await until(() => c.phoneUrl(1) == null);
   });
 
+  test('home RESET also works before a match starts', () async {
+    c.update((s) => s.p1Control = 'phone');
+    final (ws, reader) = await phone(0);
+    await nextOf(reader, 'state');
+    final oldUrl = c.phoneUrl(0);
+    expect(c.playing, isNull);
+    platform.posted.clear();
+    await c.resetSession();
+    expect(c.playing, isNull);
+    expect(c.phoneConnected(0), false);
+    expect(c.phoneUrl(0), isNot(oldUrl));
+    expect(posted('exitGame'), isNotEmpty);
+    expect(c.settings.p1Control, 'phone');
+    await ws.close();
+  });
+
+  test('RESET exits the match, releases the phone and generates a new QR', () async {
+    c.update((s) => s.p1Control = 'phone');
+    c.select(desktopGameById('fight'));
+    final (ws, reader) = await phone(0);
+    await nextOf(reader, 'state');
+    final oldUrl = c.phoneUrl(0);
+    await c.play();
+    await c.resetSession();
+    expect(c.playing, isNull);
+    expect(c.phoneConnected(0), false);
+    expect(c.phoneUrl(0), isNot(oldUrl));
+    expect(c.settings.p1Control, 'phone');
+    expect(await nextOf(reader, 'reset'), {'type': 'reset'});
+    await ws.close();
+    final (_, fresh) = await phone(0);
+    await nextOf(fresh, 'state');
+    expect(c.phoneConnected(0), true);
+  });
+
   test('Little Knights with two phones: no camera, held buttons and taps reach the game, feedback returns', () async {
     c.update((s) {
       s.p1Control = 'phone';

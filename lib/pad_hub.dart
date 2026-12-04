@@ -42,12 +42,12 @@ int? _safeInteger(Object? value) =>
 /// One phone controller slot. Movement and guard are held while the button is held.
 class PadSlot {
   final int player;
-  final String token;
-  PadSlot(this.player)
-    : token = List.generate(
-        4,
-        (_) => Random.secure().nextInt(1 << 30).toRadixString(36),
-      ).join();
+  String _token = _newToken();
+  String get token => _token;
+  PadSlot(this.player);
+  static String _newToken() => List.generate(
+    4, (_) => Random.secure().nextInt(1 << 30).toRadixString(36),
+  ).join();
   WebSocket? _socket;
   bool get connected => _socket != null;
   String move = 'neutral';
@@ -89,7 +89,8 @@ class PadSlot {
 /// listener and negotiates native capabilities in the page. Both clients use the same slot token,
 /// so a phone only controls the player whose QR it scanned. Reconnecting replaces that slot.
 class PadHub extends ChangeNotifier {
-  PadHub({this.staleAfter = const Duration(milliseconds: 1500)});
+  PadHub({this.staleAfter = const Duration(milliseconds: 1500),
+    this.disconnectAfter = const Duration(seconds: 4)});
 
   /// Largest network delay credited to a tap: half the round trip, which is an estimate (spec 8.1).
   static const maxNetMs = 150;
@@ -100,6 +101,8 @@ class PadHub extends ChangeNotifier {
 
   /// Held inputs and changed bowling aim are reset if a phone goes quiet this long.
   final Duration staleAfter;
+  /// Application heartbeats, not just transport-level TCP/WebSocket liveness.
+  final Duration disconnectAfter;
   final slots = [PadSlot(0), PadSlot(1)];
   final Stopwatch _clock = Stopwatch()..start();
   Timer? _watchdog;
@@ -131,6 +134,10 @@ class PadHub extends ChangeNotifier {
       return;
     }
     final ws = await WebSocketTransformer.upgrade(r);
+    if (slot.token != r.uri.queryParameters['k']) {
+      await ws.close();
+      return;
+    }
     final previous = slot._socket;
     slot._socket = ws;
     slot._reset();
@@ -145,15 +152,7 @@ class PadHub extends ChangeNotifier {
       unawaited(previous.close());
     }
     _sendTo(ws, _stateFor(slot));
-    void gone() {
-      if (slot._socket != ws) return;
-      slot._socket = null;
-      slot.rtt = null;
-      slot._reset();
-      _stopWatchdogIfIdle();
-      onInput?.call(slot.player);
-      notifyListeners();
-    }
+    void gone() => _disconnect(slot, ws);
 
     ws.listen(
       (data) {
@@ -177,6 +176,8 @@ class PadHub extends ChangeNotifier {
   void _receive(PadSlot slot, WebSocket ws, Map<String, dynamic> m) {
     slot._lastHeard = DateTime.now();
     switch (m['type']) {
+      case 'leave':
+        _disconnect(slot, ws, close: true);
       case 'ping':
         if (m['t'] is num) _sendTo(ws, {'type': 'pong', 't': m['t']});
       case 'rtt':
@@ -298,9 +299,25 @@ class PadHub extends ChangeNotifier {
     _watchdog = null;
   }
 
+  void _disconnect(PadSlot slot, WebSocket ws, {bool close = false}) {
+    if (slot._socket != ws) return;
+    slot._socket = null;
+    slot.rtt = null;
+    slot._reset();
+    if (close) unawaited(ws.close());
+    _stopWatchdogIfIdle();
+    onInput?.call(slot.player);
+    notifyListeners();
+  }
+
   void _expireStale() {
     final now = DateTime.now();
     for (final s in slots) {
+      final ws = s._socket;
+      if (ws != null && now.difference(s._lastHeard) > disconnectAfter) {
+        _disconnect(s, ws, close: true);
+        continue;
+      }
       final bowlingMoved = s.bowling.entries.any(
         (entry) => (entry.value - PadSlot.idleBowling[entry.key]!).abs() > .002,
       );
@@ -354,6 +371,23 @@ class PadHub extends ChangeNotifier {
 
   void closeAll() {
     _closeSockets();
+    notifyListeners();
+  }
+
+  /// Explicit re-pair: invalidate both QR tokens before closing any old socket.
+  void resetPairing() {
+    for (final s in slots) { s._token = PadSlot._newToken(); }
+    for (final s in slots) {
+      final ws = s._socket;
+      if (ws != null) {
+        _sendTo(ws, {'type': 'reset'});
+        _disconnect(s, ws, close: true);
+      } else {
+        s._reset();
+        s.rtt = null;
+        onInput?.call(s.player);
+      }
+    }
     notifyListeners();
   }
 
