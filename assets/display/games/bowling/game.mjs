@@ -6,7 +6,7 @@ import {createTrajectoryGuide} from './trajectory-guide.mjs?v=2-pacing';
 import {MODES,BUMPER,assistedShot,feedback} from './family.mjs';
 import {selectBowlingController,isAuthorizedBowlingAction,acceptBowlingTurnOnce} from '../../bowling-authority.mjs';
 import * as T from '../../vendor/three/build/three.module.js';
-import {buildVenue} from './venue.mjs';
+import {buildVenue} from './venue.mjs?v=static-matrices';
 import {woodMaterial,lighting,contactShadow} from './visuals.mjs?v=2-shadow-profile';
 import {createBowler as createProceduralBowler,CHARACTERS,handedness} from './characters.mjs';
 let useRigged=new URLSearchParams(location.search).get('rigged')!=='0',createBowler=createProceduralBowler;if(useRigged){try{createBowler=(await import('./rigged-characters.mjs?v=21-ik')).createBowler;}catch(error){useRigged=false;console.warn('Imported bowler assets unavailable; using fallback',error);}}
